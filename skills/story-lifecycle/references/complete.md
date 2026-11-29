@@ -43,6 +43,12 @@ stops the run.
    degraded → `claimReleased` / `shipIntentReleased` false, said once; never a failure.
 7. **Report** item + `[N]`, status, dates, PR link or SHA + branch, profile + source, reconciled
    (the profile is the payload's `profile`, its source the payload's `profileSource`).
+8. **The run's summary for people**, in the result: `headline`, one line of at most 120
+   characters naming the outcome in everyday words, and `body`, at most 1,200 characters on what
+   happens now for users, then what used to happen, from the build's goal and deviations. No
+   class, file, branch or setting names (`${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/plain-language-output.md`).
+   A change people never see says what it did in one sentence and claims no user impact. The
+   runner sends both with the run's last event; a failed completion gives none.
 
 ## Cited by
 

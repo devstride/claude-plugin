@@ -1,5 +1,5 @@
 {
- "_readme": "Three runs of the step runner, written once and read by two sides: scripts/tests/run_scenarios.py drives them through skills/run-workflow/scripts/workflow.py and prints the history each run sent, and whatever shows that history to a person is checked against the runner's own status for the same run. Each command is one call of the runner, one second after the last. A `done` names the step the run must be at; its answer is `output` when given, else the passing answer for the step's contract in workflow-fixtures.json or in `outputs` here. {head}, {tree} and {patchId} stand for the scenario repository's own values.",
+ "_readme": "Runs of the step runner, written once and read in place by two sides, never copied: scripts/tests/run_scenarios.py drives each through skills/run-workflow/scripts/workflow.py and prints the history it sent; the tracker replays every history through its own copy of the runner's decisions and requires the same decision at every command, and whatever shows a history to a person is checked against the runner's own status. There is one run for each behaviour that copy reproduces, and one end to end for each built-in workflow. A runner change that alters a decision changes this file in the same pull request. Each command is one call of the runner, one second after the last. `workflow` names a file under workflows/; `edits` change it before the run starts (`set` fields on a `step`, `remove` it, or `add` a step `after` one); `before`, on the scenario or on a command, changes the scenario repository first (`write` a file, committed unless `commit` is false, or run one `git` command). A `done` names the step the run must be at; its answer is `output` when given, else the passing answer for the step's contract in workflow-fixtures.json or in `outputs` here. Any command's `request` adds keys to what it sends (`facts`, `rehearsal`, a resume's `answer`). `drive` answers each step handed out with its passing answer until the step `until` is handed out, or, for finished, until none is. `session` sends a command as another session, and `byItem` names the run by its item, as a session taking it over does. `expect` is the action the command must answer. `knownDifferences`, when present, lists the differences the tracker's copy is known to show for that run, each with its reason; there are none today. A scenario's `readme` is prose only. {head}, {tree} and {patchId} stand for the scenario repository's values at that command. Not here, because no shipped contract can produce them once a run has started: a payload that cannot be built (start checks the context, and every result key a payload names is required of the step that gives it) and a step reaching the most attempts any step may have (a step handed out again too often is here, as attempts-exhausted); the tracker's own tests build those by hand.",
  "session": "scenario-session",
  "machine": "scenario-machine",
  "remote": "https://example.com/acme/app.git",
@@ -7,7 +7,92 @@
   "merged-release@1": "MERGED RELEASE: FOUND 123\n```json\n{\"sha\": \"0f0e0d0c0b0a09080706050403020100ffeeddcc\", \"pullRequest\": 123}\n```\n",
   "deploy-confirm@1": "DEPLOY: CONFIRMED 0f0e0d0c0b0a09080706050403020100ffeeddcc\n```json\n{\"mergeCommit\": \"0f0e0d0c0b0a09080706050403020100ffeeddcc\", \"confirmedAt\": \"2026-01-02T03:00:00.000Z\"}\n```\n",
   "post-deploy-check-owed@1": "POST-DEPLOY HEALTH: PASS\nalarms: none\n```json\n{\"state\": \"pass\"}\n```\n",
-  "post-deploy-result@1": "POST-DEPLOY STATUS: SUCCESS POSTED\n```json\n{\"state\": \"success\"}\n```\n"
+  "post-deploy-result@1": "POST-DEPLOY STATUS: SUCCESS POSTED\n```json\n{\"state\": \"success\"}\n```\n",
+  "auto-start@1": "AUTO START: START\n```json\n{\n \"state\": \"x\"\n}\n```\n",
+  "ci-hold-proof@1": "CI HOLD: PROVEN\n```json\n{\n \"state\": \"x\"\n}\n```\n",
+  "classify-at-checks@1": "RELEASE CLASS: LIGHT\n```json\n{\n \"state\": \"x\"\n}\n```\n",
+  "classify-at-pre-ship@1": "RELEASE CLASS: LIGHT\n```json\n{\n \"state\": \"x\"\n}\n```\n",
+  "classify-release@1": "RELEASE CLASS: LIGHT\n```json\n{\n \"state\": \"x\"\n}\n```\n",
+  "deploy-approval@1": "DEPLOY APPROVAL: APPROVED\n```json\n{\n \"mergeSha\": \"x\",\n \"approved\": false\n}\n```\n",
+  "dev-deploy-wait@1": "DEV DEPLOY: SERVING\n```json\n{\n \"state\": \"x\"\n}\n```\n",
+  "estimates-score@1": "ESTIMATES: SCORED x\n```json\n{\n \"state\": \"x\"\n}\n```\n",
+  "ground-truth@1": "GROUND TRUTH: READ\n```json\n{\n \"state\": \"x\"\n}\n```\n",
+  "hotfix-branch@1": "HOTFIX BRANCH: CUT x\n```json\n{\n \"branch\": \"x\",\n \"base\": \"x\",\n \"baseSha\": \"x\",\n \"pushed\": false,\n \"shipIntent\": \"x\"\n}\n```\n",
+  "hotfix-catch-up@1": "HOTFIX CATCH-UP: NONE\n```json\n{\n \"state\": \"x\"\n}\n```\n",
+  "hotfix-close@1": "HOTFIX CLOSED: CLOSED x\n```json\n{\n \"mergeSha\": \"x\",\n \"openRelease\": \"x\"\n}\n```\n",
+  "hotfix-environment@1": "HOTFIX ENVIRONMENT: RECREATED\n```json\n{\n \"case\": 0,\n \"mode\": \"x\",\n \"why\": \"x\",\n \"restartDevServer\": false\n}\n```\n",
+  "hotfix-fix@1": "HOTFIX FIX: COMMITTED x\n```json\n{\n \"commit\": \"x\",\n \"deferrals\": [],\n \"deviations\": [],\n \"untrackedDeferrals\": [],\n \"dismissed\": [],\n \"scopeLine\": \"x\",\n \"head\": \"x\"\n}\n```\n",
+  "hotfix-merge@1": "HOTFIX MERGE: MERGED x\n```json\n{\n \"sha\": \"x\",\n \"pullRequest\": 0\n}\n```\n",
+  "hotfix-preflight@1": "HOTFIX PREFLIGHT: READY x\n```json\n{\n \"branch\": \"x\",\n \"base\": \"x\",\n \"prefix\": \"x\",\n \"date\": \"x\",\n \"dateFormat\": \"x\",\n \"configSource\": \"x\"\n}\n```\n",
+  "hotfix-report@1": "HOTFIX CUT: DONE x\n```json\n{\n \"branch\": \"x\",\n \"case\": \"x\"\n}\n```\n",
+  "hotfix-stage@1": "HOTFIX STAGE: NAMED x\n```json\n{\n \"stage\": \"x\",\n \"production\": false\n}\n```\n",
+  "merge-confirmations@1": "MERGE CONFIRMED: HEAD x\n```json\n{\n \"state\": \"x\"\n}\n```\n",
+  "owner-go-ahead-recheck@1": "GO-AHEAD: YES x\n```json\n{\n \"state\": \"x\"\n}\n```\n",
+  "owner-go-ahead@1": "GO-AHEAD: YES x\n```json\n{\n \"state\": \"x\"\n}\n```\n",
+  "plan-create@1": "PLAN CREATED: CREATED x\n```json\n{\n \"created\": []\n}\n```\n",
+  "plan-discovery@1": "PLAN SHAPE: SIGNED OFF\n```json\n{\n \"tree\": {},\n \"sequencing\": \"x\",\n \"assumptions\": [],\n \"deferredContainer\": \"x\"\n}\n```\n",
+  "plan-draft-approval@1": "PLAN DRAFT REVIEW: APPROVED\n```json\n{\n \"approved\": false,\n \"proof\": {\n  \"kind\": \"draft-approval\"\n }\n}\n```\n",
+  "plan-draft@1": "PLAN DRAFTED: DRAFTED x\n```json\n{\n \"draftRef\": \"x\",\n \"counts\": {}\n}\n```\n",
+  "plan-ground@1": "PLAN STATE: EMPTY\n```json\n{\n \"state\": \"x\",\n \"doneOpenCounts\": {},\n \"orphans\": [],\n \"deferredContainer\": \"x\"\n}\n```\n",
+  "plan-hand-off@1": "PLAN HANDED OFF: HANDED OFF x\n```json\n{\n \"root\": \"x\",\n \"newCount\": 0,\n \"existingCount\": 0\n}\n```\n",
+  "plan-number@1": "PLAN NUMBERED: NUMBERED x\n```json\n{\n \"range\": \"x\"\n}\n```\n",
+  "plan-orient@1": "PLAN ORIENTATION: READY x\n```json\n{\n \"root\": \"x\",\n \"workType\": \"x\",\n \"profile\": \"x\",\n \"profileSource\": \"x\",\n \"profileInherited\": false,\n \"ticket\": \"x\",\n \"releaseUnitLevel\": \"x\",\n \"roles\": {}\n}\n```\n",
+  "plan-sign-off-record@1": "SIGN-OFF RECORDED: RECORDED x\n```json\n{\n \"root\": \"x\",\n \"profile\": \"x\",\n \"start\": \"x\",\n \"itemDays\": 0,\n \"linkMode\": false,\n \"proof\": {\n  \"kind\": \"sign-off\"\n }\n}\n```\n",
+  "plan-wire@1": "PLAN WIRED: WIRED x\n```json\n{\n \"orphans\": 0,\n \"proof\": {\n  \"kind\": \"wired-plan\",\n  \"orphans\": 0\n }\n}\n```\n",
+  "post-deploy-check@1": "POST-DEPLOY HEALTH: PASS\n```json\n{\n \"state\": \"x\"\n}\n```\n",
+  "post-deploy-pending@1": "POST-DEPLOY STATUS: PENDING POSTED\n```json\n{\n \"state\": \"x\"\n}\n```\n",
+  "pre-merge-at-checks@1": "PRE-MERGE: CLEAR\n```json\n{\n \"state\": \"x\"\n}\n```\n",
+  "pre-merge-check@1": "PRE-MERGE: CLEAR\n```json\n{\n \"state\": \"x\"\n}\n```\n",
+  "pre-merge-recheck@1": "PRE-MERGE: CLEAR\n```json\n{\n \"state\": \"x\"\n}\n```\n",
+  "pre-ship-at-checks@1": "PRE-SHIP: PASS\n```json\n{\n \"state\": \"x\"\n}\n```\n",
+  "pre-ship-release@1": "PRE-SHIP: PASS\n```json\n{\n \"state\": \"x\"\n}\n```\n",
+  "pre-ship-resume@1": "PRE-SHIP HOLD: DISCHARGED\n```json\n{\n \"state\": \"x\"\n}\n```\n",
+  "previous-release@1": "PREVIOUS RELEASE: SUCCESS\n```json\n{\n \"state\": \"x\"\n}\n```\n",
+  "production-in-branch@1": "PRODUCTION IN BRANCH: CONTAINS\n```json\n{\n \"state\": \"x\"\n}\n```\n",
+  "production-merge@1": "PRODUCTION MERGE: MERGED x\n```json\n{\n \"sha\": \"x\",\n \"pullRequest\": 0\n}\n```\n",
+  "rationalize-gantt@1": "GANTT: DATED x\n```json\n{\n \"dated\": 0,\n \"start\": \"x\"\n}\n```\n",
+  "rebalance-archive@1": "REBALANCE ARCHIVE: ARCHIVED x\n```json\n{\n \"archived\": []\n}\n```\n",
+  "rebalance-gates@1": "REBALANCE GATES: CLEAR\n```json\n{\n \"root\": \"x\",\n \"target\": \"x\",\n \"dryRun\": false\n}\n```\n",
+  "rebalance-marker@1": "REBALANCE MARKER: REWRITTEN x\n```json\n{\n \"profile\": \"x\"\n}\n```\n",
+  "rebalance-partition@1": "REBALANCE PARTITION: PARTITIONED x\n```json\n{\n \"notStarted\": [],\n \"untouchable\": [],\n \"current\": \"x\",\n \"target\": \"x\"\n}\n```\n",
+  "rebalance-probe@1": "SCHEDULER PROBE: HELD\n```json\n{\n \"probe\": \"x\"\n}\n```\n",
+  "rebalance-proposal@1": "REBALANCE PROPOSAL: SIGNED OFF\n```json\n{\n \"proposal\": [],\n \"proof\": {\n  \"kind\": \"rebalance-sign-off\"\n }\n}\n```\n",
+  "rebalance-renumber@1": "REBALANCE RENUMBER: DONE x\n```json\n{\n \"range\": \"x\"\n}\n```\n",
+  "rebalance-report@1": "REBALANCE REPORT: RE-SLICED x\n```json\n{\n \"before\": 0,\n \"after\": 0,\n \"next\": \"x\"\n}\n```\n",
+  "rebalance-rewire@1": "REBALANCE REWIRE: DONE x\n```json\n{\n \"orphans\": 0,\n \"proof\": {\n  \"kind\": \"wired-plan\",\n  \"orphans\": 0\n }\n}\n```\n",
+  "rebalance-successors@1": "REBALANCE SUCCESSORS: CREATED x\n```json\n{\n \"map\": {}\n}\n```\n",
+  "release-branch-delete@1": "RELEASE BRANCH DELETE: DELETED x\n```json\n{\n \"state\": \"x\"\n}\n```\n",
+  "release-branch@1": "RELEASE BRANCH: CUT x\n```json\n{\n \"state\": \"x\"\n}\n```\n",
+  "release-close-out@1": "POST-DEPLOY CLOSE-OUT: DONE\n```json\n{\n \"state\": \"x\"\n}\n```\n",
+  "release-delta@1": "RELEASE DELTA: ITEMS x\n```json\n{\n \"state\": \"x\"\n}\n```\n",
+  "release-docs-plan@1": "DOCS PLAN: HOOKS x\n```json\n{\n \"state\": \"x\"\n}\n```\n",
+  "release-docs@1": "UPDATE DOCS: PUBLISHED\n```json\n{\n \"state\": \"x\"\n}\n```\n",
+  "release-kb-sync@1": "KNOWLEDGE BASE SYNC: DONE\n```json\n{\n \"state\": \"x\"\n}\n```\n",
+  "release-notes@1": "RELEASE NOTES: PUBLISHED\n```json\n{\n \"state\": \"x\"\n}\n```\n",
+  "release-pr@1": "RELEASE PR: OPENED x\n```json\n{\n \"state\": \"x\"\n}\n```\n",
+  "release-recap@1": "RELEASE RECAP: MERGED x\n```json\n{\n \"state\": \"x\"\n}\n```\n",
+  "release-review@1": "RELEASE REVIEW: SETTLED x\n```json\n{\n \"state\": \"x\",\n \"reviewedHead\": \"x\"\n}\n```\n",
+  "release-shape@1": "RELEASE SHAPE: NEW\n```json\n{\n \"shape\": \"x\"\n}\n```\n",
+  "release-stamp-verify@1": "CHECKS STAMP: UNCHANGED\n```json\n{\n \"state\": \"x\"\n}\n```\n",
+  "release-stamp@1": "CHECKS STAMP: STAMPED x\n```json\n{\n \"state\": \"x\"\n}\n```\n",
+  "release-sync@1": "SYNC: DONE\n```json\n{\n \"state\": \"x\"\n}\n```\n",
+  "release-tip@1": "PRODUCTION TIP: AT x\n```json\n{\n \"state\": \"x\"\n}\n```\n",
+  "rerun-at-merge@1": "PRE-SHIP: PASS\n```json\n{\n \"state\": \"x\"\n}\n```\n",
+  "session-model@1": "SESSION MODEL: MATCH\n```json\n{\n \"verdict\": \"x\",\n \"profileLine\": \"x\"\n}\n```\n",
+  "ship-plan@1": "SHIP PLAN: GO\n```json\n{\n \"state\": \"x\"\n}\n```\n",
+  "tower-claim@1": "TOWER CLAIM: CLEARED\n```json\n{\n \"state\": \"x\"\n}\n```\n",
+  "tower-hand-back@1": "TOWER: HANDED BACK x\n```json\n{\n \"state\": \"x\"\n}\n```\n",
+  "tower-queue@1": "QUEUE: CLEAR\n```json\n{\n \"state\": \"x\"\n}\n```\n",
+  "train-claim-hand-on@1": "TRAIN CLAIM: HANDED ON\n```json\n{\n \"state\": \"x\"\n}\n```\n",
+  "train-claim@1": "TRAIN CLAIM: WON\n```json\n{\n \"state\": \"x\"\n}\n```\n",
+  "train-close-out@1": "TRAIN CLOSE-OUT: CLOSED x\n```json\n{\n \"state\": \"x\"\n}\n```\n",
+  "train-finish@1": "EARLIER TRAIN: FINISHED x\n```json\n{\n \"state\": \"x\"\n}\n```\n",
+  "train-level@1": "TRAIN LEVEL: FAST-FORWARDED\n```json\n{\n \"state\": \"x\"\n}\n```\n",
+  "train-merge@1": "TRAIN MERGE: MERGED x\n```json\n{\n \"state\": \"x\"\n}\n```\n",
+  "train-pr@1": "TRAIN PR: OPENED x\n```json\n{\n \"state\": \"x\"\n}\n```\n",
+  "train-pre-ship@1": "PRE-SHIP: PASS\n```json\n{\n \"state\": \"x\"\n}\n```\n",
+  "train-review@1": "TRAIN REVIEW: RECEIPTED\n```json\n{\n \"state\": \"x\"\n}\n```\n",
+  "train-snapshot@1": "TRAIN SNAPSHOT: CUT x\n```json\n{\n \"state\": \"x\"\n}\n```\n"
  },
  "scenarios": [
   {
@@ -67,7 +152,8 @@
     },
     {
      "command": "done",
-     "step": "complete"
+     "step": "complete",
+     "output": "COMPLETE: DONE\n```json\n{\n \"status\": \"done\",\n \"statusName\": \"Done\",\n \"startDate\": null,\n \"dueDate\": null,\n \"pullRequest\": null,\n \"asBuilt\": \"none\",\n \"claimReleased\": true,\n \"shipIntentReleased\": true,\n \"headline\": \"People can export a board in one click\",\n \"body\": \"Each board now has an Export button that downloads its items.\\nBefore, an export meant asking an admin.\"\n}\n```\n"
     },
     {
      "command": "done",
@@ -200,6 +286,2855 @@
      "command": "done",
      "step": "post-deploy-status",
      "expect": "finished"
+    }
+   ]
+  },
+  {
+   "name": "off-and-repository-skill",
+   "readme": "Order: a step that is off is passed over and shown skipped; a step run from a skill committed in the repository is handed out to the conversation.",
+   "workflow": "build.json",
+   "context": {
+    "item": "I123",
+    "goal": "Add the export button",
+    "profile": {
+     "name": "extended",
+     "source": "config"
+    },
+    "workingBase": "main",
+    "oneOff": false,
+    "route": "epic-release",
+    "releaseUnit": "I120",
+    "reviewMoment": "release-deferred",
+    "branchSlug": "export-button",
+    "mode": "named"
+   },
+   "edits": [
+    {
+     "step": "capture",
+     "set": {
+      "run": {
+       "source": "off",
+       "ref": null,
+       "version": null
+      }
+     }
+    },
+    {
+     "step": "build",
+     "set": {
+      "run": {
+       "source": "repo",
+       "ref": ".claude/skills/build-it.md",
+       "version": null
+      }
+     }
+    }
+   ],
+   "before": [
+    {
+     "write": ".claude/skills/build-it.md",
+     "text": "---\nname: build-it\n---\nBuild the story.\n"
+    }
+   ],
+   "commands": [
+    {
+     "command": "start",
+     "expect": "run"
+    },
+    {
+     "command": "done",
+     "step": "claim"
+    },
+    {
+     "command": "done",
+     "step": "start"
+    },
+    {
+     "command": "done",
+     "step": "branch"
+    },
+    {
+     "command": "done",
+     "step": "build"
+    },
+    {
+     "command": "done",
+     "step": "risk-check"
+    },
+    {
+     "command": "done",
+     "step": "local-checks"
+    },
+    {
+     "command": "done",
+     "step": "review"
+    },
+    {
+     "command": "done",
+     "step": "merge"
+    },
+    {
+     "command": "done",
+     "step": "complete"
+    },
+    {
+     "command": "done",
+     "step": "sync",
+     "expect": "finished"
+    }
+   ]
+  },
+  {
+   "name": "repository-skill-unusable",
+   "readme": "A step whose repository skill is missing stops the run; once it is committed, resuming hands the step out.",
+   "workflow": "build.json",
+   "context": {
+    "item": "I123",
+    "goal": "Add the export button",
+    "profile": {
+     "name": "extended",
+     "source": "config"
+    },
+    "workingBase": "main",
+    "oneOff": false,
+    "route": "epic-release",
+    "releaseUnit": "I120",
+    "reviewMoment": "release-deferred",
+    "branchSlug": "export-button",
+    "mode": "named"
+   },
+   "edits": [
+    {
+     "step": "build",
+     "set": {
+      "run": {
+       "source": "repo",
+       "ref": ".claude/skills/later.md",
+       "version": null
+      }
+     }
+    }
+   ],
+   "commands": [
+    {
+     "command": "start",
+     "expect": "run"
+    },
+    {
+     "command": "done",
+     "step": "claim"
+    },
+    {
+     "command": "done",
+     "step": "start"
+    },
+    {
+     "command": "done",
+     "step": "branch",
+     "expect": "stopped"
+    },
+    {
+     "command": "resume",
+     "request": {},
+     "expect": "run",
+     "before": [
+      {
+       "write": ".claude/skills/later.md",
+       "text": "---\nname: later\n---\nBuild.\n"
+      }
+     ]
+    },
+    {
+     "command": "done",
+     "step": "build"
+    },
+    {
+     "command": "done",
+     "step": "risk-check"
+    },
+    {
+     "command": "done",
+     "step": "local-checks"
+    },
+    {
+     "command": "done",
+     "step": "review"
+    },
+    {
+     "command": "done",
+     "step": "merge"
+    },
+    {
+     "command": "done",
+     "step": "complete"
+    },
+    {
+     "command": "done",
+     "step": "capture"
+    },
+    {
+     "command": "done",
+     "step": "sync",
+     "expect": "finished"
+    }
+   ]
+  },
+  {
+   "name": "condition-false-after-facts",
+   "readme": "A condition on an item tag asks for the facts first; with the tag absent its step is skipped by condition.",
+   "workflow": "build.json",
+   "context": {
+    "item": "I123",
+    "goal": "Add the export button",
+    "profile": {
+     "name": "extended",
+     "source": "config"
+    },
+    "workingBase": "main",
+    "oneOff": false,
+    "route": "epic-release",
+    "releaseUnit": "I120",
+    "reviewMoment": "release-deferred",
+    "branchSlug": "export-button",
+    "mode": "named"
+   },
+   "edits": [
+    {
+     "step": "capture",
+     "set": {
+      "when": {
+       "mode": "condition",
+       "condition": "item-tag:docs"
+      }
+     }
+    }
+   ],
+   "commands": [
+    {
+     "command": "start",
+     "expect": "run"
+    },
+    {
+     "command": "done",
+     "step": "claim"
+    },
+    {
+     "command": "done",
+     "step": "start"
+    },
+    {
+     "command": "done",
+     "step": "branch"
+    },
+    {
+     "command": "done",
+     "step": "build"
+    },
+    {
+     "command": "done",
+     "step": "risk-check"
+    },
+    {
+     "command": "done",
+     "step": "local-checks"
+    },
+    {
+     "command": "done",
+     "step": "review"
+    },
+    {
+     "command": "done",
+     "step": "merge"
+    },
+    {
+     "command": "done",
+     "step": "complete",
+     "expect": "need-facts"
+    },
+    {
+     "command": "next",
+     "request": {
+      "facts": {
+       "itemTags": [
+        "ui"
+       ]
+      }
+     },
+     "expect": "run"
+    },
+    {
+     "command": "done",
+     "step": "sync",
+     "expect": "finished"
+    }
+   ]
+  },
+  {
+   "name": "condition-true-and-negated",
+   "readme": "A work type that matches runs its step; a negated touches glob that matches nothing also runs.",
+   "workflow": "build.json",
+   "context": {
+    "item": "I123",
+    "goal": "Add the export button",
+    "profile": {
+     "name": "extended",
+     "source": "config"
+    },
+    "workingBase": "main",
+    "oneOff": false,
+    "route": "epic-release",
+    "releaseUnit": "I120",
+    "reviewMoment": "release-deferred",
+    "branchSlug": "export-button",
+    "mode": "named"
+   },
+   "edits": [
+    {
+     "step": "capture",
+     "set": {
+      "when": {
+       "mode": "condition",
+       "condition": "item-work-type:story"
+      }
+     }
+    },
+    {
+     "step": "sync",
+     "set": {
+      "when": {
+       "mode": "condition",
+       "condition": "!touches:docs/**"
+      }
+     }
+    }
+   ],
+   "commands": [
+    {
+     "command": "start",
+     "expect": "run"
+    },
+    {
+     "command": "done",
+     "step": "claim"
+    },
+    {
+     "command": "done",
+     "step": "start"
+    },
+    {
+     "command": "done",
+     "step": "branch"
+    },
+    {
+     "command": "done",
+     "step": "build"
+    },
+    {
+     "command": "done",
+     "step": "risk-check"
+    },
+    {
+     "command": "done",
+     "step": "local-checks"
+    },
+    {
+     "command": "done",
+     "step": "review"
+    },
+    {
+     "command": "done",
+     "step": "merge"
+    },
+    {
+     "command": "done",
+     "step": "complete",
+     "request": {
+      "facts": {
+       "workType": "Story",
+       "changedPaths": [
+        "src/export.ts"
+       ]
+      }
+     }
+    },
+    {
+     "command": "done",
+     "step": "capture",
+     "request": {
+      "facts": {
+       "changedPaths": [
+        "src/export.ts"
+       ]
+      }
+     }
+    },
+    {
+     "command": "done",
+     "step": "sync",
+     "expect": "finished"
+    }
+   ]
+  },
+  {
+   "name": "condition-unknown-fact",
+   "readme": "A fact the agent cannot know (null) runs the step its condition guards.",
+   "workflow": "build.json",
+   "context": {
+    "item": "I123",
+    "goal": "Add the export button",
+    "profile": {
+     "name": "extended",
+     "source": "config"
+    },
+    "workingBase": "main",
+    "oneOff": false,
+    "route": "epic-release",
+    "releaseUnit": "I120",
+    "reviewMoment": "release-deferred",
+    "branchSlug": "export-button",
+    "mode": "named"
+   },
+   "edits": [
+    {
+     "step": "capture",
+     "set": {
+      "when": {
+       "mode": "condition",
+       "condition": "item-tag:docs"
+      }
+     }
+    }
+   ],
+   "commands": [
+    {
+     "command": "start",
+     "expect": "run"
+    },
+    {
+     "command": "done",
+     "step": "claim"
+    },
+    {
+     "command": "done",
+     "step": "start"
+    },
+    {
+     "command": "done",
+     "step": "branch"
+    },
+    {
+     "command": "done",
+     "step": "build"
+    },
+    {
+     "command": "done",
+     "step": "risk-check"
+    },
+    {
+     "command": "done",
+     "step": "local-checks"
+    },
+    {
+     "command": "done",
+     "step": "review"
+    },
+    {
+     "command": "done",
+     "step": "merge"
+    },
+    {
+     "command": "done",
+     "step": "complete",
+     "request": {
+      "facts": {
+       "itemTags": null
+      }
+     }
+    },
+    {
+     "command": "done",
+     "step": "capture"
+    },
+    {
+     "command": "done",
+     "step": "sync",
+     "expect": "finished"
+    }
+   ]
+  },
+  {
+   "name": "condition-run-record",
+   "readme": "Conditions decided from the run itself: the repository, a step's verdict and the review path.",
+   "workflow": "build.json",
+   "context": {
+    "item": "I123",
+    "goal": "Add the export button",
+    "profile": {
+     "name": "extended",
+     "source": "config"
+    },
+    "workingBase": "main",
+    "oneOff": false,
+    "route": "epic-release",
+    "releaseUnit": "I120",
+    "reviewMoment": "release-deferred",
+    "branchSlug": "export-button",
+    "mode": "named"
+   },
+   "edits": [
+    {
+     "step": "claim",
+     "set": {
+      "when": {
+       "mode": "condition",
+       "condition": "!has-repository"
+      }
+     }
+    },
+    {
+     "step": "sync",
+     "set": {
+      "when": {
+       "mode": "condition",
+       "condition": "step-verdict:merge:LANDED"
+      }
+     }
+    },
+    {
+     "step": "capture",
+     "set": {
+      "when": {
+       "mode": "condition",
+       "condition": "review-path:fast"
+      }
+     }
+    }
+   ],
+   "commands": [
+    {
+     "command": "start",
+     "expect": "run"
+    },
+    {
+     "command": "done",
+     "step": "start"
+    },
+    {
+     "command": "done",
+     "step": "branch"
+    },
+    {
+     "command": "done",
+     "step": "build"
+    },
+    {
+     "command": "done",
+     "step": "risk-check"
+    },
+    {
+     "command": "done",
+     "step": "local-checks"
+    },
+    {
+     "command": "done",
+     "step": "review"
+    },
+    {
+     "command": "done",
+     "step": "merge"
+    },
+    {
+     "command": "done",
+     "step": "complete"
+    },
+    {
+     "command": "done",
+     "step": "capture"
+    },
+    {
+     "command": "done",
+     "step": "sync",
+     "expect": "finished"
+    }
+   ]
+  },
+  {
+   "name": "verdict-skipped-and-held",
+   "readme": "A skipped verdict passes its step; an end verdict ends the run with its own outcome.",
+   "workflow": "build.json",
+   "context": {
+    "item": "I123",
+    "goal": "Add the export button",
+    "profile": {
+     "name": "extended",
+     "source": "config"
+    },
+    "workingBase": "main",
+    "oneOff": false,
+    "route": "epic-release",
+    "releaseUnit": "I120",
+    "reviewMoment": "release-deferred",
+    "branchSlug": "export-button",
+    "mode": "named"
+   },
+   "commands": [
+    {
+     "command": "start",
+     "expect": "run"
+    },
+    {
+     "command": "done",
+     "step": "claim",
+     "output": "CLAIM: NOT CONFIGURED\n```json\n{\n \"state\": \"not-configured\"\n}\n```\n"
+    },
+    {
+     "command": "done",
+     "step": "start"
+    },
+    {
+     "command": "done",
+     "step": "branch"
+    },
+    {
+     "command": "done",
+     "step": "build"
+    },
+    {
+     "command": "done",
+     "step": "risk-check"
+    },
+    {
+     "command": "done",
+     "step": "local-checks"
+    },
+    {
+     "command": "done",
+     "step": "review"
+    },
+    {
+     "command": "done",
+     "step": "merge",
+     "output": "MERGE: HELD a release hold\n```json\n{\n \"reason\": \"a release hold\"\n}\n```\n",
+     "expect": "finished"
+    }
+   ]
+  },
+  {
+   "name": "verdict-ask-and-answer",
+   "readme": "A question stops the run for a person; resuming with the answer hands the step out again with it.",
+   "workflow": "build.json",
+   "context": {
+    "item": "I123",
+    "goal": "Add the export button",
+    "profile": {
+     "name": "extended",
+     "source": "config"
+    },
+    "workingBase": "main",
+    "oneOff": false,
+    "route": "epic-release",
+    "releaseUnit": "I120",
+    "reviewMoment": "release-deferred",
+    "branchSlug": "export-button",
+    "mode": "named"
+   },
+   "commands": [
+    {
+     "command": "start",
+     "expect": "run"
+    },
+    {
+     "command": "done",
+     "step": "claim"
+    },
+    {
+     "command": "done",
+     "step": "start"
+    },
+    {
+     "command": "done",
+     "step": "branch"
+    },
+    {
+     "command": "done",
+     "step": "build",
+     "output": "BUILD: NEEDS DECISION which export format?\n",
+     "expect": "stopped"
+    },
+    {
+     "command": "resume",
+     "request": {
+      "answer": "CSV"
+     },
+     "expect": "run"
+    },
+    {
+     "command": "done",
+     "step": "build"
+    },
+    {
+     "command": "done",
+     "step": "risk-check"
+    },
+    {
+     "command": "done",
+     "step": "local-checks"
+    },
+    {
+     "command": "done",
+     "step": "review"
+    },
+    {
+     "command": "done",
+     "step": "merge"
+    },
+    {
+     "command": "done",
+     "step": "complete"
+    },
+    {
+     "command": "done",
+     "step": "capture"
+    },
+    {
+     "command": "done",
+     "step": "sync",
+     "expect": "finished"
+    }
+   ]
+  },
+  {
+   "name": "verdict-no-verdict",
+   "readme": "An answer with no verdict line stops the run; a merge with none may have landed, and the person says it did not.",
+   "workflow": "build.json",
+   "context": {
+    "item": "I123",
+    "goal": "Add the export button",
+    "profile": {
+     "name": "extended",
+     "source": "config"
+    },
+    "workingBase": "main",
+    "oneOff": false,
+    "route": "epic-release",
+    "releaseUnit": "I120",
+    "reviewMoment": "release-deferred",
+    "branchSlug": "export-button",
+    "mode": "named"
+   },
+   "commands": [
+    {
+     "command": "start",
+     "expect": "run"
+    },
+    {
+     "command": "done",
+     "step": "claim"
+    },
+    {
+     "command": "done",
+     "step": "start"
+    },
+    {
+     "command": "done",
+     "step": "branch"
+    },
+    {
+     "command": "done",
+     "step": "build",
+     "output": "I could not finish\n",
+     "expect": "stopped"
+    },
+    {
+     "command": "resume",
+     "request": {},
+     "expect": "run"
+    },
+    {
+     "command": "done",
+     "step": "build"
+    },
+    {
+     "command": "done",
+     "step": "risk-check"
+    },
+    {
+     "command": "done",
+     "step": "local-checks"
+    },
+    {
+     "command": "done",
+     "step": "review"
+    },
+    {
+     "command": "done",
+     "step": "merge",
+     "output": "something went wrong\n",
+     "expect": "stopped"
+    },
+    {
+     "command": "resume",
+     "request": {
+      "landed": false
+     },
+     "expect": "run"
+    },
+    {
+     "command": "done",
+     "step": "merge"
+    },
+    {
+     "command": "done",
+     "step": "complete"
+    },
+    {
+     "command": "done",
+     "step": "capture"
+    },
+    {
+     "command": "done",
+     "step": "sync",
+     "expect": "finished"
+    }
+   ]
+  },
+  {
+   "name": "verdict-redo-self",
+   "readme": "A merge that had to refresh its branch asks to be handed out again; the commit it made leaves the risk check, local checks and review out of date, so each is earned again first.",
+   "workflow": "build.json",
+   "context": {
+    "item": "I123",
+    "goal": "Add the export button",
+    "profile": {
+     "name": "extended",
+     "source": "config"
+    },
+    "workingBase": "main",
+    "oneOff": false,
+    "route": "epic-release",
+    "releaseUnit": "I120",
+    "reviewMoment": "release-deferred",
+    "branchSlug": "export-button",
+    "mode": "named"
+   },
+   "commands": [
+    {
+     "command": "start",
+     "expect": "run"
+    },
+    {
+     "command": "done",
+     "step": "claim"
+    },
+    {
+     "command": "done",
+     "step": "start"
+    },
+    {
+     "command": "done",
+     "step": "branch"
+    },
+    {
+     "command": "done",
+     "step": "build"
+    },
+    {
+     "command": "done",
+     "step": "risk-check"
+    },
+    {
+     "command": "done",
+     "step": "local-checks"
+    },
+    {
+     "command": "done",
+     "step": "review"
+    },
+    {
+     "command": "done",
+     "step": "merge",
+     "output": "MERGE: REFRESHED\n```json\n{\n \"proof\": {\n  \"head\": \"{head}\"\n }\n}\n```\n",
+     "expect": "run",
+     "before": [
+      {
+       "write": "src/change.txt",
+       "text": "a later change\n"
+      }
+     ]
+    },
+    {
+     "command": "done",
+     "step": "risk-check"
+    },
+    {
+     "command": "done",
+     "step": "local-checks"
+    },
+    {
+     "command": "done",
+     "step": "review"
+    },
+    {
+     "command": "done",
+     "step": "merge"
+    },
+    {
+     "command": "done",
+     "step": "complete"
+    },
+    {
+     "command": "done",
+     "step": "capture"
+    },
+    {
+     "command": "done",
+     "step": "sync",
+     "expect": "finished"
+    }
+   ]
+  },
+  {
+   "name": "proof-refused-triggers",
+   "readme": "A risk check naming a risk trigger with no verifier is refused: the run stops on its proof.",
+   "workflow": "build.json",
+   "context": {
+    "item": "I123",
+    "goal": "Add the export button",
+    "profile": {
+     "name": "extended",
+     "source": "config"
+    },
+    "workingBase": "main",
+    "oneOff": false,
+    "route": "epic-release",
+    "releaseUnit": "I120",
+    "reviewMoment": "release-deferred",
+    "branchSlug": "export-button",
+    "mode": "named"
+   },
+   "commands": [
+    {
+     "command": "start",
+     "expect": "run"
+    },
+    {
+     "command": "done",
+     "step": "claim"
+    },
+    {
+     "command": "done",
+     "step": "start"
+    },
+    {
+     "command": "done",
+     "step": "branch"
+    },
+    {
+     "command": "done",
+     "step": "build"
+    },
+    {
+     "command": "done",
+     "step": "risk-check",
+     "output": "RISK CHECK: CLEAR\n```json\n{\n \"ledger\": \"ledger text\",\n \"report\": \"risk check: clear\",\n \"counts\": {\n  \"raised\": 0,\n  \"fixed\": 0,\n  \"deferred\": 0,\n  \"dismissed\": 0\n },\n \"untrackedDeferrals\": [],\n \"dismissed\": [],\n \"proof\": {\n  \"base\": \"origin/main\",\n  \"head\": \"{head}\",\n  \"triggers\": [\n   \"auth\"\n  ],\n  \"verifiers\": 0,\n  \"lenses\": []\n }\n}\n```\n",
+     "expect": "stopped"
+    }
+   ]
+  },
+  {
+   "name": "proof-review-path-mismatch",
+   "readme": "A review whose result names a different path from its proof is refused.",
+   "workflow": "build.json",
+   "context": {
+    "item": "I123",
+    "goal": "Add the export button",
+    "profile": {
+     "name": "extended",
+     "source": "config"
+    },
+    "workingBase": "main",
+    "oneOff": false,
+    "route": "epic-release",
+    "releaseUnit": "I120",
+    "reviewMoment": "release-deferred",
+    "branchSlug": "export-button",
+    "mode": "named"
+   },
+   "commands": [
+    {
+     "command": "start",
+     "expect": "run"
+    },
+    {
+     "command": "done",
+     "step": "claim"
+    },
+    {
+     "command": "done",
+     "step": "start"
+    },
+    {
+     "command": "done",
+     "step": "branch"
+    },
+    {
+     "command": "done",
+     "step": "build"
+    },
+    {
+     "command": "done",
+     "step": "risk-check"
+    },
+    {
+     "command": "done",
+     "step": "local-checks"
+    },
+    {
+     "command": "done",
+     "step": "review",
+     "output": "REVIEW: SETTLED\n```json\n{\n \"path\": \"pull-request\",\n \"cycles\": 1,\n \"untrackedDeferrals\": [],\n \"dismissed\": [],\n \"pullRequest\": null,\n \"mergeBody\": null,\n \"proof\": {\n  \"path\": \"fast-local\",\n  \"head\": \"{head}\",\n  \"base\": \"main\",\n  \"patchId\": \"{patchId}\"\n }\n}\n```\n",
+     "expect": "stopped"
+    }
+   ]
+  },
+  {
+   "name": "proof-receipt-without-commands",
+   "readme": "Local checks claiming a receipt but naming no command are refused.",
+   "workflow": "build.json",
+   "context": {
+    "item": "I123",
+    "goal": "Add the export button",
+    "profile": {
+     "name": "extended",
+     "source": "config"
+    },
+    "workingBase": "main",
+    "oneOff": false,
+    "route": "epic-release",
+    "releaseUnit": "I120",
+    "reviewMoment": "release-deferred",
+    "branchSlug": "export-button",
+    "mode": "named"
+   },
+   "commands": [
+    {
+     "command": "start",
+     "expect": "run"
+    },
+    {
+     "command": "done",
+     "step": "claim"
+    },
+    {
+     "command": "done",
+     "step": "start"
+    },
+    {
+     "command": "done",
+     "step": "branch"
+    },
+    {
+     "command": "done",
+     "step": "build"
+    },
+    {
+     "command": "done",
+     "step": "risk-check"
+    },
+    {
+     "command": "done",
+     "step": "local-checks",
+     "output": "LOCAL CHECKS: PASS (0 ran)\n```json\n{\n \"commands\": [],\n \"results\": [\n  {\n   \"command\": \"unit\",\n   \"status\": \"pass\",\n   \"count\": 12\n  }\n ],\n \"receipt\": \"unit+lint@{tree}\",\n \"tree\": \"{tree}\",\n \"head\": \"{head}\",\n \"skippedSuites\": [],\n \"proof\": {\n  \"kind\": \"receipt\",\n  \"tree\": \"{tree}\",\n  \"head\": \"{head}\",\n  \"receipt\": \"unit+lint@{tree}\"\n }\n}\n```\n",
+     "expect": "stopped"
+    }
+   ]
+  },
+  {
+   "name": "result-missing-key",
+   "readme": "A build answer whose result lacks a required key cannot be read: the run stops.",
+   "workflow": "build.json",
+   "context": {
+    "item": "I123",
+    "goal": "Add the export button",
+    "profile": {
+     "name": "extended",
+     "source": "config"
+    },
+    "workingBase": "main",
+    "oneOff": false,
+    "route": "epic-release",
+    "releaseUnit": "I120",
+    "reviewMoment": "release-deferred",
+    "branchSlug": "export-button",
+    "mode": "named"
+   },
+   "commands": [
+    {
+     "command": "start",
+     "expect": "run"
+    },
+    {
+     "command": "done",
+     "step": "claim"
+    },
+    {
+     "command": "done",
+     "step": "start"
+    },
+    {
+     "command": "done",
+     "step": "branch"
+    },
+    {
+     "command": "done",
+     "step": "build",
+     "output": "BUILD: READY\n```json\n{\n \"deferrals\": [],\n \"head\": \"{head}\"\n}\n```\n",
+     "expect": "stopped"
+    }
+   ]
+  },
+  {
+   "name": "binding-stale-after-commit",
+   "readme": "A commit while the review runs leaves the risk check and local checks out of date (the review was proven on the new commit), so both are handed out again before the merge.",
+   "workflow": "build.json",
+   "context": {
+    "item": "I123",
+    "goal": "Add the export button",
+    "profile": {
+     "name": "extended",
+     "source": "config"
+    },
+    "workingBase": "main",
+    "oneOff": false,
+    "route": "epic-release",
+    "releaseUnit": "I120",
+    "reviewMoment": "release-deferred",
+    "branchSlug": "export-button",
+    "mode": "named"
+   },
+   "commands": [
+    {
+     "command": "start",
+     "expect": "run"
+    },
+    {
+     "command": "done",
+     "step": "claim"
+    },
+    {
+     "command": "done",
+     "step": "start"
+    },
+    {
+     "command": "done",
+     "step": "branch"
+    },
+    {
+     "command": "done",
+     "step": "build"
+    },
+    {
+     "command": "done",
+     "step": "risk-check"
+    },
+    {
+     "command": "done",
+     "step": "local-checks"
+    },
+    {
+     "command": "done",
+     "step": "review",
+     "before": [
+      {
+       "write": "src/change.txt",
+       "text": "a later change\n"
+      }
+     ]
+    },
+    {
+     "command": "done",
+     "step": "risk-check"
+    },
+    {
+     "command": "done",
+     "step": "local-checks"
+    },
+    {
+     "command": "done",
+     "step": "merge"
+    },
+    {
+     "command": "done",
+     "step": "complete"
+    },
+    {
+     "command": "done",
+     "step": "capture"
+    },
+    {
+     "command": "done",
+     "step": "sync",
+     "expect": "finished"
+    }
+   ]
+  },
+  {
+   "name": "binding-mismatch",
+   "readme": "Local checks whose proof names a tree other than the checkout's are handed out again (mismatch).",
+   "workflow": "build.json",
+   "context": {
+    "item": "I123",
+    "goal": "Add the export button",
+    "profile": {
+     "name": "extended",
+     "source": "config"
+    },
+    "workingBase": "main",
+    "oneOff": false,
+    "route": "epic-release",
+    "releaseUnit": "I120",
+    "reviewMoment": "release-deferred",
+    "branchSlug": "export-button",
+    "mode": "named"
+   },
+   "commands": [
+    {
+     "command": "start",
+     "expect": "run"
+    },
+    {
+     "command": "done",
+     "step": "claim"
+    },
+    {
+     "command": "done",
+     "step": "start"
+    },
+    {
+     "command": "done",
+     "step": "branch"
+    },
+    {
+     "command": "done",
+     "step": "build"
+    },
+    {
+     "command": "done",
+     "step": "risk-check"
+    },
+    {
+     "command": "done",
+     "step": "local-checks",
+     "output": "LOCAL CHECKS: PASS (2 ran)\n```json\n{\n \"commands\": [\n  \"unit\",\n  \"lint\"\n ],\n \"results\": [\n  {\n   \"command\": \"unit\",\n   \"status\": \"pass\",\n   \"count\": 12\n  }\n ],\n \"receipt\": \"unit+lint@{tree}\",\n \"tree\": \"0000000000000000000000000000000000000000\",\n \"head\": \"{head}\",\n \"skippedSuites\": [],\n \"proof\": {\n  \"kind\": \"receipt\",\n  \"tree\": \"0000000000000000000000000000000000000000\",\n  \"head\": \"{head}\",\n  \"receipt\": \"unit+lint@{tree}\"\n }\n}\n```\n",
+     "expect": "run"
+    },
+    {
+     "command": "done",
+     "step": "local-checks"
+    },
+    {
+     "command": "done",
+     "step": "review"
+    },
+    {
+     "command": "done",
+     "step": "merge"
+    },
+    {
+     "command": "done",
+     "step": "complete"
+    },
+    {
+     "command": "done",
+     "step": "capture"
+    },
+    {
+     "command": "done",
+     "step": "sync",
+     "expect": "finished"
+    }
+   ]
+  },
+  {
+   "name": "attempts-exhausted",
+   "readme": "Local checks that keep naming the wrong tree are handed out again until the limit, then the run stops: attempts used up.",
+   "workflow": "build.json",
+   "context": {
+    "item": "I123",
+    "goal": "Add the export button",
+    "profile": {
+     "name": "extended",
+     "source": "config"
+    },
+    "workingBase": "main",
+    "oneOff": false,
+    "route": "epic-release",
+    "releaseUnit": "I120",
+    "reviewMoment": "release-deferred",
+    "branchSlug": "export-button",
+    "mode": "named"
+   },
+   "commands": [
+    {
+     "command": "start",
+     "expect": "run"
+    },
+    {
+     "command": "done",
+     "step": "claim"
+    },
+    {
+     "command": "done",
+     "step": "start"
+    },
+    {
+     "command": "done",
+     "step": "branch"
+    },
+    {
+     "command": "done",
+     "step": "build"
+    },
+    {
+     "command": "done",
+     "step": "risk-check"
+    },
+    {
+     "command": "done",
+     "step": "local-checks",
+     "output": "LOCAL CHECKS: PASS (2 ran)\n```json\n{\n \"commands\": [\n  \"unit\",\n  \"lint\"\n ],\n \"results\": [\n  {\n   \"command\": \"unit\",\n   \"status\": \"pass\",\n   \"count\": 12\n  }\n ],\n \"receipt\": \"unit+lint@{tree}\",\n \"tree\": \"0000000000000000000000000000000000000000\",\n \"head\": \"{head}\",\n \"skippedSuites\": [],\n \"proof\": {\n  \"kind\": \"receipt\",\n  \"tree\": \"0000000000000000000000000000000000000000\",\n  \"head\": \"{head}\",\n  \"receipt\": \"unit+lint@{tree}\"\n }\n}\n```\n"
+    },
+    {
+     "command": "done",
+     "step": "local-checks",
+     "output": "LOCAL CHECKS: PASS (2 ran)\n```json\n{\n \"commands\": [\n  \"unit\",\n  \"lint\"\n ],\n \"results\": [\n  {\n   \"command\": \"unit\",\n   \"status\": \"pass\",\n   \"count\": 12\n  }\n ],\n \"receipt\": \"unit+lint@{tree}\",\n \"tree\": \"0000000000000000000000000000000000000000\",\n \"head\": \"{head}\",\n \"skippedSuites\": [],\n \"proof\": {\n  \"kind\": \"receipt\",\n  \"tree\": \"0000000000000000000000000000000000000000\",\n  \"head\": \"{head}\",\n  \"receipt\": \"unit+lint@{tree}\"\n }\n}\n```\n"
+    },
+    {
+     "command": "done",
+     "step": "local-checks",
+     "output": "LOCAL CHECKS: PASS (2 ran)\n```json\n{\n \"commands\": [\n  \"unit\",\n  \"lint\"\n ],\n \"results\": [\n  {\n   \"command\": \"unit\",\n   \"status\": \"pass\",\n   \"count\": 12\n  }\n ],\n \"receipt\": \"unit+lint@{tree}\",\n \"tree\": \"0000000000000000000000000000000000000000\",\n \"head\": \"{head}\",\n \"skippedSuites\": [],\n \"proof\": {\n  \"kind\": \"receipt\",\n  \"tree\": \"0000000000000000000000000000000000000000\",\n  \"head\": \"{head}\",\n  \"receipt\": \"unit+lint@{tree}\"\n }\n}\n```\n"
+    },
+    {
+     "command": "done",
+     "step": "local-checks",
+     "output": "LOCAL CHECKS: PASS (2 ran)\n```json\n{\n \"commands\": [\n  \"unit\",\n  \"lint\"\n ],\n \"results\": [\n  {\n   \"command\": \"unit\",\n   \"status\": \"pass\",\n   \"count\": 12\n  }\n ],\n \"receipt\": \"unit+lint@{tree}\",\n \"tree\": \"0000000000000000000000000000000000000000\",\n \"head\": \"{head}\",\n \"skippedSuites\": [],\n \"proof\": {\n  \"kind\": \"receipt\",\n  \"tree\": \"0000000000000000000000000000000000000000\",\n  \"head\": \"{head}\",\n  \"receipt\": \"unit+lint@{tree}\"\n }\n}\n```\n"
+    },
+    {
+     "command": "done",
+     "step": "local-checks",
+     "output": "LOCAL CHECKS: PASS (2 ran)\n```json\n{\n \"commands\": [\n  \"unit\",\n  \"lint\"\n ],\n \"results\": [\n  {\n   \"command\": \"unit\",\n   \"status\": \"pass\",\n   \"count\": 12\n  }\n ],\n \"receipt\": \"unit+lint@{tree}\",\n \"tree\": \"0000000000000000000000000000000000000000\",\n \"head\": \"{head}\",\n \"skippedSuites\": [],\n \"proof\": {\n  \"kind\": \"receipt\",\n  \"tree\": \"0000000000000000000000000000000000000000\",\n  \"head\": \"{head}\",\n  \"receipt\": \"unit+lint@{tree}\"\n }\n}\n```\n",
+     "expect": "stopped"
+    }
+   ]
+  },
+  {
+   "name": "merge-refused-route",
+   "readme": "No local checks configured and a fast review: the merge is refused before it is handed out.",
+   "workflow": "build.json",
+   "context": {
+    "item": "I123",
+    "goal": "Add the export button",
+    "profile": {
+     "name": "extended",
+     "source": "config"
+    },
+    "workingBase": "main",
+    "oneOff": false,
+    "route": "epic-release",
+    "releaseUnit": "I120",
+    "reviewMoment": "release-deferred",
+    "branchSlug": "export-button",
+    "mode": "named"
+   },
+   "commands": [
+    {
+     "command": "start",
+     "expect": "run"
+    },
+    {
+     "command": "done",
+     "step": "claim"
+    },
+    {
+     "command": "done",
+     "step": "start"
+    },
+    {
+     "command": "done",
+     "step": "branch"
+    },
+    {
+     "command": "done",
+     "step": "build"
+    },
+    {
+     "command": "done",
+     "step": "risk-check"
+    },
+    {
+     "command": "done",
+     "step": "local-checks",
+     "output": "LOCAL CHECKS: NOT CONFIGURED\n```json\n{\n \"commands\": [],\n \"results\": [],\n \"receipt\": null,\n \"tree\": \"{tree}\",\n \"head\": \"{head}\",\n \"skippedSuites\": [],\n \"proof\": {\n  \"kind\": \"none-configured\",\n  \"tree\": \"{tree}\",\n  \"head\": \"{head}\",\n  \"receipt\": null\n }\n}\n```\n"
+    },
+    {
+     "command": "done",
+     "step": "review",
+     "expect": "stopped"
+    }
+   ]
+  },
+  {
+   "name": "merge-landed-other-commit",
+   "readme": "A merge that says it landed a commit other than the one checked is refused and may have landed; the person says it did not, and the merge is handed out again.",
+   "workflow": "build.json",
+   "context": {
+    "item": "I123",
+    "goal": "Add the export button",
+    "profile": {
+     "name": "extended",
+     "source": "config"
+    },
+    "workingBase": "main",
+    "oneOff": false,
+    "route": "epic-release",
+    "releaseUnit": "I120",
+    "reviewMoment": "release-deferred",
+    "branchSlug": "export-button",
+    "mode": "named"
+   },
+   "commands": [
+    {
+     "command": "start",
+     "expect": "run"
+    },
+    {
+     "command": "done",
+     "step": "claim"
+    },
+    {
+     "command": "done",
+     "step": "start"
+    },
+    {
+     "command": "done",
+     "step": "branch"
+    },
+    {
+     "command": "done",
+     "step": "build"
+    },
+    {
+     "command": "done",
+     "step": "risk-check"
+    },
+    {
+     "command": "done",
+     "step": "local-checks"
+    },
+    {
+     "command": "done",
+     "step": "review"
+    },
+    {
+     "command": "done",
+     "step": "merge",
+     "output": "MERGE: LANDED main\n```json\n{\n \"target\": \"main\",\n \"sha\": \"0f0e0d0c0b0a09080706050403020100ffeeddcc\",\n \"pullRequest\": null,\n \"deletedBranch\": true,\n \"links\": {\n  \"commit\": \"https://example.com/commit/1\"\n },\n \"proof\": {\n  \"head\": \"1111111111111111111111111111111111111111\"\n }\n}\n```\n",
+     "expect": "stopped"
+    },
+    {
+     "command": "resume",
+     "request": {
+      "landed": false
+     },
+     "expect": "run"
+    },
+    {
+     "command": "done",
+     "step": "merge"
+    },
+    {
+     "command": "done",
+     "step": "complete"
+    },
+    {
+     "command": "done",
+     "step": "capture"
+    },
+    {
+     "command": "done",
+     "step": "sync",
+     "expect": "finished"
+    }
+   ]
+  },
+  {
+   "name": "risk-base-unreadable",
+   "readme": "A risk check against a base the checkout cannot read is refused.",
+   "workflow": "build.json",
+   "context": {
+    "item": "I123",
+    "goal": "Add the export button",
+    "profile": {
+     "name": "extended",
+     "source": "config"
+    },
+    "workingBase": "main",
+    "oneOff": false,
+    "route": "epic-release",
+    "releaseUnit": "I120",
+    "reviewMoment": "release-deferred",
+    "branchSlug": "export-button",
+    "mode": "named"
+   },
+   "commands": [
+    {
+     "command": "start",
+     "expect": "run"
+    },
+    {
+     "command": "done",
+     "step": "claim"
+    },
+    {
+     "command": "done",
+     "step": "start"
+    },
+    {
+     "command": "done",
+     "step": "branch"
+    },
+    {
+     "command": "done",
+     "step": "build"
+    },
+    {
+     "command": "done",
+     "step": "risk-check",
+     "expect": "stopped",
+     "before": [
+      {
+       "git": [
+        "update-ref",
+        "-d",
+        "--no-deref",
+        "refs/remotes/origin/main"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "gate-approved",
+   "readme": "A rehearsal (gates run only in one so far). An approval gate parks the run until a person answers; a pending answer or one for another gate keeps it parked, and approval lets it go on.",
+   "workflow": "build.json",
+   "context": {
+    "item": "I123",
+    "goal": "Add the export button",
+    "profile": {
+     "name": "extended",
+     "source": "config"
+    },
+    "workingBase": "main",
+    "oneOff": false,
+    "route": "epic-release",
+    "releaseUnit": "I120",
+    "reviewMoment": "release-deferred",
+    "branchSlug": "export-button",
+    "mode": "named"
+   },
+   "edits": [
+    {
+     "after": "review",
+     "add": {
+      "id": "approve",
+      "name": "Approve the change",
+      "summary": "A person approves before the merge.",
+      "contract": "approval@1",
+      "kind": "gate",
+      "run": {
+       "source": "builtin",
+       "ref": "gate",
+       "version": null
+      },
+      "when": {
+       "mode": "always",
+       "condition": null
+      },
+      "onFail": "stop",
+      "answerers": [
+       {
+        "kind": "item-owner"
+       }
+      ]
+     }
+    }
+   ],
+   "commands": [
+    {
+     "command": "start",
+     "expect": "run",
+     "request": {
+      "rehearsal": true
+     }
+    },
+    {
+     "command": "done",
+     "step": "claim"
+    },
+    {
+     "command": "done",
+     "step": "start"
+    },
+    {
+     "command": "done",
+     "step": "branch"
+    },
+    {
+     "command": "done",
+     "step": "build"
+    },
+    {
+     "command": "done",
+     "step": "risk-check"
+    },
+    {
+     "command": "done",
+     "step": "local-checks"
+    },
+    {
+     "command": "done",
+     "step": "review"
+    },
+    {
+     "command": "done",
+     "step": "approve",
+     "output": "APPROVAL: REQUESTED\n```json\n{\n \"id\": \"gate-1\",\n \"gateId\": \"gate-1\",\n \"status\": \"pending\",\n \"requestedAt\": \"2026-01-02T03:00:00.000Z\"\n}\n```\n",
+     "expect": "parked"
+    },
+    {
+     "command": "next",
+     "request": {
+      "gateAnswer": {
+       "id": "gate-1",
+       "status": "pending"
+      }
+     },
+     "expect": "parked"
+    },
+    {
+     "command": "next",
+     "request": {
+      "gateAnswer": {
+       "id": "gate-9",
+       "status": "approved"
+      }
+     },
+     "expect": "parked"
+    },
+    {
+     "command": "next",
+     "request": {
+      "gateAnswer": {
+       "id": "gate-1",
+       "status": "approved"
+      }
+     },
+     "expect": "run"
+    },
+    {
+     "command": "done",
+     "step": "merge"
+    },
+    {
+     "command": "done",
+     "step": "complete"
+    },
+    {
+     "command": "done",
+     "step": "capture"
+    },
+    {
+     "command": "done",
+     "step": "sync",
+     "expect": "finished"
+    }
+   ]
+  },
+  {
+   "name": "gate-changes-then-approved",
+   "readme": "A person asking for changes sends the run back to address them; the gate is requested again and approved.",
+   "workflow": "build.json",
+   "context": {
+    "item": "I123",
+    "goal": "Add the export button",
+    "profile": {
+     "name": "extended",
+     "source": "config"
+    },
+    "workingBase": "main",
+    "oneOff": false,
+    "route": "epic-release",
+    "releaseUnit": "I120",
+    "reviewMoment": "release-deferred",
+    "branchSlug": "export-button",
+    "mode": "named"
+   },
+   "edits": [
+    {
+     "after": "review",
+     "add": {
+      "id": "approve",
+      "name": "Approve the change",
+      "summary": "A person approves before the merge.",
+      "contract": "approval@1",
+      "kind": "gate",
+      "run": {
+       "source": "builtin",
+       "ref": "gate",
+       "version": null
+      },
+      "when": {
+       "mode": "always",
+       "condition": null
+      },
+      "onFail": "stop",
+      "answerers": [
+       {
+        "kind": "item-owner"
+       }
+      ]
+     }
+    }
+   ],
+   "commands": [
+    {
+     "command": "start",
+     "expect": "run",
+     "request": {
+      "rehearsal": true
+     }
+    },
+    {
+     "command": "done",
+     "step": "claim"
+    },
+    {
+     "command": "done",
+     "step": "start"
+    },
+    {
+     "command": "done",
+     "step": "branch"
+    },
+    {
+     "command": "done",
+     "step": "build"
+    },
+    {
+     "command": "done",
+     "step": "risk-check"
+    },
+    {
+     "command": "done",
+     "step": "local-checks"
+    },
+    {
+     "command": "done",
+     "step": "review"
+    },
+    {
+     "command": "done",
+     "step": "approve",
+     "output": "APPROVAL: REQUESTED\n```json\n{\n \"id\": \"gate-1\",\n \"gateId\": \"gate-1\",\n \"status\": \"pending\",\n \"requestedAt\": \"2026-01-02T03:00:00.000Z\"\n}\n```\n",
+     "expect": "parked"
+    },
+    {
+     "command": "next",
+     "request": {
+      "gateAnswer": {
+       "id": "gate-1",
+       "status": "changes"
+      }
+     },
+     "expect": "address-changes"
+    },
+    {
+     "command": "next",
+     "request": {},
+     "expect": "request-gate"
+    },
+    {
+     "command": "done",
+     "step": "approve",
+     "output": "APPROVAL: REQUESTED\n```json\n{\n \"id\": \"gate-2\",\n \"gateId\": \"gate-2\",\n \"status\": \"pending\",\n \"requestedAt\": \"2026-01-02T03:00:00.000Z\"\n}\n```\n",
+     "expect": "parked"
+    },
+    {
+     "command": "next",
+     "request": {
+      "gateAnswer": {
+       "id": "gate-2",
+       "status": "approved"
+      }
+     },
+     "expect": "run"
+    },
+    {
+     "command": "done",
+     "step": "merge"
+    },
+    {
+     "command": "done",
+     "step": "complete"
+    },
+    {
+     "command": "done",
+     "step": "capture"
+    },
+    {
+     "command": "done",
+     "step": "sync",
+     "expect": "finished"
+    }
+   ]
+  },
+  {
+   "name": "gate-rejected",
+   "readme": "A rejected gate stops the run as failed.",
+   "workflow": "build.json",
+   "context": {
+    "item": "I123",
+    "goal": "Add the export button",
+    "profile": {
+     "name": "extended",
+     "source": "config"
+    },
+    "workingBase": "main",
+    "oneOff": false,
+    "route": "epic-release",
+    "releaseUnit": "I120",
+    "reviewMoment": "release-deferred",
+    "branchSlug": "export-button",
+    "mode": "named"
+   },
+   "edits": [
+    {
+     "after": "review",
+     "add": {
+      "id": "approve",
+      "name": "Approve the change",
+      "summary": "A person approves before the merge.",
+      "contract": "approval@1",
+      "kind": "gate",
+      "run": {
+       "source": "builtin",
+       "ref": "gate",
+       "version": null
+      },
+      "when": {
+       "mode": "always",
+       "condition": null
+      },
+      "onFail": "stop",
+      "answerers": [
+       {
+        "kind": "item-owner"
+       }
+      ]
+     }
+    }
+   ],
+   "commands": [
+    {
+     "command": "start",
+     "expect": "run",
+     "request": {
+      "rehearsal": true
+     }
+    },
+    {
+     "command": "done",
+     "step": "claim"
+    },
+    {
+     "command": "done",
+     "step": "start"
+    },
+    {
+     "command": "done",
+     "step": "branch"
+    },
+    {
+     "command": "done",
+     "step": "build"
+    },
+    {
+     "command": "done",
+     "step": "risk-check"
+    },
+    {
+     "command": "done",
+     "step": "local-checks"
+    },
+    {
+     "command": "done",
+     "step": "review"
+    },
+    {
+     "command": "done",
+     "step": "approve",
+     "output": "APPROVAL: REQUESTED\n```json\n{\n \"id\": \"gate-1\",\n \"gateId\": \"gate-1\",\n \"status\": \"pending\",\n \"requestedAt\": \"2026-01-02T03:00:00.000Z\"\n}\n```\n",
+     "expect": "parked"
+    },
+    {
+     "command": "next",
+     "request": {
+      "gateAnswer": {
+       "id": "gate-1",
+       "status": "rejected"
+      }
+     },
+     "expect": "stopped"
+    }
+   ]
+  },
+  {
+   "name": "gate-withdrawn",
+   "readme": "A gate DevStride withdrew ends the run, interrupted.",
+   "workflow": "build.json",
+   "context": {
+    "item": "I123",
+    "goal": "Add the export button",
+    "profile": {
+     "name": "extended",
+     "source": "config"
+    },
+    "workingBase": "main",
+    "oneOff": false,
+    "route": "epic-release",
+    "releaseUnit": "I120",
+    "reviewMoment": "release-deferred",
+    "branchSlug": "export-button",
+    "mode": "named"
+   },
+   "edits": [
+    {
+     "after": "review",
+     "add": {
+      "id": "approve",
+      "name": "Approve the change",
+      "summary": "A person approves before the merge.",
+      "contract": "approval@1",
+      "kind": "gate",
+      "run": {
+       "source": "builtin",
+       "ref": "gate",
+       "version": null
+      },
+      "when": {
+       "mode": "always",
+       "condition": null
+      },
+      "onFail": "stop",
+      "answerers": [
+       {
+        "kind": "item-owner"
+       }
+      ]
+     }
+    }
+   ],
+   "commands": [
+    {
+     "command": "start",
+     "expect": "run",
+     "request": {
+      "rehearsal": true
+     }
+    },
+    {
+     "command": "done",
+     "step": "claim"
+    },
+    {
+     "command": "done",
+     "step": "start"
+    },
+    {
+     "command": "done",
+     "step": "branch"
+    },
+    {
+     "command": "done",
+     "step": "build"
+    },
+    {
+     "command": "done",
+     "step": "risk-check"
+    },
+    {
+     "command": "done",
+     "step": "local-checks"
+    },
+    {
+     "command": "done",
+     "step": "review"
+    },
+    {
+     "command": "done",
+     "step": "approve",
+     "output": "APPROVAL: REQUESTED\n```json\n{\n \"id\": \"gate-1\",\n \"gateId\": \"gate-1\",\n \"status\": \"pending\",\n \"requestedAt\": \"2026-01-02T03:00:00.000Z\"\n}\n```\n",
+     "expect": "parked"
+    },
+    {
+     "command": "next",
+     "request": {
+      "gateAnswer": {
+       "id": "gate-1",
+       "status": "withdrawn"
+      }
+     },
+     "expect": "finished"
+    }
+   ]
+  },
+  {
+   "name": "checkpoint-done-and-skipped",
+   "readme": "A blocking checkpoint parks the run until a person says it is done; a non-blocking one is left open and named at the end.",
+   "workflow": "build.json",
+   "context": {
+    "item": "I123",
+    "goal": "Add the export button",
+    "profile": {
+     "name": "extended",
+     "source": "config"
+    },
+    "workingBase": "main",
+    "oneOff": false,
+    "route": "epic-release",
+    "releaseUnit": "I120",
+    "reviewMoment": "release-deferred",
+    "branchSlug": "export-button",
+    "mode": "named"
+   },
+   "edits": [
+    {
+     "after": "complete",
+     "add": {
+      "id": "by-hand",
+      "name": "Check by hand",
+      "summary": "Click through the export by hand.",
+      "contract": "checkpoint@1",
+      "kind": "step",
+      "run": {
+       "source": "builtin",
+       "ref": "checkpoint",
+       "version": null
+      },
+      "when": {
+       "mode": "manual",
+       "condition": null
+      },
+      "onFail": "stop",
+      "answerers": [
+       {
+        "kind": "item-owner"
+       }
+      ]
+     }
+    },
+    {
+     "after": "capture",
+     "add": {
+      "id": "later",
+      "name": "Check by hand",
+      "summary": "Click through the export by hand.",
+      "contract": "checkpoint@1",
+      "kind": "step",
+      "run": {
+       "source": "builtin",
+       "ref": "checkpoint",
+       "version": null
+      },
+      "when": {
+       "mode": "manual",
+       "condition": null
+      },
+      "onFail": "continue",
+      "answerers": [
+       {
+        "kind": "item-owner"
+       }
+      ]
+     }
+    }
+   ],
+   "commands": [
+    {
+     "command": "start",
+     "expect": "run",
+     "request": {
+      "rehearsal": true
+     }
+    },
+    {
+     "command": "done",
+     "step": "claim"
+    },
+    {
+     "command": "done",
+     "step": "start"
+    },
+    {
+     "command": "done",
+     "step": "branch"
+    },
+    {
+     "command": "done",
+     "step": "build"
+    },
+    {
+     "command": "done",
+     "step": "risk-check"
+    },
+    {
+     "command": "done",
+     "step": "local-checks"
+    },
+    {
+     "command": "done",
+     "step": "review"
+    },
+    {
+     "command": "done",
+     "step": "merge"
+    },
+    {
+     "command": "done",
+     "step": "complete"
+    },
+    {
+     "command": "done",
+     "step": "by-hand",
+     "output": "CHECKPOINT: REQUESTED\n```json\n{\n \"id\": \"cp-1\",\n \"gateId\": \"cp-1\",\n \"status\": \"pending\"\n}\n```\n",
+     "expect": "parked"
+    },
+    {
+     "command": "next",
+     "request": {
+      "gateAnswer": {
+       "id": "cp-1",
+       "status": "done"
+      }
+     },
+     "expect": "run"
+    },
+    {
+     "command": "done",
+     "step": "capture",
+     "expect": "request-gate"
+    },
+    {
+     "command": "done",
+     "step": "later",
+     "output": "CHECKPOINT: REQUESTED\n```json\n{\n \"id\": \"cp-2\",\n \"gateId\": \"cp-2\",\n \"status\": \"pending\"\n}\n```\n",
+     "expect": "run"
+    },
+    {
+     "command": "done",
+     "step": "sync",
+     "expect": "finished"
+    }
+   ]
+  },
+  {
+   "name": "close-on-resume",
+   "readme": "A stopped run a person closes on resume ends, interrupted.",
+   "workflow": "build.json",
+   "context": {
+    "item": "I123",
+    "goal": "Add the export button",
+    "profile": {
+     "name": "extended",
+     "source": "config"
+    },
+    "workingBase": "main",
+    "oneOff": false,
+    "route": "epic-release",
+    "releaseUnit": "I120",
+    "reviewMoment": "release-deferred",
+    "branchSlug": "export-button",
+    "mode": "named"
+   },
+   "commands": [
+    {
+     "command": "start",
+     "expect": "run"
+    },
+    {
+     "command": "done",
+     "step": "claim"
+    },
+    {
+     "command": "done",
+     "step": "start"
+    },
+    {
+     "command": "done",
+     "step": "branch"
+    },
+    {
+     "command": "done",
+     "step": "build",
+     "output": "BUILD: BLOCKED the tests fail\n",
+     "expect": "stopped"
+    },
+    {
+     "command": "resume",
+     "request": {
+      "close": true
+     },
+     "expect": "finished"
+    }
+   ]
+  },
+  {
+   "name": "adopted-by-another-session",
+   "readme": "A run stopped in one session is taken over by another, which resumes it at the step it stopped on and finishes it.",
+   "workflow": "build.json",
+   "context": {
+    "item": "I123",
+    "goal": "Add the export button",
+    "profile": {
+     "name": "extended",
+     "source": "config"
+    },
+    "workingBase": "main",
+    "oneOff": false,
+    "route": "epic-release",
+    "releaseUnit": "I120",
+    "reviewMoment": "release-deferred",
+    "branchSlug": "export-button",
+    "mode": "named"
+   },
+   "commands": [
+    {
+     "command": "start",
+     "expect": "run"
+    },
+    {
+     "command": "done",
+     "step": "claim"
+    },
+    {
+     "command": "done",
+     "step": "start"
+    },
+    {
+     "command": "done",
+     "step": "branch"
+    },
+    {
+     "command": "done",
+     "step": "build",
+     "output": "BUILD: BLOCKED the tests fail\n",
+     "expect": "stopped"
+    },
+    {
+     "command": "resume",
+     "byItem": true,
+     "session": "other-session",
+     "request": {
+      "workflow": "build"
+     },
+     "expect": "run"
+    },
+    {
+     "command": "done",
+     "step": "build",
+     "session": "other-session",
+     "byItem": true
+    },
+    {
+     "command": "done",
+     "step": "risk-check",
+     "session": "other-session",
+     "byItem": true
+    },
+    {
+     "command": "done",
+     "step": "local-checks",
+     "session": "other-session",
+     "byItem": true
+    },
+    {
+     "command": "done",
+     "step": "review",
+     "session": "other-session",
+     "byItem": true
+    },
+    {
+     "command": "done",
+     "step": "merge",
+     "session": "other-session",
+     "byItem": true
+    },
+    {
+     "command": "done",
+     "step": "complete",
+     "session": "other-session",
+     "byItem": true
+    },
+    {
+     "command": "done",
+     "step": "capture",
+     "session": "other-session",
+     "byItem": true
+    },
+    {
+     "command": "done",
+     "step": "sync",
+     "expect": "finished",
+     "session": "other-session",
+     "byItem": true
+    }
+   ]
+  },
+  {
+   "name": "adopted-at-a-gate-reclaims",
+   "readme": "A rehearsal parked at a gate, taken over by another session: the story claim is asked again first (reclaim), then the gate is answered.",
+   "workflow": "build.json",
+   "context": {
+    "item": "I123",
+    "goal": "Add the export button",
+    "profile": {
+     "name": "extended",
+     "source": "config"
+    },
+    "workingBase": "main",
+    "oneOff": false,
+    "route": "epic-release",
+    "releaseUnit": "I120",
+    "reviewMoment": "release-deferred",
+    "branchSlug": "export-button",
+    "mode": "named"
+   },
+   "edits": [
+    {
+     "after": "review",
+     "add": {
+      "id": "approve",
+      "name": "Approve the change",
+      "summary": "A person approves before the merge.",
+      "contract": "approval@1",
+      "kind": "gate",
+      "run": {
+       "source": "builtin",
+       "ref": "gate",
+       "version": null
+      },
+      "when": {
+       "mode": "always",
+       "condition": null
+      },
+      "onFail": "stop",
+      "answerers": [
+       {
+        "kind": "item-owner"
+       }
+      ]
+     }
+    }
+   ],
+   "commands": [
+    {
+     "command": "start",
+     "expect": "run",
+     "request": {
+      "rehearsal": true
+     }
+    },
+    {
+     "command": "done",
+     "step": "claim"
+    },
+    {
+     "command": "done",
+     "step": "start"
+    },
+    {
+     "command": "done",
+     "step": "branch"
+    },
+    {
+     "command": "done",
+     "step": "build"
+    },
+    {
+     "command": "done",
+     "step": "risk-check"
+    },
+    {
+     "command": "done",
+     "step": "local-checks"
+    },
+    {
+     "command": "done",
+     "step": "review"
+    },
+    {
+     "command": "done",
+     "step": "approve",
+     "output": "APPROVAL: REQUESTED\n```json\n{\n \"id\": \"gate-1\",\n \"gateId\": \"gate-1\",\n \"status\": \"pending\",\n \"requestedAt\": \"2026-01-02T03:00:00.000Z\"\n}\n```\n",
+     "expect": "parked"
+    },
+    {
+     "command": "resume",
+     "byItem": true,
+     "session": "other-session",
+     "request": {
+      "workflow": "build"
+     },
+     "expect": "run"
+    },
+    {
+     "command": "done",
+     "step": "claim",
+     "expect": "parked",
+     "session": "other-session",
+     "byItem": true
+    },
+    {
+     "command": "next",
+     "request": {
+      "gateAnswer": {
+       "id": "gate-1",
+       "status": "approved"
+      }
+     },
+     "expect": "run",
+     "session": "other-session",
+     "byItem": true
+    },
+    {
+     "command": "done",
+     "step": "merge",
+     "session": "other-session",
+     "byItem": true
+    },
+    {
+     "command": "done",
+     "step": "complete",
+     "session": "other-session",
+     "byItem": true
+    },
+    {
+     "command": "done",
+     "step": "capture",
+     "session": "other-session",
+     "byItem": true
+    },
+    {
+     "command": "done",
+     "step": "sync",
+     "expect": "finished",
+     "session": "other-session",
+     "byItem": true
+    }
+   ]
+  },
+  {
+   "name": "plan-end-to-end",
+   "readme": "The built-in Plan workflow, every step answered with its passing answer.",
+   "workflow": "plan.json",
+   "context": {
+    "item": "I200"
+   },
+   "commands": [
+    {
+     "command": "start",
+     "expect": "run"
+    },
+    {
+     "command": "drive",
+     "until": "finished",
+     "expect": "finished"
+    }
+   ]
+  },
+  {
+   "name": "rebalance-end-to-end",
+   "readme": "The built-in Rebalance workflow, every step answered with its passing answer.",
+   "workflow": "rebalance.json",
+   "context": {
+    "item": "I200"
+   },
+   "commands": [
+    {
+     "command": "start",
+     "expect": "run"
+    },
+    {
+     "command": "drive",
+     "until": "finished",
+     "expect": "finished"
+    }
+   ]
+  },
+  {
+   "name": "hotfix-end-to-end",
+   "readme": "The built-in Hotfix workflow, every step answered with its passing answer.",
+   "workflow": "hotfix.json",
+   "context": {
+    "branchArgument": "I300-fix-export",
+    "itemNumber": "I300",
+    "workingBase": "main",
+    "profile": {
+     "name": "extended",
+     "source": "config"
+    },
+    "reviewMoment": "pr-boundary",
+    "route": "develop-pr",
+    "oneOff": true
+   },
+   "commands": [
+    {
+     "command": "start",
+     "expect": "run"
+    },
+    {
+     "command": "drive",
+     "until": "finished",
+     "expect": "finished"
+    }
+   ]
+  },
+  {
+   "name": "release-end-to-end",
+   "readme": "The built-in Release workflow with no repository config: the steps the config answers are decided from it, every other step answered with its passing answer.",
+   "workflow": "release.json",
+   "context": {
+    "productionBranch": "main",
+    "releaseSource": "develop",
+    "scope": "full",
+    "startedBy": "person"
+   },
+   "commands": [
+    {
+     "command": "start",
+     "expect": "run"
+    },
+    {
+     "command": "drive",
+     "until": "finished",
+     "expect": "finished"
+    }
+   ]
+  },
+  {
+   "name": "release-cut-to-deploy-end-to-end",
+   "readme": "The Release workflow cut to deploy, every step answered with its passing answer.",
+   "workflow": "release-cut-to-deploy.json",
+   "context": {
+    "productionBranch": "main",
+    "releaseSource": "develop",
+    "scope": "cut-to-deploy",
+    "startedBy": "person"
+   },
+   "commands": [
+    {
+     "command": "start",
+     "expect": "run"
+    },
+    {
+     "command": "drive",
+     "until": "finished",
+     "expect": "finished"
+    }
+   ]
+  },
+  {
+   "name": "release-merge-and-deploy-end-to-end",
+   "readme": "The Release workflow under the tower's merge-and-deploy scope, every step answered with its passing answer.",
+   "workflow": "release-merge-and-deploy.json",
+   "context": {
+    "productionBranch": "main",
+    "releaseSource": "develop",
+    "scope": "merge-and-deploy",
+    "startedBy": "person"
+   },
+   "commands": [
+    {
+     "command": "start",
+     "expect": "run"
+    },
+    {
+     "command": "drive",
+     "until": "finished",
+     "expect": "finished"
+    }
+   ]
+  },
+  {
+   "name": "config-decided-release",
+   "readme": "The Release workflow with a repository config that sets none of the hooks: each step whose first matching config rule answers it is decided from the config, with that rule's verdict.",
+   "workflow": "release.json",
+   "context": {
+    "productionBranch": "main",
+    "releaseSource": "develop",
+    "scope": "full",
+    "startedBy": "person"
+   },
+   "before": [
+    {
+     "write": ".claude/ds-config.json",
+     "text": "{\"baseBranch\": \"develop\"}\n"
+    }
+   ],
+   "commands": [
+    {
+     "command": "start",
+     "expect": "run"
+    },
+    {
+     "command": "drive",
+     "until": "finished"
+    }
+   ]
+  },
+  {
+   "name": "config-unreadable",
+   "readme": "A repository config that cannot be read decides nothing: the step is handed out.",
+   "workflow": "release-docs.json",
+   "context": {
+    "productionBranch": "main",
+    "scope": "docs",
+    "startedBy": "person"
+   },
+   "before": [
+    {
+     "write": ".claude/ds-config.json",
+     "text": "{ not json\n"
+    }
+   ],
+   "commands": [
+    {
+     "command": "start",
+     "expect": "run"
+    },
+    {
+     "command": "drive",
+     "until": "finished"
+    }
+   ]
+  },
+  {
+   "name": "confirm-yes",
+   "readme": "A step that asks a person to confirm its verdict stops the run; a yes accepts it and the run goes on.",
+   "workflow": "release.json",
+   "context": {
+    "productionBranch": "main",
+    "releaseSource": "develop",
+    "scope": "full",
+    "startedBy": "person"
+   },
+   "commands": [
+    {
+     "command": "start",
+     "expect": "run"
+    },
+    {
+     "command": "drive",
+     "until": "pre-merge-check"
+    },
+    {
+     "command": "done",
+     "step": "pre-merge-check",
+     "output": "PRE-MERGE: NOT RUN\n```json\n{\n \"state\": \"not-run\"\n}\n```\n",
+     "expect": "stopped"
+    },
+    {
+     "command": "resume",
+     "request": {
+      "answer": "yes, go on"
+     },
+     "expect": "run"
+    },
+    {
+     "command": "drive",
+     "until": "finished"
+    }
+   ]
+  },
+  {
+   "name": "confirm-no",
+   "readme": "A no to a confirm verdict ends the run, declined.",
+   "workflow": "release.json",
+   "context": {
+    "productionBranch": "main",
+    "releaseSource": "develop",
+    "scope": "full",
+    "startedBy": "person"
+   },
+   "commands": [
+    {
+     "command": "start",
+     "expect": "run"
+    },
+    {
+     "command": "drive",
+     "until": "pre-merge-check"
+    },
+    {
+     "command": "done",
+     "step": "pre-merge-check",
+     "output": "PRE-MERGE: NOT RUN\n```json\n{\n \"state\": \"not-run\"\n}\n```\n",
+     "expect": "stopped"
+    },
+    {
+     "command": "resume",
+     "request": {
+      "answer": "no"
+     },
+     "expect": "finished"
+    }
+   ]
+  },
+  {
+   "name": "rewind-decides-condition-again",
+   "readme": "A rewind resets its target and every step after it; a condition among them is decided again, from the facts of that moment.",
+   "workflow": "release-post-deploy.json",
+   "context": {
+    "productionBranch": "main",
+    "scope": "post-deploy",
+    "startedBy": "person"
+   },
+   "edits": [
+    {
+     "after": "post-deploy-check",
+     "add": {
+      "id": "kb-sync",
+      "name": "Sync the knowledge base",
+      "summary": "",
+      "contract": "release-kb-sync@1",
+      "kind": "step",
+      "run": {
+       "source": "builtin",
+       "ref": "release-steps",
+       "version": null
+      },
+      "when": {
+       "mode": "condition",
+       "condition": "item-tag:recheck"
+      },
+      "onFail": "stop"
+     }
+    }
+   ],
+   "commands": [
+    {
+     "command": "start",
+     "expect": "run"
+    },
+    {
+     "command": "done",
+     "step": "merged-release"
+    },
+    {
+     "command": "done",
+     "step": "confirm-deploy"
+    },
+    {
+     "command": "done",
+     "step": "post-deploy-check",
+     "request": {
+      "facts": {
+       "itemTags": [
+        "recheck"
+       ]
+      }
+     }
+    },
+    {
+     "command": "done",
+     "step": "kb-sync"
+    },
+    {
+     "command": "done",
+     "step": "post-deploy-status",
+     "output": "POST-DEPLOY STATUS: RECHECK\n```json\n{\n \"state\": \"recheck\"\n}\n```\n",
+     "expect": "run"
+    },
+    {
+     "command": "done",
+     "step": "post-deploy-check",
+     "expect": "need-facts"
+    },
+    {
+     "command": "next",
+     "request": {
+      "facts": {
+       "itemTags": []
+      }
+     },
+     "expect": "run"
+    },
+    {
+     "command": "done",
+     "step": "post-deploy-status",
+     "expect": "finished"
+    }
+   ]
+  },
+  {
+   "name": "library-skill-not-in-manifest",
+   "readme": "A step run from a library skill this workflow's manifest does not list is decided as unusable, and its failure stops the run.",
+   "workflow": "build.json",
+   "context": {
+    "item": "I123",
+    "goal": "Add the export button",
+    "profile": {
+     "name": "extended",
+     "source": "config"
+    },
+    "workingBase": "main",
+    "oneOff": false,
+    "route": "epic-release",
+    "releaseUnit": "I120",
+    "reviewMoment": "release-deferred",
+    "branchSlug": "export-button",
+    "mode": "named"
+   },
+   "edits": [
+    {
+     "step": "build",
+     "set": {
+      "run": {
+       "source": "library",
+       "ref": "acme-build",
+       "version": 1
+      }
+     }
+    }
+   ],
+   "commands": [
+    {
+     "command": "start",
+     "expect": "run"
+    },
+    {
+     "command": "done",
+     "step": "claim"
+    },
+    {
+     "command": "done",
+     "step": "start"
+    },
+    {
+     "command": "done",
+     "step": "branch",
+     "expect": "stopped"
     }
    ]
   }

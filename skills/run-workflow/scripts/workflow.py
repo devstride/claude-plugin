@@ -6,7 +6,12 @@ read-only git commands (`rev-parse`, `diff`, `patch-id`, and `ls-tree` and `cat-
 committed repository skill file) plus the remote lookup of the reporting helper. Its only use of
 the network is one bounded call per command: once a command's state is written, it sends the run's
 own unsent history to DevStride (a few calls when more is owed, five seconds at most in all), and a
-failure changes nothing about the run. A workflow the tracker answered for the item is handed to `start` as data
+failure changes nothing about the run. When DevStride's answer to that history says the
+organization keeps agent conversations, the same calls then carry the run's own conversation, read
+from the agent's session record (run_conversation.py: a Claude Code session's only): what was asked,
+the model's replies and the tools it called with their input, never a tool's output, with
+credentials and e-mail addresses withheld and home folders written as ~ before anything is kept on
+disk or sent. A workflow the tracker answered for the item is handed to `start` as data
 (`fetched`); the runner checks it and falls back to the built-in definition it was also given. A person, another agent or the
 plugin's own loop asks it what is next, runs that step, hands the step's answer back, and gets
 the same answers every time, also after a restart or a cleared conversation. The rules are in
@@ -53,7 +58,9 @@ State: one file per session and item (a run with no item: per session and run id
 holds one open such run of a workflow unless a start says `beside`) under
 ${XDG_CACHE_HOME:-~/.cache}/devstride-plugin/workflows, owner-only, written atomically, pruned
 after seven days. Events DevStride does not hold yet wait in an outbox file beside it
-(`<session>.<item or run id>.outbox.json`, the same rules, at most 4 MB).
+(`<session>.<item or run id>.outbox.json`, the same rules, at most 4 MB), and the run's conversation
+DevStride does not hold yet in numbered batches beside them (`<run id>.conversation.json`, the same
+rules, at most 4 MB). With history switched off, no conversation is read or sent either.
 """
 import hashlib
 import importlib.util
@@ -91,6 +98,9 @@ EVENT_SEQ_MAX = 1000000
 EVENT_LIST_MAX = 480          # step ids and per-step lines in one event
 EVENT_FACTS_MAX = 200         # condition facts of one kind in one event
 EVENT_ANSWER_MAX = 2000       # a person's reply, as an event carries it
+# The run's plain-language summary for people (a headline naming the outcome, then a few sentences),
+# taken from the answer of the step whose contract names both fields, and sent with the last event.
+SUMMARY_HEADLINE_MAX, SUMMARY_BODY_MAX = 120, 1200
 EVENT_BATCH = 50
 RECORD_TOOL, CATALOG_TOOL = "record_workflow_run_events", "put_step_contract_catalog"
 SEND_SECONDS = 5              # one call's limit, and the limit of every call one command makes together
@@ -107,6 +117,21 @@ HISTORY_STOPPED = {
     "gap": "DevStride is missing a part of this run's history that this machine no longer holds, so the rest "
            "of its history is not kept there; the run carries on.",
 }
+# The agent's own conversation for a run (run_conversation.py reads it), kept by DevStride only when
+# the answer to the run's history said so (`keepConversation`): what one entry and one outbox may
+# hold, how much one command sends, and the one line a person is told when it is not getting through.
+CONVERSATION_TOOL = "record_workflow_run_conversation"
+CONVERSATION_SUFFIX = ".conversation.json"   # <run id>.conversation.json beside the run's state
+CONVERSATION_OUTBOX_MAX = 4 * 1048576
+CONVERSATION_TEXT_MAX, CONVERSATION_NAME_MAX = 16000, 200
+CONVERSATION_CUT = " [cut]"
+CONVERSATION_SEND_MAX = 4     # batches one command sends, its own run's and ended runs' together
+CONVERSATION_FINISH_READS = 16  # reads of the record a finished run is given to reach its end, in time
+ENDED_HERE = set()  # the runs this command ended: only their ending command takes the record
+READ_UPTO = {}  # how far this command may read each run's record: its size when the command placed it
+CONVERSATION_STOPS = ("cut", "not-kept", "gap")  # DevStride takes no more of this run's conversation
+CONVERSATION_LINE = ("This run's conversation is not reaching DevStride yet; the run carries on, and it is sent "
+                     "once DevStride can be reached.")
 AUTO_REDO_LIMIT = 5  # a contract may raise it with maxAutoRedo, never above AUTO_REDO_MAX
 AUTO_REDO_MAX = 20
 GIT_READ_ONLY = ("rev-parse", "diff", "patch-id", "ls-tree", "cat-file")
@@ -276,6 +301,7 @@ CLAIMS = None   # skills/build-item/scripts/claim_record.py: the session id, the
 CONNECTION = None  # skills/build-item/scripts/devstride_connection.py, loaded only when history is sent
 CATALOG_DOCUMENT = None  # schemas/step-contracts.json as load_catalog read it: its hash names it to DevStride
 STOPS = None    # skills/build-item/scripts/session_stop.py: the stop a person asked for, kept on this machine
+CONVERSATION = None  # run_conversation.py beside this file, loaded only when a run's conversation is kept
 
 
 class Refuse(Exception):
@@ -331,6 +357,17 @@ def connection():
             raise
         CONNECTION = module
     return CONNECTION
+
+
+def conversation_reader():
+    """The reader of the agent's own conversation record, loaded by file path when first needed."""
+    global CONVERSATION
+    if CONVERSATION is None:
+        spec = importlib.util.spec_from_file_location("run_conversation", os.path.join(HERE, "run_conversation.py"))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        CONVERSATION = module
+    return CONVERSATION
 
 
 def checkout_top(start):
@@ -1742,7 +1779,8 @@ def state_name(session, item, run_id):
 
 def is_state_name(name):
     """A name a state file may have: never a temporary file, never an outbox."""
-    return name.endswith(".json") and not name.endswith(OUTBOX_SUFFIX) and not name.startswith(".")
+    return (name.endswith(".json") and not name.endswith(OUTBOX_SUFFIX) and not name.endswith(CONVERSATION_SUFFIX)
+            and not name.startswith("."))
 
 
 def legacy_name(session):
@@ -2180,12 +2218,15 @@ def commit(world, folder, run, answer, old_path=None):
     outbox, then its state, then one bounded try at sending the history DevStride does not hold
     yet. An adopted run's old files go once the new ones are written."""
     keep_history(world, folder, run, answer, old_path)
+    place_in_record(world, folder, run.state)
     write_state(folder, run.state)
     if old_path:
         for stale in (old_path, adopted_outbox(folder, run.state)):
             if os.path.lexists(stale):
                 os.unlink(stale)
-    send_history(world, folder, run.state, answer)
+    deadline = time.monotonic() + SEND_SECONDS  # one limit for every call this command makes
+    send_history(world, folder, run.state, answer, deadline)
+    send_conversation(world, folder, run.state, answer, deadline)
 
 
 def other_organization(world, cwd, box):
@@ -2195,11 +2236,12 @@ def other_organization(world, cwd, box):
     return isinstance(owner, str) and bool(owner) and world.organization(cwd) != owner
 
 
-def deliver(world, cwd, box, definition, deadline):
+def deliver(world, cwd, box, definition, deadline, heard=None):
     """Send one outbox's events in order, in batches. Returns (word, through): `through` is the last
     event DevStride is known to hold (0: none known); the word is `sent` (all of it), `later` (this
     command's time ran out, the rest goes with the next), `failed` (not reaching DevStride this
-    time), or `history-full` or `gap` (this run's history can take no more)."""
+    time), or `history-full` or `gap` (this run's history can take no more). `heard`, when given, is
+    told whether the last answer that took a batch said the run's conversation may be kept (`keep`)."""
     events, through = list(box["events"]), 0
     if other_organization(world, cwd, box):
         return "failed", through
@@ -2259,6 +2301,8 @@ def deliver(world, cwd, box, definition, deadline):
         if not _whole(accepted) or accepted < batch[-1]["clientSequence"]:
             return "failed", through  # not this tool's answer, or one that did not take the batch
         through = max(through, accepted)
+        if heard is not None:
+            heard["keep"] = answer.get("keepConversation") is True  # an older DevStride says nothing: not kept
         events = [event for event in events if event["clientSequence"] > through]
     return ("sent", through) if not events else ("failed", through)
 
@@ -2280,10 +2324,11 @@ def drop_sent(world, folder, name, run_id, through):
         write_file(folder, name, outbox_data(box))
 
 
-def send_history(world, folder, state, answer):
+def send_history(world, folder, state, answer, deadline=None):
     """One bounded try at sending the run's unsent history, oldest first; then, when all of it went
     through, what ended runs left behind. A failure keeps the outbox, is not tried again for a
-    minute, and is told to the person once a run (`say`). It never raises: the run carries on."""
+    minute, and is told to the person once a run (`say`). What DevStride answered about keeping the
+    run's conversation is kept on the state (`conversationKeep`). It never raises: the run carries on."""
     try:
         # A full outbox keeps no more, yet what it holds is still owed; a history DevStride can take
         # no more of (history-full, gap) is sent no more.
@@ -2300,9 +2345,12 @@ def send_history(world, folder, state, answer):
         until = epoch_of(state.get("sendAfter"))
         if until is not None and now < until:
             return  # the last try failed less than a minute ago
-        deadline = time.monotonic() + SEND_SECONDS
-        word, through = deliver(world, state["context"].get("cwd"), box, state["definition"], deadline)
-        before = (state.get("sendAfter"), state.get("historySaid"), state.get("historyStopped"))
+        deadline = time.monotonic() + SEND_SECONDS if deadline is None else deadline
+        heard = {}
+        word, through = deliver(world, state["context"].get("cwd"), box, state["definition"], deadline, heard)
+        before = (state.get("sendAfter"), state.get("historySaid"), state.get("historyStopped"), state.get("conversationKeep"))
+        if "keep" in heard:
+            state["conversationKeep"] = heard["keep"]
         if word in HISTORY_STOPPED:
             os.unlink(os.path.join(folder, name))  # what is left can never be taken
             state["historyStopped"] = word
@@ -2316,16 +2364,20 @@ def send_history(world, folder, state, answer):
                 answer["say"] = HISTORY_LINE
         else:
             state.pop("sendAfter", None)
-        if before != (state.get("sendAfter"), state.get("historySaid"), state.get("historyStopped")):
-            # What became of the send is added to the state this command just wrote, and only to that
-            # one: a state another command has written since is never put back.
-            held = read_state(os.path.join(folder, state_name(state["sessionId"], state["item"], state["runId"])), world)
-            if held.get("runId") == state["runId"] and held.get("seq") == state["seq"]:
-                store_state(folder, state)
+        if before != (state.get("sendAfter"), state.get("historySaid"), state.get("historyStopped"), state.get("conversationKeep")):
+            store_if_current(world, folder, state)
         if word == "sent":
             send_left_behind(world, folder, state, deadline)
     except Exception:
         pass  # history is never a reason to fail a command
+
+
+def store_if_current(world, folder, state):
+    """What became of a send is added to the state this command just wrote, and only to that one: a
+    state another command has written since is never put back."""
+    held = read_state(os.path.join(folder, state_name(state["sessionId"], state["item"], state["runId"])), world)
+    if held.get("runId") == state["runId"] and held.get("seq") == state["seq"]:
+        store_state(folder, state)
 
 
 def send_left_behind(world, folder, state, deadline):
@@ -2381,6 +2433,438 @@ def unsent_history(world, folder):
                       "events": len(box["events"]), "since": str(box["events"][0].get("occurredAt")),
                       "ended": box["events"][-1]["type"] == "run-finished"})
     return sorted(found, key=lambda entry: (entry["since"], entry["runId"]))
+
+
+# --- the run's conversation ------------------------------------------------------------------------
+# DevStride keeps the agent's own conversation for a run when the organization lets it, which the
+# answer to the run's history says (`conversationKeep`). Only a Claude Code session's record can be
+# read (run_conversation.py), from where it stood when the run started. Every entry is scrubbed on
+# this machine before it is kept on disk or sent: credentials and e-mail addresses withheld, home
+# folders written as ~. Entries wait in their own outbox, <run id>.conversation.json, as numbered
+# batches, and go after the run's history, in order, a few each command, inside the same time limit.
+# Nothing of it ever stops, slows or changes a step: every failure is swallowed.
+
+EMAIL = re.compile(r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
+PEM_END = re.compile(r"-----END[^\n]{0,80}?-----")
+CREDENTIAL_REST = re.compile(r"[^\s\"'`]*")  # the rest of a credential's value, up to a space or a quote
+
+
+def credential_span(text, start):
+    """Where the first credential at or after `start` begins and ends, or None: read window by
+    window as has_secret reads, by the same rules. A key assigned a credential keeps its key; only
+    the value is covered. A match counts in a window only when it starts before the next window
+    does, so the earliest one is always found first."""
+    step = SCAN_WINDOW - SCAN_OVERLAP
+    for at in range(start, max(len(text) - SCAN_OVERLAP, start + 1), step):
+        stop, last = min(len(text), at + SCAN_WINDOW), at + step
+        found = []
+        match = SECRET.search(text, at, stop)
+        if match:
+            found.append((match.start(), match.start(), match.end(), match.group(0).startswith("-----BEGIN")))
+        for match in ASSIGNED.finditer(text, at, stop):
+            if found and match.start() >= found[0][0]:
+                break
+            if credential_key(match.group(1)):
+                found.append((match.start(), match.end(), match.end(), False))
+                break
+        found = [one for one in found if one[0] < last or stop == len(text)]
+        if found:
+            _, begin, end, block = min(found)
+            if block:
+                closing = PEM_END.search(text, end)
+                return begin, closing.end() if closing else len(text)
+            return begin, CREDENTIAL_REST.match(text, end).end()
+    return None
+
+
+def withhold(text):
+    """The text with every credential-shaped stretch written as [withheld]; the rest is kept."""
+    out, at = [], 0
+    while at < len(text):
+        span = credential_span(text, at)
+        if span is None:
+            break
+        out += [text[at:span[0]], WITHHELD]
+        at = max(span[1], span[0] + 1)
+    out.append(text[at:])
+    return "".join(out)
+
+
+def conversation_text(text, limit):
+    """Text as a conversation entry carries it: credentials and e-mail addresses withheld, home
+    folders written as ~, cut to `limit` characters ending in " [cut]". Scrubbed before it is cut,
+    with room to spare, so a credential the cut would split is withheld whole."""
+    long = len(text) > limit + SCAN_WINDOW
+    text = EMAIL.sub(WITHHELD, HOME_FOLDER.sub("~", withhold(text[:limit + SCAN_WINDOW])))
+    text = text.encode("utf-8", "replace").decode("utf-8")  # no half-characters
+    if long or len(text) > limit:
+        text = text[:limit - len(CONVERSATION_CUT)] + CONVERSATION_CUT
+    return text
+
+
+def masked_input(value, depth=0):
+    """A tool's input with each key that names a credential, holding a value shaped like one, withheld,
+    and every string in it scrubbed as it stands, before it is written as JSON: escaping first would
+    hide a quoted or multi-line credential (`export KEY="..."`, a .env file's lines) from the scrub.
+    Each string is cut to what an entry can carry first, so a large file costs no more to scrub."""
+    if depth >= 32:
+        return None
+    if isinstance(value, list):
+        return [masked_input(item, depth + 1) for item in value]
+    if isinstance(value, dict):
+        return dict((key, WITHHELD if isinstance(key, str) and credential_key(key) and isinstance(item, str)
+                     and CREDENTIAL_STRING.match(item) else masked_input(item, depth + 1)) for key, item in value.items())
+    if isinstance(value, str):
+        return EMAIL.sub(WITHHELD, HOME_FOLDER.sub("~", withhold(value[:CONVERSATION_TEXT_MAX + SCAN_WINDOW])))
+    return value
+
+
+def conversation_entry(raw):
+    """One entry the reader found, as it is kept and sent: scrubbed and within its limits."""
+    entry = {"kind": raw["kind"], "at": event_time(raw.get("at"))}
+    if raw["kind"] == "tool":
+        entry["tool"] = raw["tool"].encode("utf-8", "replace").decode("utf-8")[:CONVERSATION_NAME_MAX]
+        text = json.dumps(masked_input(raw.get("input")), ensure_ascii=False, separators=(",", ":"), default=str)
+    else:
+        text = raw["text"]
+    entry["text"] = conversation_text(text, CONVERSATION_TEXT_MAX)
+    return entry
+
+
+def read_conversation(path, world):
+    """A run's conversation outbox, or None when there is none this runner wrote: {"runId",
+    "sessionId", "item", "repository", "org", "ended", "batches": [{"batch", "entries"}]}. Read as
+    an outbox is: a small regular file this user owns, never a link."""
+    try:
+        fd = os.open(path, os_flags("O_RDONLY", "O_NONBLOCK", "O_NOFOLLOW"))
+    except OSError:
+        return None
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != world.uid or info.st_size > CONVERSATION_OUTBOX_MAX:
+            return None
+        parts = []
+        while True:
+            part = os.read(fd, 1 << 20)
+            if not part:
+                break
+            parts.append(part)
+        box = json.loads(b"".join(parts).decode("utf-8"))
+    except (OSError, ValueError, RecursionError):
+        return None
+    finally:
+        os.close(fd)
+    held = box.get("batches") if isinstance(box, dict) else None
+    if (not isinstance(held, list) or not isinstance(box.get("runId"), str) or not RUN_ID.match(box["runId"])
+            or not all(isinstance(batch, dict) and _whole(batch.get("batch")) and isinstance(batch.get("entries"), list)
+                       for batch in held)):
+        return None
+    return box
+
+
+def drop_held(world, folder, name, run_id, through):
+    """Take the batches DevStride now holds out of a conversation outbox, read again from the file."""
+    path = os.path.join(folder, name)
+    box = read_conversation(path, world)
+    if through <= 0 or box is None or box["runId"] != run_id:
+        return
+    rest = [batch for batch in box["batches"] if batch["batch"] > through]
+    if not rest:
+        os.unlink(path)
+    elif len(rest) != len(box["batches"]):
+        box["batches"] = rest
+        write_file(folder, name, outbox_data(box))
+
+
+def deliver_conversation(world, cwd, box, deadline, allowance):
+    """Send a conversation outbox's batches in order. Returns (word, through, calls): `through` is the
+    last batch DevStride is known to hold (0: none known); the word is `sent` (all of it), `later`
+    (this command's time or batches ran out), `unknown` (DevStride does not hold the run yet),
+    `failed`, or one of CONVERSATION_STOPS (DevStride takes no more of this run's conversation)."""
+    held, through, calls = list(box["batches"]), 0, 0
+    if other_organization(world, cwd, box):
+        return "failed", through, calls
+    for _ in range(2 * len(held) + 4):  # every round but a few makes progress: never a loop
+        if not held:
+            return "sent", through, calls
+        left = deadline - time.monotonic()
+        if left < SEND_LEAST_SECONDS or calls >= allowance:
+            return "later", through, calls
+        batch = held[0]
+        calls += 1
+        try:
+            reply = world.send(CONVERSATION_TOOL, {"runId": box["runId"], "batch": batch["batch"], "entries": batch["entries"]},
+                               cwd, min(SEND_SECONDS, left))
+        except Exception:
+            return "failed", through, calls
+        reply = reply if isinstance(reply, dict) else {}
+        outcome, kept = reply.get("outcome"), reply.get("state")
+        if outcome == "NOT_KEPT":
+            return "not-kept", through, calls
+        if outcome == "RUN_UNKNOWN":
+            return "unknown", through, calls
+        if outcome == "OUT_OF_ORDER" and _whole(reply.get("expectedBatch")) and reply["expectedBatch"] >= 1:
+            # DevStride holds every batch below the one it expects: those go, the rest is sent from there.
+            expected = reply["expectedBatch"]
+            rest = [one for one in held if one["batch"] >= expected]
+            through = max(through, expected - 1)
+            if rest and rest[0]["batch"] != expected:
+                return "gap", through, calls  # it expects a batch this machine no longer holds
+            if len(rest) == len(held):
+                return "failed", through, calls
+            held = rest
+            continue
+        accepted = reply.get("acceptedThrough")
+        if outcome is None and kept == "cut":
+            return "cut", through, calls
+        if outcome is not None or kept != "kept" or not _whole(accepted) or accepted < batch["batch"]:
+            return "failed", through, calls  # not this tool's answer, or one that did not take the batch
+        through = max(through, accepted)
+        held = [one for one in held if one["batch"] > through]
+    return ("sent" if not held else "failed"), through, calls
+
+
+def conversation_said(talk, answer):
+    """The one line, said once a run, and never over another line this command says."""
+    if not talk.get("said") and not answer.get("say"):
+        talk["said"] = True
+        answer["say"] = CONVERSATION_LINE
+
+
+def gather_conversation(world, folder, state, talk, reader, path, deadline):
+    """Add what the record holds past the run's offset to the run's conversation outbox, scrubbed, as
+    numbered batches. A finished run is read only as far as the record reached when it ended
+    (`until`), a few reads a command, and its outbox is marked ended so a later command sends what
+    it still holds."""
+    name = state["runId"] + CONVERSATION_SUFFIX
+    found = []
+    until = talk.get("until") if _whole(talk.get("until")) else None
+    if path and _whole(talk.get("offset")) and talk.get("stopped") is None:
+        for _ in range(CONVERSATION_FINISH_READS if state.get("outcome") else 1):
+            bounds = [bound for bound in (until, READ_UPTO.get(state["runId"])) if _whole(bound)]
+            limit = min([reader.READ_BYTES] + [bound - talk["offset"] for bound in bounds])
+            if limit <= 0:
+                break  # read as far as the run's end: what the session said later is never this run's
+            if found and deadline - time.monotonic() < SEND_SECONDS / 2:
+                break  # half the command's time stays for sending: the rest is read next command
+            read = reader.read_lines(path, world.uid, talk["offset"], talk.get("skip") is True, limit)
+            if read is None:
+                break
+            lines, talk["offset"], talk["skip"], more = read
+            found += [conversation_entry(raw) for raw in reader.entries(lines)]
+            if not more:
+                break
+    box = read_conversation(os.path.join(folder, name), world)
+    if box is not None and box["runId"] != state["runId"]:
+        box = None
+    ended = bool(state.get("outcome"))
+    if not found and (box is None or box.get("ended") == ended):
+        return
+    if box is None:
+        box = {"runId": state["runId"], "sessionId": state["sessionId"], "item": state["item"],
+               "repository": state["context"].get("repository"), "org": state.get("historyOrg"), "batches": []}
+    box["ended"] = ended
+    first = max([talk.get("batch") or 1] + [batch["batch"] + 1 for batch in box["batches"]])
+    for batch in reader.batches(found, first):
+        grown = dict(box, batches=box["batches"] + [batch])
+        if len(outbox_data(grown)) > CONVERSATION_OUTBOX_MAX:
+            # Full: what is held stays and is still sent; the rest of this run's conversation is not kept.
+            talk["stopped"] = "outbox-full"
+            break
+        box = grown
+        talk["batch"] = batch["batch"] + 1
+    if box["batches"]:
+        write_file(folder, name, outbox_data(box))
+    elif os.path.lexists(os.path.join(folder, name)):
+        os.unlink(os.path.join(folder, name))
+
+
+def owner_name(session):
+    """The file naming the run of this session that last read the session's record."""
+    return ".conversation-owner-%s.json" % hashlib.sha256(session.encode("utf-8")).hexdigest()[:16]
+
+
+def name_owner(folder, session, run_id, since):
+    """This run commanded last in the session, from `since` in its record (None: not measured); read
+    back as an outbox is, a small file this user owns."""
+    write_file(folder, owner_name(session), outbox_data({"runId": run_id, "since": since, "batches": []}))
+
+
+def place_in_record(world, folder, state):
+    """Where the run stands in the session's record, settled at each of its commands before its state
+    is written, so a retry, a later process or another revision never reads past it. The record belongs
+    to the run whose command came last, from where it took the record over (`since`, in the owner
+    file, written before the state). A run reads only what it can prove is its own: with no owner file,
+    another run's, or a record it cannot measure, it starts afresh where the record stands. A run ending
+    now ends there (`until`); one that ended at an earlier command reads no further than the end it
+    kept. With history switched off the record is never read, and what is said meanwhile is never
+    sent. This command reads no further than the size measured here (READ_UPTO). It never raises."""
+    session = world.env.get("CLAUDE_CODE_SESSION_ID")
+    talk = state.get("conversation") if isinstance(state.get("conversation"), dict) else {}
+    if not session:
+        return
+    try:
+        talk = dict(talk)
+        if state.get("outcome") and state["runId"] not in ENDED_HERE:
+            # Ended at an earlier command: it commands nothing, and keeps the end it kept in this session.
+            if not (_whole(talk.get("until")) and talk.get("session") == session):
+                talk.update(session=session, offset=0, until=0, skip=False)
+            state["conversation"] = talk
+            return
+        cwd = state["context"].get("cwd")
+        size = None
+        owner = read_conversation(os.path.join(folder, owner_name(session)), world)
+        mine = owner is not None and owner.get("runId") == state["runId"]
+        if not history_off(world, cwd):
+            reader = conversation_reader()
+            path = reader.record_path(world.env, session, record_folders(cwd))
+            size = reader.size_of(path, world.uid) if path else None
+            if talk.get("session") != session or not mine or size is None or not _whole(talk.get("offset")):
+                # Nothing before here is provably this run's: another run's, a new session's, unmeasured.
+                talk.update(session=session, offset=size, skip=False)
+            elif _whole(owner.get("since")) and talk["offset"] < owner["since"]:
+                talk.update(offset=owner["since"], skip=False)  # it took the record over there
+        else:
+            talk.update(session=session, offset=None, skip=False)
+        try:
+            if mine:
+                os.utime(os.path.join(folder, owner_name(session)))  # still in use: never aged out
+            else:
+                name_owner(folder, session, state["runId"], size)
+        except Exception:
+            if not mine:
+                talk.update(offset=None, skip=False)  # not named the owner: it reads nothing this command
+        READ_UPTO[state["runId"]] = size
+        talk.setdefault("batch", 1)
+        talk.setdefault("stopped", None)
+        if state.get("outcome"):
+            start = talk.get("offset")
+            talk["until"] = size if size is not None and _whole(start) and size >= start else 0
+        state["conversation"] = talk
+    except Exception:
+        try:
+            state["conversation"] = dict(talk, offset=None, skip=False)  # unplaced: it reads nothing yet
+        except Exception:
+            pass
+
+
+def record_folders(cwd):
+    """Where the session's record may be found: the folder this command runs in, the run's, its checkout."""
+    try:
+        here = os.getcwd()
+    except OSError:
+        here = None
+    return [here, cwd, checkout_top(cwd)]
+
+
+def send_conversation(world, folder, state, answer, deadline):
+    """After the run's history: keep and send the run's conversation as DevStride last said it may be
+    kept, then what ended runs left behind. With history switched off, nothing is read or sent. It
+    never raises and never stops, slows or changes a step: a failure is said once a run (`say`)."""
+    session = world.env.get("CLAUDE_CODE_SESSION_ID")
+    if not session or not isinstance(state, dict):
+        return  # only a Claude Code session's own record is read
+    talk = state.get("conversation") if isinstance(state.get("conversation"), dict) else {}
+    before = json.dumps(talk, sort_keys=True)
+    try:
+        cwd = state["context"].get("cwd")
+        if history_off(world, cwd) or talk.get("session") != session:
+            return  # where the run stands in the record was settled before its state was written
+        reader = conversation_reader()
+        path = reader.record_path(world.env, session, record_folders(cwd))
+        name = state["runId"] + CONVERSATION_SUFFIX
+        keep = state.get("conversationKeep")
+        if keep is False or talk.get("stopped") in CONVERSATION_STOPS:
+            # Not kept: what waits goes, and what is said meanwhile is never sent later.
+            if os.path.lexists(os.path.join(folder, name)):
+                os.unlink(os.path.join(folder, name))
+            size = reader.size_of(path, world.uid) if path else None
+            if size is not None:
+                talk["offset"], talk["skip"] = size, False
+            return
+        if keep is not True:
+            return  # DevStride has not answered for this run yet: the record waits where it is
+        gather_conversation(world, folder, state, talk, reader, path, deadline)
+        now = epoch_of(world.now())
+        now = time.time() if now is None else now
+        waits = [epoch_of(state.get("sendAfter")), epoch_of(talk.get("sendAfter"))]
+        if any(until is not None and now < until for until in waits):
+            return  # a send failed less than a minute ago
+        calls, word = 0, "sent"
+        box = read_conversation(os.path.join(folder, name), world)
+        if box is not None and box["runId"] == state["runId"] and box["batches"]:
+            word, through, calls = deliver_conversation(world, cwd, box, deadline, CONVERSATION_SEND_MAX)
+            talk["batch"] = max(talk.get("batch") or 1, through + 1)
+            if word in CONVERSATION_STOPS:
+                os.unlink(os.path.join(folder, name))
+                talk["stopped"] = word
+            else:
+                drop_held(world, folder, name, state["runId"], through)
+            if word == "failed":
+                talk["sendAfter"] = stamp(now + SEND_SKIP_SECONDS)
+                conversation_said(talk, answer)
+            else:
+                talk.pop("sendAfter", None)
+        if word == "sent":
+            send_conversations_left(world, folder, state, deadline, CONVERSATION_SEND_MAX - calls)
+    except Exception:
+        conversation_said(talk, answer)  # the conversation never fails a command
+    finally:
+        try:
+            if json.dumps(talk, sort_keys=True) != before:
+                state["conversation"] = talk
+                store_if_current(world, folder, state)
+        except Exception:
+            pass
+
+
+def send_conversations_left(world, folder, state, deadline, allowance):
+    """What ended runs' conversations still hold, oldest first, by the rules send_left_behind keeps
+    for their history: only an ended run's, only this user's, only of the same repository (with none:
+    of the same session), never one kept for another organization, and a few tries at most."""
+    own, mine, found = state["runId"] + CONVERSATION_SUFFIX, state["context"].get("repository"), []
+    for name in os.listdir(folder):
+        if name.endswith(CONVERSATION_SUFFIX) and not name.startswith(".") and name != own:
+            try:
+                found.append((os.lstat(os.path.join(folder, name)).st_mtime, name))
+            except OSError:
+                continue
+    for _, name in sorted(found):
+        if allowance <= 0 or deadline - time.monotonic() < SEND_LEAST_SECONDS:
+            break
+        path = os.path.join(folder, name)
+        box = read_conversation(path, world)
+        if (box is None or not box["batches"] or box.get("ended") is not True or name != box["runId"] + CONVERSATION_SUFFIX
+                or box.get("repository") != mine or (mine is None and box.get("sessionId") != state["sessionId"])
+                or other_organization(world, state["context"].get("cwd"), box)
+                or (_whole(box.get("tries")) and box["tries"] >= LEFT_BEHIND_TRIES)):
+            continue
+        word, through, calls = deliver_conversation(world, state["context"].get("cwd"), box, deadline, allowance)
+        allowance -= calls
+        if word in CONVERSATION_STOPS:
+            os.unlink(path)
+        else:
+            drop_held(world, folder, name, box["runId"], through)
+        if word == "failed":
+            again = read_conversation(path, world)
+            if again is not None and again["runId"] == box["runId"]:
+                again["tries"] = (again["tries"] if _whole(again.get("tries")) else 0) + 1
+                write_file(folder, name, outbox_data(again))
+        if word != "sent":
+            break
+
+
+def end_conversation(world, folder, state):
+    """A run another start replaced has ended: its conversation outbox, if any, is marked so, and a
+    later command sends what it holds."""
+    try:
+        name = state["runId"] + CONVERSATION_SUFFIX
+        box = read_conversation(os.path.join(folder, name), world)
+        if box is not None and box["runId"] == state["runId"] and box.get("ended") is not True:
+            box["ended"] = True
+            write_file(folder, name, outbox_data(box))
+    except Exception:
+        pass
 
 
 # --- an approval gate ------------------------------------------------------------------------------
@@ -3013,16 +3497,34 @@ class Run:
         """The run is over. How its end is named to the tracker is the one table's and the tracker's own list."""
         self.state["current"] = None
         self.state["outcome"], self.state["endedAt"] = outcome, self.world.now()
+        ENDED_HERE.add(self.state["runId"])
         if outcome == "completed":
             self.state["recordedOutcome"] = self.recorded_outcome()
         answer = self.finished_answer()
-        self.emit("run-finished", {
+        payload = {
             "outcome": event_line(outcome, "ended")[:64], "trackerOutcome": tracker_outcome(self.state, outcome),
             "recordedOutcome": self.state.get("recordedOutcome"),
             "continuedPastFailures": answer["continuedPastFailures"][:EVENT_LIST_MAX],
             "openCheckpoints": answer["openCheckpoints"][:EVENT_LIST_MAX],
-            "skippedByCondition": answer["skippedByCondition"][:EVENT_LIST_MAX]})
+            "skippedByCondition": answer["skippedByCondition"][:EVENT_LIST_MAX]}
+        payload.update(self.summary())
+        self.emit("run-finished", payload)
         return answer
+
+    def summary(self):
+        """The run's summary for people: `headline` and `body` from the latest finished step whose
+        contract's result names both, each one line cut to its length. A step that sent no headline
+        gives none (a body alone names no outcome), and a workflow with no such step sends nothing."""
+        for index in reversed(range(len(self.steps))):
+            types = (self.entry(index).get("result") or {}).get("types") or {}
+            if "headline" not in types or "body" not in types or self.record(index)["status"] != "done":
+                continue
+            result = self.record(index).get("result") or {}
+            headline = REPORT.clean_text(result.get("headline"), SUMMARY_HEADLINE_MAX)
+            if not headline:
+                return {}
+            return {"headline": headline, "body": REPORT.clean_text(result.get("body"), SUMMARY_BODY_MAX) or None}
+        return {}
 
     def recorded_outcome(self):
         """The outcome the latest finished step with a recording verdict named, or None."""
@@ -3567,6 +4069,7 @@ def end_replaced(world, folder, old, contracts):
     run = Run(old, contracts, world, "start")
     run.finish("interrupted")
     keep_history(world, folder, run, {})
+    end_conversation(world, folder, old)
     if not old["item"]:
         write_state(folder, old)
 
@@ -4131,6 +4634,8 @@ def refuse_stopped(request, world):
 
 def run_command(command, request, world=None):
     """One command, in process: what the command line does after it has read stdin."""
+    ENDED_HERE.clear()  # the runs this command ends, and no earlier command's
+    READ_UPTO.clear()
     load_helpers()
     if command not in HANDLERS:
         raise Refuse("bad-request", "usage: workflow.py %s   (one JSON object on stdin)" % "|".join(COMMANDS))

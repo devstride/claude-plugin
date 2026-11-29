@@ -273,10 +273,17 @@ runner keeps a history of it and sends it to DevStride itself, with the machine'
 key: each step handed out, answered or waiting, each stop, resume, rewind and takeover, and how the
 run ended, with a one-line verdict, a few lines of evidence (counts, commands, a short commit id)
 and the links it already holds, and the repository's name as `host/owner/name`. The agent forwards
-nothing. **Never** session text, a prompt or a file's content; anything shaped like a credential is
-withheld. DevStride keeps it as an add-only record you can read and export on the run's page.
+nothing. The history itself **never** carries session text, a prompt or a file's content; anything shaped
+like a credential is withheld. DevStride keeps it as an add-only record you can read and export on
+the run's page. **The run's conversation** goes beside it only when DevStride answers that the
+organization keeps agent conversations (an organization setting, on by default): from a Claude
+Code session's own record, what was asked during the run, the model's replies and each tool it
+called with that tool's input (for a file it writes or edits, that input is the file's text).
+Never a tool's output, the model's thinking or a helper agent's conversation, and never what the
+session says once the run has ended; credentials and e-mail addresses are removed on this machine
+before it is kept or sent, and again by DevStride.
 `"workflows": null` in a repository's `.claude/ds-config.json` switches it off for that
-repository; `DEVSTRIDE_WORKFLOWS=0` switches a whole machine off. Where DevStride cannot be reached
+repository; `DEVSTRIDE_WORKFLOWS=0` switches a whole machine off; both switch the conversation off too. Where DevStride cannot be reached
 the history waits in a file beside the run's state and is sent later; the run is never stopped or
 slowed, and you are told once. The contract is
 `skills/build-item/references/workflow-reports.md`.
@@ -729,7 +736,7 @@ jq -n --slurpfile c .claude/ds-config.json '{config: $c[0], heads: ["develop"], 
 under a committed token budget, with rationale moved to per-skill references loaded only at
 the step that needs them; the full before/after table is in the CHANGELOG.
 
-Current version: **5.0.1** — see [CHANGELOG.md](CHANGELOG.md) for what changed, and
+Current version: **5.1.0** — see [CHANGELOG.md](CHANGELOG.md) for what changed, and
 [RELEASING.md](RELEASING.md) for how releases are cut.
 
 The public repository, `devstride/claude-plugin`, is a published copy written only by the release

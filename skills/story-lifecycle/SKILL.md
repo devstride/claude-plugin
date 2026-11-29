@@ -41,7 +41,8 @@ It never starts the plan's Closing or the release auto-start: those belong to th
 After the verdict and its evidence, one fenced `json` block. Start: `statusBefore`, `statusAfter`
 (the same when unchanged) and `boardPlaced`. Complete: `status` (`done` or `landed`),
 `statusName`, `startDate`, `dueDate`, `pullRequest`, `asBuilt` (`reconciled`, or
-`shipped as specified`), `claimReleased` and `shipIntentReleased`.
+`shipped as specified`), `claimReleased`, `shipIntentReleased`, `headline` and `body`
+(`complete.md` step 8).
 
 **Step rules.** One step per call; verdict first; safe to re-run (a status already set stays, a
 comment already posted is not posted twice); config wins; it never starts a subagent and never

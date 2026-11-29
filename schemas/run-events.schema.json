@@ -284,7 +284,9 @@
           "maxItems": 480,
           "items": { "type": "object", "required": ["stepId"], "properties": { "stepId": { "type": "string" }, "gateId": { "type": ["string", "null"] } } }
         },
-        "skippedByCondition": { "type": "array", "items": { "type": "string" }, "maxItems": 480 }
+        "skippedByCondition": { "type": "array", "items": { "type": "string" }, "maxItems": 480 },
+        "headline": { "description": "What the run changed for people, in one line, from the step whose contract names it; sent only when that step gave one.", "type": ["string", "null"], "maxLength": 120 },
+        "body": { "description": "A few sentences on what happens now and what used to happen, beside the headline.", "type": ["string", "null"], "maxLength": 1200 }
       }
     }
   }

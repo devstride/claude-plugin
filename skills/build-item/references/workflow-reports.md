@@ -38,9 +38,9 @@ lists the runs whose history DevStride does not hold yet, and `/devstride:doctor
 
 ## What is never sent
 
-No folder of the machine (a path under a home folder starts at `~`), no transcript, no key or
-token. A wait reason that looks like a credential is withheld, and a step's evidence is cleaned as
-its verdict is.
+No home folder, key or token. If DevStride keeps conversations, the run's
+requests, replies and tool inputs (files written too) go, cleaned twice; never tool output,
+thinking, helpers or what follows the run.
 
 ## Cited by
 

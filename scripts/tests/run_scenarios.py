@@ -21,6 +21,7 @@ Also a module: the checks under scripts/tests/ load it for `Tracker`, `scripted_
 `schema_faults`, `step_reports`, `journaled` and `told`.
 """
 import copy
+import datetime
 import hashlib
 import importlib.util
 import json
@@ -433,48 +434,119 @@ def repository_facts(repo):
             "patchId": patch[0] if patch else ""}
 
 
+def scenario_definition(scenario):
+    """A scenario's workflow: a definition file under workflows/, with its `edits` applied in order.
+    An edit names a step and the fields to set on it (`set`, merged one level deep), or `remove`s it,
+    or adds one `after` a named step (`add`, a whole step)."""
+    definition = copy.deepcopy(read_json(os.path.join("workflows", scenario["workflow"])))
+    for edit in scenario.get("edits", []):
+        for phase in definition["phases"]:
+            for at, step in enumerate(phase["steps"]):
+                if step["id"] != edit.get("step", edit.get("after")):
+                    continue
+                if "add" in edit:
+                    phase["steps"].insert(at + 1, copy.deepcopy(edit["add"]))
+                elif edit.get("remove"):
+                    phase["steps"].pop(at)
+                else:
+                    for key, value in edit["set"].items():
+                        step[key] = dict(step[key], **value) if isinstance(value, dict) and isinstance(step.get(key), dict) else value
+                break
+            else:
+                continue
+            break
+        else:
+            raise RuntimeError("%s: no step %s to edit" % (scenario["name"], edit.get("step", edit.get("after"))))
+    return definition
+
+
+def change_repository(repo, change):
+    """One change to a scenario's repository between commands: `write` a file (and commit it unless
+    `commit` is false), or run one `git` command."""
+    if "write" in change:
+        path = os.path.join(repo, change["write"])
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as out:
+            out.write(change["text"])
+        if change.get("commit", True):
+            git(repo, "add", "-A")
+            git(repo, "commit", "-q", "-m", "change " + change["write"])
+    elif "git" in change:
+        git(repo, *change["git"])
+    else:
+        raise RuntimeError("a repository change is write or git: %s" % json.dumps(change))
+
+
 def run_scenario(runner, scenario, shared, outputs, tracker, folder, number):
     """One scenario: its commands in order, each one second after the last. Returns what it printed about the run."""
     repo = scenario_repository(folder, shared["remote"])
-    facts = repository_facts(repo)
     world = scripted_world(runner, tracker, os.path.join(folder, "cache"), shared["machine"])
-    definition = read_json(os.path.join("workflows", scenario["workflow"]))
+    definition = scenario_definition(scenario)
     session, clock, answer, run_id = shared["session"], [0], None, None
 
-    def call(command, request):
-        request = dict(request, session=session, now="2026-01-02T03:%02d:%02d.000Z" % (number, clock[0]))
+    def call(command, request, who=None):
+        # Scenario n starts at 03:n:00 and each command is one second after the last, rolling over into
+        # the next minute: a long run never writes a time that is no time (and so never reads the clock).
+        moment = datetime.datetime(2026, 1, 2, 3, 0, 0) + datetime.timedelta(minutes=number, seconds=clock[0])
+        request = dict(request, session=who or session, now=moment.strftime("%Y-%m-%dT%H:%M:%S.000Z"))
         clock[0] += 1
         return runner.run_command(command, request, world)
 
+    for entry in scenario.get("before", []):
+        change_repository(repo, entry)
+    def answer_step(entry, step, facts):
+        text = entry.get("output", outputs.get(step["contract"]))
+        if text is None:
+            raise RuntimeError("%s: no answer is written for %s" % (scenario["name"], step["contract"]))
+        for key, value in facts.items():
+            text = text.replace("{%s}" % key, value)
+        return text
+
     for entry in scenario["commands"]:
+        for change in entry.get("before", []):
+            change_repository(repo, change)
+        facts = repository_facts(repo)
         command = entry["command"]
         if command == "start":
-            answer = call("start", {"definition": definition, "context": dict(scenario["context"], cwd=repo)})
-            run_id = answer["runId"]
-            continue
-        request = {"runId": run_id}
-        if command == "done":
-            step = (answer or {}).get("step") or {}
-            if answer.get("action") != "run" or step.get("id") != entry["step"]:
-                raise RuntimeError("%s: the run is at %s, not at %s" % (scenario["name"], json.dumps(answer)[:200], entry["step"]))
-            text = entry.get("output", outputs.get(step["contract"]))
-            if text is None:
-                raise RuntimeError("%s: no answer is written for %s" % (scenario["name"], step["contract"]))
-            for key, value in facts.items():
-                text = text.replace("{%s}" % key, value)
-            request.update(stepId=step["id"], attempt=step["attempt"], output=text)
+            answer = call("start", dict({"definition": definition, "context": dict(scenario["context"], cwd=repo)}, **entry.get("request", {})),
+                          entry.get("session"))
+            run_id = answer.get("runId", run_id) if run_id is None else run_id
+        elif command == "drive":
+            # Answer each step handed out with its contract's passing answer, until the step `until`
+            # is handed out (not answered) or, for "finished", until the run hands out no more steps.
+            for _ in range(200):
+                step = (answer or {}).get("step") or {}
+                if answer.get("action") not in ("run", "request-gate") or step.get("id") == entry["until"]:
+                    break
+                answer = call("done", {"runId": run_id, "stepId": step["id"], "attempt": step["attempt"],
+                                       "output": answer_step({}, step, facts)}, entry.get("session"))
+            else:
+                raise RuntimeError("%s: drive never reached %s" % (scenario["name"], entry["until"]))
+            reached = (answer.get("step") or {}).get("id") == entry["until"] or entry["until"] == "finished"
+            if not reached:
+                raise RuntimeError("%s: drive stopped at %s, before %s" % (scenario["name"], json.dumps(answer)[:200], entry["until"]))
         else:
-            request.update(entry.get("request", {}))
-        answer = call(command, request)
+            # A run another session adopts is named by its item; one this session holds, by its id.
+            request = {"item": scenario["context"]["item"], "cwd": repo} if entry.get("byItem") else {"runId": run_id}
+            if command == "done":
+                step = (answer or {}).get("step") or {}
+                if answer.get("action") not in ("run", "request-gate") or step.get("id") != entry["step"]:
+                    raise RuntimeError("%s: the run is at %s, not at %s" % (scenario["name"], json.dumps(answer)[:200], entry["step"]))
+                request.update(entry.get("request", {}), stepId=step["id"], attempt=step["attempt"], output=answer_step(entry, step, facts))
+            else:
+                request.update(entry.get("request", {}))
+            answer = call(command, request, entry.get("session"))
         if entry.get("expect") and answer.get("action") != entry["expect"]:
             raise RuntimeError("%s: %s answered %s, not %s" % (scenario["name"], command, answer.get("action"), entry["expect"]))
-    status = call("status", {"runId": run_id})
+    # The run's own last word, asked by whichever session holds it last (a takeover moves it).
+    status = call("status", {"runId": run_id}, scenario["commands"][-1].get("session"))
     kept = tracker.runs[run_id]
-    return {"name": scenario["name"], "runId": run_id, "sessionId": kept["sessionId"], "itemNumber": kept.get("itemNumber"),
+    known = {"knownDifferences": scenario["knownDifferences"]} if "knownDifferences" in scenario else {}
+    return dict(known, **{"name": scenario["name"], "runId": run_id, "sessionId": kept["sessionId"], "itemNumber": kept.get("itemNumber"),
             "repository": kept.get("repository"), "machine": kept.get("machine"), "definition": kept["definition"],
             "definitionHash": runner.REPORT.definition_hash(kept["definition"]), "events": kept["events"],
             "status": {"state": status["state"], "unsent": status["history"]["unsent"],
-                       "rows": [dict((key, row[key]) for key in ("stepId", "status", "verdict", "attempt")) for row in status["rows"]]}}
+                       "rows": [dict((key, row[key]) for key in ("stepId", "status", "verdict", "attempt")) for row in status["rows"]]}})
 
 
 def run_all(root=ROOT):

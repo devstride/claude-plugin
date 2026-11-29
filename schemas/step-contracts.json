@@ -631,7 +631,9 @@
           "pullRequest": "number|null",
           "asBuilt": "string",
           "claimReleased": "boolean",
-          "shipIntentReleased": "boolean"
+          "shipIntentReleased": "boolean",
+          "headline": "string|null",
+          "body": "string|null"
         }
       },
       "proof": {

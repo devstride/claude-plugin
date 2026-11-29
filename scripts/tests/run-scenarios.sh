@@ -39,8 +39,16 @@ def check(label, good, detail=""):
     print(("ok   " if good else "FAIL ") + label + ("" if good else " -> %s" % (detail,)))
 
 
-check("the three scenarios are a Build run to the end, a stop and resume, and a rewind",
-      sorted(scenarios) == ["build-to-the-end", "rewind", "stop-and-resume"], sorted(scenarios))
+ENDED_OTHERWISE = ["verdict-skipped-and-held", "gate-withdrawn", "close-on-resume", "confirm-no"]
+END_TO_END = ["plan-end-to-end", "rebalance-end-to-end", "hotfix-end-to-end", "release-end-to-end",
+              "release-cut-to-deploy-end-to-end", "release-merge-and-deploy-end-to-end"]
+check("the scenarios hold a Build run to the end, a stop and resume, a rewind, and each built-in workflow end to end",
+      all(name in scenarios for name in ["build-to-the-end", "rewind", "stop-and-resume"] + END_TO_END), sorted(scenarios))
+# Every scenario the file holds is printed, once: none is dropped on the way.
+written = [scenario["name"] for scenario in driver.read_json(driver.SCENARIOS)["scenarios"]]
+check("the driver prints every scenario the file holds, in its order",
+      [scenario["name"] for scenario in printed["scenarios"]] == written, (len(written), len(printed["scenarios"])))
+check("the scenarios' names are unique", len(scenarios) == len(printed["scenarios"]))
 check("the driver names the plugin version and the catalog by its hash",
       isinstance(printed.get("pluginVersion"), str) and len(printed.get("catalogHash", "")) == 64, printed.get("catalogHash"))
 check("nothing printed names a folder on this machine", WORK not in text and "run-scenarios-" not in text and '"cwd"' not in text)
@@ -51,9 +59,10 @@ for name, scenario in sorted(scenarios.items()):
     check("%s: every event fits the schema" % name, events and not faults, faults[:3])
     check("%s: the events are numbered from 1 with no hole" % name,
           [event["clientSequence"] for event in events] == list(range(1, len(events) + 1)))
-    check("%s: it opens with run-started and ends with run-finished" % name,
-          events[0]["type"] == "run-started" and events[-1]["type"] == "run-finished" and scenario["status"]["state"] == "finished",
-          (events[0]["type"], events[-1]["type"]))
+    # A run either ends (run-finished) or is left stopped (run-stopped), as the runner's own status says.
+    ending = {"finished": "run-finished", "stopped": "run-stopped"}.get(scenario["status"]["state"])
+    check("%s: it opens with run-started and its last event is how the runner's status leaves it" % name,
+          events[0]["type"] == "run-started" and events[-1]["type"] == ending, (events[0]["type"], events[-1]["type"], scenario["status"]["state"]))
     commands = [event["payload"].get("command") for event in events]
     check("%s: every event names the command that made it, and the commands only count up" % name,
           all(isinstance(c, dict) and c["n"] >= 1 for c in commands) and [c["n"] for c in commands] == sorted(c["n"] for c in commands), commands[:3])
@@ -71,11 +80,23 @@ for name, scenario in sorted(scenarios.items()):
     shown = {}
     for row in driver.step_reports(events):
         shown[row["stepId"]] = row
-    told = [(row["stepId"], shown[row["stepId"]]["status"], shown[row["stepId"]]["verdict"], shown[row["stepId"]]["attempt"])
+    # A step that is off or skipped by its condition never ran: the runner's status gives it attempt
+    # 0, and its one event is numbered 1 because every step event names an attempt.
+    told = [(row["stepId"], shown[row["stepId"]]["status"], shown[row["stepId"]]["verdict"],
+             0 if row["attempt"] == 0 and shown[row["stepId"]]["status"] == "skipped" and shown[row["stepId"]]["attempt"] == 1
+             else shown[row["stepId"]]["attempt"])
             if row["stepId"] in shown else (row["stepId"], "pending", None, 0) for row in scenario["status"]["rows"]]
-    held = [(row["stepId"], row["status"], row["verdict"], row["attempt"]) for row in scenario["status"]["rows"]]
+    # A step parked at a gate or left open is shown waiting, as the run page shows it.
+    held = [(row["stepId"], "waiting" if row["status"] in ("parked", "open") else row["status"], row["verdict"], row["attempt"])
+            for row in scenario["status"]["rows"]]
     check("%s: the steps the events show are the steps the runner's status shows" % name, told == held, (told, held))
-    check("%s: the run's ending, read from the events, is completed" % name, driver.run_ending(events) == "completed")
+    # A finished run completed, except the four that end it otherwise on purpose; a run left
+    # stopped reads as failed until it is resumed.
+    expected = ("failed" if scenario["status"]["state"] == "stopped"
+                else "interrupted" if name in ENDED_OTHERWISE else "completed")
+    check("%s: the run's ending, read from the events, is %s" % (name, expected),
+          driver.run_ending(events) == expected, driver.run_ending(events))
+check("the end-to-end runs each finish completed", all(driver.run_ending(scenarios[name]["events"]) == "completed" for name in END_TO_END))
 
 build = scenarios["build-to-the-end"]["events"]
 check("a Build run to the end is one step-issued and one step-answered a step, each on its first attempt",
@@ -84,6 +105,14 @@ check("... its item, repository and machine go with the run, and a check that re
       scenarios["build-to-the-end"]["itemNumber"] == "I123" and scenarios["build-to-the-end"]["repository"] == "example.com/acme/app"
       and scenarios["build-to-the-end"]["machine"] == "scenario-machine"
       and any(event["payload"].get("observed", {}).get("bindings") for event in build), scenarios["build-to-the-end"]["repository"])
+finished = build[-1]["payload"]
+check("... its last event carries the completion step's summary, each part on one line",
+      finished.get("headline") == "People can export a board in one click"
+      and finished.get("body") == "Each board now has an Export button that downloads its items. Before, an export meant asking an admin.",
+      (finished.get("headline"), finished.get("body")))
+check("a run whose steps gave no summary sends none: no headline or body on its last event",
+      all("headline" not in scenarios[name]["events"][-1]["payload"] and "body" not in scenarios[name]["events"][-1]["payload"]
+          for name in ("stop-and-resume", "rewind")))
 stopped = scenarios["stop-and-resume"]["events"]
 kinds = [event["type"] for event in stopped]
 at = kinds.index("run-stopped")

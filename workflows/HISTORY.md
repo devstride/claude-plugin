@@ -18,6 +18,7 @@ version marked *shipped unused* was published as data before any released plugin
 - [Release: release notes only (`release-notes`)](#release-release-notes-only-release-notes): version 1
 - [Release: post-deploy only (`release-post-deploy`)](#release-post-deploy-only-release-post-deploy): version 1
 - [Step contracts](#step-contracts): 104 contracts
+  - [5.1.0, 2026-11-28](#510-2026-11-28)
   - [4.12.0, 2026-11-25](#4120-2026-11-25)
   - [4.10.0, 2026-11-23](#4100-2026-11-23)
   - [4.8.0, 2026-11-22](#480-2026-11-22)
@@ -119,6 +120,12 @@ Current version **1**, minimum plugin version **4.8.0**, 3 row(s) recorded.
 Each contract is `name@major`. A major version only grows by additions; a *revision* is a
 later published content of the same major, and a *slip* is one that changed more than that
 without a new major.
+
+### 5.1.0, 2026-11-28
+
+| Contract | Note |
+| --- | --- |
+| `complete@1` (revision) | Revised in 5.1.0. |
 
 ### 4.12.0, 2026-11-25
 

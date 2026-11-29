@@ -202,10 +202,11 @@ checks and review; unsure → the stop stays
 
 **The runner keeps the run's history and sends it itself; the driver forwards nothing.** One
 event per change, numbered from 1 (`${CLAUDE_PLUGIN_ROOT}/schemas/run-events.schema.json`); a
-refused command writes none. A command adds its events to an owner-only outbox beside the state,
-writes the state, then makes one bounded try (seconds) at sending what DevStride lacks, oldest
-first, with the machine's own key, then ended runs left unsent. A failed send keeps the outbox,
-waits a minute and never stops a step; `say` is one line to say once per run.
+refused command writes none. Each command journals to an owner-only outbox beside the state,
+writes the state, then tries once (seconds) to send what DevStride lacks, oldest first, with the
+machine's key, then ended runs' leftovers. A failed send keeps the outbox, waits a minute, never
+stops a step; `say` is one line, said once a run. If DevStride says so, the conversation
+follows (Claude Code's prompts, replies, tool calls; no tool output or credentials).
 `${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/workflow-reports.md` is the authority for the
 switch (`workflows`, `DEVSTRIDE_WORKFLOWS`) and those lines.
 
@@ -216,9 +217,11 @@ it; a dry run (`end:dry-run`) `ended-early`; one held, replaced or declined (a n
 stop) `interrupted`, never `landed` or `shipped`; any other stop `failed`. A `needs-person` stop
 ends nothing: the run stays open and `resume` carries it on. A tracker listing no `runOutcomes` is
 never told `landed`, `handed-up` or `shipped`. A step repaired by hand (`done` on the step a run
-stopped on) shows in the tracker as a later attempt, because the tracker never changes an attempt
-it holds as finished.
-`judge` reads an item and the tracker's answer for that item's runs and says whether the newest
+stopped on) shows in the tracker as a later attempt: it never changes a finished one.
+The run's last event also carries a summary for people (`headline`, `body`) from the latest
+finished step whose contract's result names both (Build's `complete@1`), each one line, at most
+120 and 1,200 characters; no headline, or no such step, sends none.
+`judge` reads an item and the tracker's answer for its runs and says whether the newest
 run did every step its definition requires: `complete`, `incomplete` (with the steps never
 reported, failed or never finished), `running`, `unknown` (no stored definition) or
 `not-reported`.

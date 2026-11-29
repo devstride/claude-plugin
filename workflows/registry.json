@@ -900,6 +900,13 @@
         "releasedAt": "2026-11-23",
         "sha256": "2a500aefa78bbef8d3d5047f3d6abd4e14fed1e1b4de57b57188cce256a9db59",
         "note": "A finished build can tell the tracker whether its work landed or shipped (dormant until the tracker accepts it)."
+      },
+      {
+        "major": 1,
+        "pluginVersion": "5.1.0",
+        "releasedAt": "2026-11-28",
+        "sha256": "e55bdd1c74b2460e9de3c0de52fd558baf9cfae68ffe5fe71dbbefb2cc09888b",
+        "note": "Revised in 5.1.0."
       }
     ],
     "custom": [
