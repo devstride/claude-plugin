@@ -114,7 +114,8 @@ def auto_merge_tree(repo, parents):
 def gate_git(repo):
     """Git for the gate's `same_patch`: stdout bytes, the gate's Refuse on a non-zero exit."""
     def run(*args, stdin=None):
-        p = subprocess.run(["git", "-C", repo] + list(args), capture_output=True, input=stdin,
+        # Never literal-pathspec mode: the gate's `:(top,literal)` story paths would then match nothing.
+        p = subprocess.run(["git", "-C", repo, "--no-literal-pathspecs"] + list(args), capture_output=True, input=stdin,
                            env=dict(os.environ, GIT_NO_REPLACE_OBJECTS="1"))
         if p.returncode != 0:
             raise gate.Refuse("git %s failed" % " ".join(args[:3]))

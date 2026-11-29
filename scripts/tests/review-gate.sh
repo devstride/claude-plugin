@@ -137,9 +137,31 @@ say(review().returncode == 0, "git: a third story is reviewed")
 os.makedirs(os.path.join(repo, "gen", "v2")); open(os.path.join(repo, "gen", "v2", "api.json"), "w").write("again\n"); g("add", "gen"); g("commit", "-qm", "regenerate")
 p = run("check", {"base": "train/release"}, cwd=repo)
 say(p.returncode == 0 and json.loads(p.stdout)["verdict"] == "reviewed", "git: a generated.paths pattern (gen/**) leaves those files out too", p.stdout + p.stderr)
+os.makedirs(os.path.join(repo, ".claude"), exist_ok=True)
+open(os.path.join(repo, ".claude", "ds-lessons.md"), "w").write("# Lessons\nNext-ID: 2\n"); g("add", ".claude/ds-lessons.md"); g("commit", "-qm", "chore(review): distill lessons")
+p = run("check", {"base": "train/release"}, cwd=repo)
+say(p.returncode == 0 and json.loads(p.stdout)["verdict"] == "reviewed", "git: a lessons-only commit after the review keeps it", p.stdout + p.stderr)
+open(os.path.join(repo, ".claude", "ds-lessons.md"), "w").write("# Lessons\nNext-ID: 3\n"); open(os.path.join(repo, "s.ts"), "w").write("changed\n")
+g("add", ".claude/ds-lessons.md", "s.ts"); g("commit", "-qm", "lessons and code")
+p = run("check", {"base": "train/release"}, cwd=repo)
+say(p.returncode == 2 and "or on this same patch" in p.stderr, "git: a lessons change beside a code change voids the review", p.stdout + p.stderr)
+g("checkout", "-q", "-b", "I4-dir", "train/release")
+open(os.path.join(repo, "d.ts"), "w").write("d\n"); g("add", "d.ts"); g("commit", "-qm", "story")
+say(review().returncode == 0, "git: a fourth story is reviewed")
+os.makedirs(os.path.join(repo, ".claude", "ds-lessons.md")); open(os.path.join(repo, ".claude", "ds-lessons.md", "x.ts"), "w").write("code\n")
+g("add", ".claude/ds-lessons.md"); g("commit", "-qm", "code under a directory named like the store")
+p = run("check", {"base": "train/release"}, cwd=repo)
+say(p.returncode == 2, "git: code under a directory named like the lessons store voids the review", p.stdout + p.stderr)
+sized = {"base": "train/release", "head": "a" * 40, "tree": "b" * 40, "mergeBase": "c" * 40,
+         "config": {"releaseTrain": {"branch": "train/release", "smallFixes": {"maxFiles": 1, "maxChangedLines": 500}}},
+         "numstat": "1\t0\ta.ts\0" "1\t0\t.claude/ds-lessons.md\0"}
+p = run("check", sized)
+say(p.returncode == 0 and json.loads(p.stdout)["verdict"] == "small" and json.loads(p.stdout)["files"] == 1,
+    "a lessons note never counts toward a small fix's size", p.stdout + p.stderr)
 PY
+[ $? -eq 0 ] || echo "FAIL the case script stopped early"
 )"
 echo "$OUT" | sed 's/^/  /'
 FAIL=0; echo "$OUT" | grep -q '^FAIL' && FAIL=1
-[ "$(echo "$OUT" | grep -c '^ok')" -ge 50 ] || { echo "  FAIL too few cases ran"; FAIL=1; }
+[ "$(echo "$OUT" | grep -c '^ok')" -ge 87 ] || { echo "  FAIL too few cases ran"; FAIL=1; }
 exit $FAIL

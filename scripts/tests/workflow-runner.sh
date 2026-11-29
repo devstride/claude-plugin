@@ -2026,7 +2026,7 @@ def section_static():
           len(sends) == 1 and ast.get_source_segment(source, sends[0]) == 'module.call_tool(tool, arguments, key, timeout=seconds, attempts=1)'
           and module_constant(tree, "SEND_SECONDS") == 5, [ast.get_source_segment(source, n) for n in sends])
     started = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and isinstance(n.func.value, ast.Name) and n.func.value.id == "subprocess"]
-    check("one place starts a process, and it starts git", len(started) == 1 and started[0].func.attr == "run" and ast.get_source_segment(source, started[0].args[0]).startswith('["git", "-C", cwd]')
+    check("one place starts a process, and it starts git, never in literal-pathspec mode", len(started) == 1 and started[0].func.attr == "run" and ast.get_source_segment(source, started[0].args[0]).startswith('["git", "-C", cwd, "--no-literal-pathspecs"]')
           and "os.system" not in source and "os.popen" not in source and "os.exec" not in source and "os.spawn" not in source, len(started))
     calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "git"]
     named = [n.args[1].value if len(n.args) > 1 and isinstance(n.args[1], ast.Constant) else None for n in calls]
@@ -2042,7 +2042,8 @@ def section_static():
             stopped = True
         check("git %s is not run" % (command[0] if command else "(nothing)"), stopped)
     check("the runner never writes to a repository, a network or a skill", not re.search(r"\b(push|fetch|pull|commit|checkout|reset|merge)\b\"", source))
-    diff = [n for n in calls if len(n.args) > 1 and isinstance(n.args[1], ast.Constant) and n.args[1].value == "diff"]
+    diff = [n for n in calls if len(n.args) > 2 and isinstance(n.args[1], ast.Constant) and n.args[1].value == "diff"
+            and isinstance(n.args[2], ast.Constant) and n.args[2].value == "--no-color"]
     flags = [a.value for a in diff[0].args[2:] if isinstance(a, ast.Constant)] if len(diff) == 1 else []
     check("the patch id's diff has fixed flags: no colour, no external diff, no text converter, no relative paths, fixed prefixes, "
           "submodules shown, three lines of context, no renames, one algorithm", flags == DIFF[1:] + ["--"], flags)
@@ -2549,11 +2550,123 @@ def section_stopped():
           refused(result, "stopped-by-director") and "abcdefgh1234" not in result[3], result)
 
 
+def lessons_repo(config):
+    """A repository whose base carries .claude/ds-config.json (`config`, or none at all) and a
+    lessons store, with the feature branch one commit ahead of it."""
+    repo = new_repo()
+    git(repo, "checkout", "-q", "main")
+    os.makedirs(os.path.join(repo, ".claude"), exist_ok=True)
+    if config is not None:
+        with open(os.path.join(repo, ".claude", "ds-config.json"), "w") as out:
+            json.dump(config, out)
+    commit(repo, ".claude/ds-lessons.md", "# Lessons\n", "the lessons store")
+    git(repo, "checkout", "-q", "feature")
+    git(repo, "rebase", "-q", "main")
+    return repo
+
+
+def section_bookkeeping():
+    module = load()
+    check("the lessons store is the one bookkeeping file, from lessonsDoc or its fallback",
+          module.bookkeeping_paths({}) == (".claude/ds-lessons.md",)
+          and module.bookkeeping_paths({"lessonsDoc": "docs/lessons.md"}) == ("docs/lessons.md",))
+    check("no config, a null lessonsDoc or a path that leaves the repository names none",
+          all(module.bookkeeping_paths(c) == () for c in (None, [], {"lessonsDoc": None}, {"lessonsDoc": "/etc/x"},
+                                                           {"lessonsDoc": "../x.md"}, {"lessonsDoc": "a//b"}, {"lessonsDoc": "a/./b"},
+                                                           {"lessonsDoc": ":(glob)*"}, {"lessonsDoc": 7})))
+
+    # a lessons note after the checks and the review: nothing is run again
+    run = Driver(repo=lessons_repo({}))
+    run.until("review")
+    commit(run.repo, ".claude/ds-lessons.md", "# Lessons\nL-001 recurrences: 2\n", "chore(review): distill lessons")
+    answer = run.done()
+    check("a lessons-only commit after the local checks keeps the risk check and the local checks: the merge is next",
+          is_run(answer, "merge", 1) and run.state()["steps"]["risk-check"]["attempt"] == 1
+          and run.state()["steps"]["local-checks"]["attempt"] == 1, answer)
+    commit(run.repo, ".claude/ds-lessons.md", "# Lessons\nL-001 recurrences: 3\n", "chore(review): distill lessons")
+    answer = run.done("MERGE: REFRESHED\n")
+    attempts = dict((name, record["attempt"]) for name, record in run.state()["steps"].items())
+    check("another lessons-only commit after the review keeps the review too: only the merge is asked again",
+          is_run(answer, "merge", 2) and attempts["review"] == 1 and attempts["local-checks"] == 1 and attempts["risk-check"] == 1, answer)
+
+    # the same commit touching any other file voids them as before
+    commit(run.repo, ".claude/ds-lessons.md", "# Lessons\nL-001 recurrences: 4\n", "lessons")
+    commit(run.repo, "export.txt", "export\nchanged\n", "and code")
+    answer = run.done("MERGE: REFRESHED\n")
+    check("a lessons change beside a code change re-runs the risk check, then the rest", is_run(answer, "risk-check", 2), answer)
+    answer = run.done()
+    check("... then the local checks", is_run(answer, "local-checks", 2), answer)
+    answer = run.done()
+    check("... and the review", is_run(answer, "review", 2), answer)
+    commit(run.repo, ".claude/ds-lessons.md", "# Lessons\nL-001 recurrences: 5\n", "lessons after the fix")
+    answer = run.done()
+    check("a lessons-only commit keeps a risk check whose own head already carried lessons",
+          is_run(answer, "merge", 3) and run.state()["steps"]["risk-check"]["attempt"] == 2, answer)
+
+    # git's literal-pathspec mode never turns the lessons exclusion into "compare nothing"
+    os.environ["GIT_LITERAL_PATHSPECS"] = "1"
+    try:
+        run = Driver(repo=lessons_repo({}))
+        run.until("review")
+        commit(run.repo, "export.txt", "export\nliteral\n", "code")
+        answer = run.done()
+        check("under git's literal-pathspec mode a code commit still re-runs the risk check", is_run(answer, "risk-check", 2), answer)
+    finally:
+        del os.environ["GIT_LITERAL_PATHSPECS"]
+
+    # a code-only commit dressed up in the lessons path's directory is still code
+    run = Driver(repo=lessons_repo({}))
+    run.until("review")
+    commit(run.repo, ".claude/other.md", "not lessons\n", "beside the lessons")
+    answer = run.done()
+    check("a file beside the lessons store is not bookkeeping", is_run(answer, "risk-check", 2), answer)
+
+    # with no lessons store named, the lessons file binds like any other
+    for config, why in (({"lessonsDoc": None}, "a null lessonsDoc"), (None, "no config at all")):
+        run = Driver(repo=lessons_repo(config))
+        run.until("review")
+        commit(run.repo, ".claude/ds-lessons.md", "# Lessons\nL-001 recurrences: 2\n", "lessons")
+        answer = run.done()
+        check("with %s a lessons commit voids the proofs as before" % why, is_run(answer, "risk-check", 2), answer)
+
+    # the landing gate leaves out exactly the files the runner does
+    spec = importlib.util.spec_from_file_location("review_gate_under_test", os.path.join(ROOT, "skills/build-item/scripts/review-gate.py"))
+    gate = importlib.util.module_from_spec(spec); spec.loader.exec_module(gate)
+    configs = ({}, None, [], {"lessonsDoc": None}, {"lessonsDoc": "docs/lessons.md"}, {"lessonsDoc": ".claude/ds-config.json"},
+               {"lessonsDoc": "src/app.ts"}, {"lessonsDoc": "../x.md"}, {"lessonsDoc": "a//b.md"}, {"lessonsDoc": 7})
+    check("the landing gate's lessons store is the runner's, for every config",
+          all(tuple(gate.bookkeeping_paths(c)) == tuple(module.bookkeeping_paths(c)) for c in configs))
+
+    # the lessons store must be a Markdown file other than the config, and never a directory
+    check("a lessonsDoc that names the config or a file that is not Markdown names none",
+          module.bookkeeping_paths({"lessonsDoc": ".claude/ds-config.json"}) == ()
+          and module.bookkeeping_paths({"lessonsDoc": "src/app.ts"}) == ())
+    run = Driver(repo=lessons_repo({"lessonsDoc": ".claude/ds-config.json"}))
+    run.until("review")
+    commit(run.repo, ".claude/ds-config.json", json.dumps({"lessonsDoc": ".claude/ds-config.json", "x": 1}), "config only")
+    answer = run.done()
+    check("a config naming itself as the lessons store voids the proofs as before", is_run(answer, "risk-check", 2), answer)
+    run = Driver(repo=lessons_repo({}))
+    run.until("review")
+    git(run.repo, "rm", "-q", ".claude/ds-lessons.md")
+    os.makedirs(os.path.join(run.repo, ".claude", "ds-lessons.md"))
+    commit(run.repo, ".claude/ds-lessons.md/evil.txt", "code\n", "code under a directory named like the store")
+    answer = run.done()
+    check("code under a directory named like the lessons store re-runs the risk check", is_run(answer, "risk-check", 2), answer)
+
+    # a review proof that never matched its own head is not rescued by the rule
+    run = Driver(repo=lessons_repo({}))
+    run.until("review")
+    answer = run.done(**{"proof.patchId": "2" * 40})
+    check("a review proof whose patch id is not the real one still fails", is_run(answer, "review", 2) and answer["recorded"]["status"] == "failed", answer)
+
+
 SECTIONS = {"catalog": section_catalog, "validation": section_validation, "verdicts": section_verdicts,
             "proof-fixtures": section_proof_fixtures, "lifecycle": section_lifecycle, "proofs": section_proofs,
             "stand-in": section_stand_in, "evidence": section_evidence, "state": section_state,
             "reporting": section_reporting, "history": section_history, "records": section_records, "repository": section_repository, "static": section_static,
-            "additions": section_additions, "outcomes": section_outcomes, "stopped": section_stopped}
+            "additions": section_additions, "outcomes": section_outcomes, "stopped": section_stopped,
+            "bookkeeping": section_bookkeeping}
 SECTIONS[SECTION]()
 print("ran %d" % counter[0])
 PY
@@ -2585,4 +2698,5 @@ section static 18
 section additions 85
 section outcomes 24
 section stopped 22
+section bookkeeping 17
 exit $FAIL

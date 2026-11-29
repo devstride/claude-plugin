@@ -491,9 +491,10 @@ N6. `rebalance` never deletes: absorbed originals are ARCHIVED with a comment na
     the plan.
 N7. `plan` never rewrites a live marker — a changed profile on an existing plan is `rebalance`'s
     job, because re-gating existing leaves without re-slicing them is a silent rigor change.
-N8. Verification proof is reusable only when tree SHA, relevant config hash and exact ordered
-    command set match and the worktree is clean. A wider gate, code/config change, merge or
-    non-tree-identical rebase invalidates it; a tree-identical empty commit does not.
+N8. Verification proof is reusable only when tree SHA (or a tree differing only in the lessons
+    store, `lessonsDoc`, by exact name), relevant config hash and exact ordered command set match
+    and the worktree is clean. A wider gate, code/config change, merge or non-tree-identical
+    rebase invalidates it; a tree-identical empty commit or a lessons-only commit does not.
 N9. Standard story verification uses targeted checks and reserves the full suite for the release
     boundary. A command already covered exactly by draft-held CI is not also run locally; an
     uncovered required command becomes a pre-ship check.

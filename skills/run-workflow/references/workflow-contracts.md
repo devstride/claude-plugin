@@ -88,6 +88,7 @@ takes only those, and a verdict value that pins one (its `proof`) needs exactly 
 it:
 
 Each command reads HEAD once, as a full commit id, and checks every proof against that commit.
+A `lessonsDoc`-only change (exact name) voids none.
 
 - **tree**: the proof's `tree` must be that commit's tree when the step answers, and stays valid
   only while it is.

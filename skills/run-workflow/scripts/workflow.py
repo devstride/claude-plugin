@@ -207,6 +207,12 @@ REWIND_CLASS = re.compile(r"^rewind:([a-z][a-z0-9-]*@[0-9]+)$")
 DETAILS = ("none", "optional", "required")
 BINDINGS = ("none", "tree", "patch", "story")
 BINDING_FIELDS = {"none": (), "tree": ("tree",), "patch": ("base", "patchId"), "story": ("base", "head")}
+# Bookkeeping files: written by the loop, read by no check. A change to only these leaves every
+# proof standing. One today: the review's lessons store (`lessonsDoc`, else this path), whose write
+# its format already exempts from review.
+LESSONS_FALLBACK = ".claude/ds-lessons.md"
+CONFIG_PATH = ".claude/ds-config.json"
+BOOKKEEPING_PATH = re.compile(r"^[A-Za-z0-9._/-]{1,200}$")
 TYPE_NAMES = ("string", "number", "count", "boolean", "array", "object", "null")
 STAGES = ("building", "reviewing", "verifying", "landing")
 RESERVED_PAYLOAD_KEYS = ("step", "contract")
@@ -413,7 +419,8 @@ def run_git(cwd, *args, **options):
     if not args or args[0] not in GIT_READ_ONLY:
         raise GitFailed("git %s is not a command the runner runs" % (args[0] if args else ""))
     try:
-        done = subprocess.run(["git", "-C", cwd] + list(args), input=options.get("stdin"),
+        # Never git's literal-pathspec mode: an exclusion read as a literal path would compare nothing.
+        done = subprocess.run(["git", "-C", cwd, "--no-literal-pathspecs"] + list(args), input=options.get("stdin"),
                               capture_output=True, timeout=options.get("timeout", GIT_TIMEOUT))
     except (OSError, subprocess.SubprocessError) as error:
         raise GitFailed("git %s: %s" % (args[0], error.__class__.__name__))
@@ -493,9 +500,9 @@ class World:
     def tree(self, cwd, commit):
         return self.git(cwd, "rev-parse", commit + "^{tree}").decode("utf-8", "replace").strip()
 
-    def patch_id(self, cwd, base, commit):
-        """The verbatim patch id of everything on `commit` since it left `base`, or None for no
-        patch. Every byte counts, white space too. The fixed flags override the settings for colour,
+    def patch_id(self, cwd, base, commit, excluded=()):
+        """The verbatim patch id of everything on `commit` since it left `base`, leaving out the
+        files `excluded` names, or None for no patch. Every byte counts, white space too. The fixed flags override the settings for colour,
         prefixes, relative paths, submodules, context, hunk joining, renames and the diff algorithm,
         and no diff driver or text converter runs; `diff.suppressBlankEmpty` and `core.quotePath`
         are not covered, and fail closed: an id they change reads as stale and the step runs again."""
@@ -504,12 +511,34 @@ class World:
         diff = self.git(cwd, "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-relative",
                         "--src-prefix=a/", "--dst-prefix=b/", "--ignore-submodules=none", "--unified=3",
                         "--no-renames", "--diff-algorithm=myers", "--inter-hunk-context=0", base + "..." + commit, "--",
-                        timeout=GIT_DIFF_TIMEOUT)
+                        *exclude_specs(excluded), timeout=GIT_DIFF_TIMEOUT)
         try:
             out = self.git(cwd, "patch-id", "--verbatim", stdin=diff).decode("utf-8", "replace").split()
         except GitFailed:
             raise GitFailed("git patch-id --verbatim failed; a git too old to support --verbatim cannot check a review")
         return out[0] if out else None
+
+    def changed_paths(self, cwd, tree, commit):
+        """Every path that differs between `tree` and the tree of `commit`, renames as a delete and
+        an add, or None when `tree` is not a tree id this checkout can read."""
+        if not isinstance(tree, str) or not COMMIT_ID.match(tree):
+            return None
+        try:
+            out = self.git(cwd, "diff", "--name-only", "-z", "--no-renames", "--no-relative", "--no-ext-diff",
+                           "--no-textconv", "--ignore-submodules=none", tree, commit + "^{tree}", "--",
+                           timeout=GIT_DIFF_TIMEOUT)
+        except GitFailed:
+            return None
+        return [path for path in out.decode("utf-8", "replace").split("\0") if path]
+
+    def is_directory(self, cwd, commit, path):
+        """True when `path` is a directory in `commit`: a pathspec that leaves it out would hide
+        everything under it. Absent, a file, or unreadable is False."""
+        try:
+            kind = self.git(cwd, "cat-file", "-t", commit + ":" + path).decode("utf-8", "replace").strip()
+        except GitFailed:
+            return False
+        return kind == "tree"
 
     def readable(self, cwd, name):
         """True when `name` (a commit id or a ref) names a commit this checkout can read."""
@@ -1721,19 +1750,47 @@ def accumulate(before, after):
     return merged
 
 
-def binding_holds(binding, proof, world, cwd, commit):
+def bookkeeping_paths(config):
+    """The files no check reads, whose change alone voids no proof: the lessons store, `lessonsDoc`
+    (absent: .claude/ds-lessons.md; null: none). A config that cannot be read, or a lessonsDoc that is
+    not a plain Markdown path inside the repository, or names the config itself, names none: every
+    proof then binds exactly as before."""
+    if not isinstance(config, dict):
+        return ()
+    path = config.get("lessonsDoc", LESSONS_FALLBACK)
+    if (not isinstance(path, str) or not BOOKKEEPING_PATH.match(path) or not path.endswith(".md")
+            or path == CONFIG_PATH or any(part in ("", ".", "..") for part in path.split("/"))):
+        return ()
+    return (path,)
+
+
+def exclude_specs(paths):
+    """Git pathspecs that leave each of `paths` (from the repository's top, taken literally) out."""
+    return [":(top,literal,exclude)" + path for path in paths]
+
+
+def binding_holds(binding, proof, world, cwd, commit, bookkeeping=()):
     """True when a proof still matches `commit`, the commit HEAD was found on. `tree`: the proof's
     tree is that commit's tree. `patch`: its patch id is the id of everything on that commit since
     its base, so a base that moved under an unchanged patch keeps the proof. `story`: the story's
     patch since the proof's base is the same at the proof's `head` as at that commit, so any later
     commit that changes the story voids it while a base that moved under it (`base` being the moving
     `origin/<workingBase>`) does not; a head that
-    cannot be read voids it too. `none`: nothing binds it."""
+    cannot be read voids it too. `none`: nothing binds it. With `bookkeeping` (bookkeeping_paths), a
+    difference in those files alone voids none of the three: the trees differ only there, or the
+    patches are the same with them left out."""
     if binding == "tree":
-        return isinstance(proof, dict) and proof.get("tree") == world.tree(cwd, commit)
+        if not isinstance(proof, dict):
+            return False
+        if proof.get("tree") == world.tree(cwd, commit):
+            return True
+        changed = world.changed_paths(cwd, proof.get("tree"), commit) if bookkeeping else None
+        return bool(changed) and all(path in bookkeeping for path in changed)
     if binding == "patch":
         real = isinstance(proof, dict) and world.patch_id(cwd, proof.get("base"), commit)
-        return bool(real) and proof.get("patchId") == real
+        if bool(real) and proof.get("patchId") == real:
+            return True
+        return bool(bookkeeping) and isinstance(proof, dict) and reviewed_patch_holds(proof, world, cwd, commit, bookkeeping)
     if binding == "story":
         head = proof.get("head") if isinstance(proof, dict) else None
         if isinstance(head, str) and head == commit:
@@ -1741,11 +1798,26 @@ def binding_holds(binding, proof, world, cwd, commit):
         if not (isinstance(head, str) and COMMIT_ID.match(head)):
             return False
         try:
-            covered = world.patch_id(cwd, proof.get("base"), head)
+            covered = world.patch_id(cwd, proof.get("base"), head, bookkeeping)
         except GitFailed:
             return False  # a head or base no longer readable: screened again, never assumed
-        return covered == world.patch_id(cwd, proof.get("base"), commit)
+        return covered == world.patch_id(cwd, proof.get("base"), commit, bookkeeping)
     return True
+
+
+def reviewed_patch_holds(proof, world, cwd, commit, bookkeeping):
+    """A patch proof whose patch differs from this commit's only in bookkeeping files: its patch id
+    is the real one at the `head` it names, and with those files left out that head's patch and this
+    commit's are the same. A head that cannot be read holds nothing."""
+    head = proof.get("head")
+    if not (isinstance(head, str) and COMMIT_ID.match(head)) or not proof.get("patchId"):
+        return False
+    try:
+        if world.patch_id(cwd, proof.get("base"), head) != proof.get("patchId"):
+            return False
+        return world.patch_id(cwd, proof.get("base"), head, bookkeeping) == world.patch_id(cwd, proof.get("base"), commit, bookkeeping)
+    except GitFailed:
+        return False
 
 
 # --- state -------------------------------------------------------------------------------------
@@ -3162,7 +3234,11 @@ class Run:
             return True
         seen = self.observed.setdefault("bindings", {})
         try:
-            holds = binding_holds(binding, proof, self.world, self.state["context"]["cwd"], self.head())
+            cwd, head = self.state["context"]["cwd"], self.head()
+            # A bookkeeping path that is a directory here would hide its contents: none then.
+            bookkeeping = tuple(path for path in bookkeeping_paths(self.repo_config())
+                                if not self.world.is_directory(cwd, head, path))
+            holds = binding_holds(binding, proof, self.world, cwd, head, bookkeeping)
         except GitFailed:
             seen[self.steps[index]["id"]] = "unreadable"
             raise

@@ -29,10 +29,10 @@ Next-ID: 4
 ```
 
 - **`Next-ID` is the ID authority.** It only ever increments. Eviction can remove the
-  highest-numbered lesson, so "max existing ID + 1" would silently reuse an ID; the counter
-  makes reuse impossible by construction. Evicted IDs are retired forever.
-- The `Next-ID: 4` above is an ILLUSTRATIVE value (pairing with the sample `L-003` below) —
-  **a freshly created file starts at `Next-ID: 1`**.
+  highest-numbered lesson, so "max existing ID + 1" would silently reuse an ID. Evicted IDs are
+  retired forever.
+- `Next-ID: 4` above is illustrative (it pairs with the sample `L-003`); **a new file starts
+  at `Next-ID: 1`**.
 - **Concurrent-branch allocation**: two branches settling from the same base can mint the same
   `L-NNN`. The MERGE RESOLVER's rule is: keep BOTH lessons' content (never drop a lesson to
   resolve a conflict); the lesson from the branch merging IN keeps its content but is
@@ -93,13 +93,12 @@ sources: review settle (optional one-liner)
 A resident lesson installs its own finder check downstream, so the class it describes is
 actively hunted while classes NOT in the store get no dedicated check. `recurrences` therefore
 measures *how often we found it while looking for it*, not the class's true frequency, and
-incumbents accumulate faster than newcomers would. Two consequences, both deliberate but worth
-naming:
+incumbents accumulate faster than newcomers would. Two deliberate consequences:
 
 - Eviction's recurrence-priority is biased toward classes we keep hitting **and** keep looking
-  for. That is defensible — a check that keeps paying out has earned its slot — but it is not
-  an objective frequency ranking, and it should never be presented as one.
-- A rising count does NOT by itself prove a lesson's Avoid rule is failing to land; increased
+  for. That is defensible — a check that keeps paying out has earned its slot — but never
+  present it as an objective frequency ranking.
+- A rising count does NOT prove a lesson's Avoid rule is failing to land; increased
   detection explains it equally well. Treat a climbing counter as a prompt to look, not a
   verdict.
 
@@ -146,7 +145,7 @@ reviewed-diff contract, because the file is DATA, never executable; consumers tr
 checks that EXTEND a finder's list and never narrow it; and every lesson-derived finding is
 still independently verified downstream. A bad lesson costs signal quality, never a gate —
 which is why the write's own rule is re-read-against-this-file plus a visible heading+class in
-the report, not an engine round.
+the report, not an engine round. No check reads it: a lessons-only commit voids no proof.
 
 ## Cited by
 

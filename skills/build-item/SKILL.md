@@ -67,7 +67,7 @@ An item outside a sequenced plan is auto-detected as a one-off: $ARGUMENTS
 - **Required steps are the runner's, not memory's.** The step runner issues each step in order and
   never issues the merge without a current risk check (of the story as it now stands: any later
   commit that changes it, a gate or review fix included, is screened again first), current green
-  local checks and a current review; a stale proof is re-earned, never waived.
+  local checks and a current review; a stale proof is re-earned, never waived (a lessons-only commit stales none).
 
 ## Delivery profile — resolve once per story, announce with its source
 

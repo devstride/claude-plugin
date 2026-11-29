@@ -29,7 +29,7 @@ type-checked, and pushed — never a pull request (those open separately, not on
   receipt is reused only when every rule in
   `${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/verification-receipts.md` holds for the
   current tree and this exact list — the new commit usually invalidates it, so run everything unless
-  same-tree proof exists. After a pass, write/refresh the receipt for downstream callers.
+  its rule 2 proof holds. After a pass, write/refresh the receipt for downstream callers.
 - **Tolerated errors are declared, never assumed**: an error passes only when its file matches
   `generated.paths` AND its text matches `generated.toleratedTypeErrors`. Neither configured →
   nothing is tolerated. Fix one by re-running `generated.regenCommand`, never by hand-editing.

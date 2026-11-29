@@ -22,7 +22,7 @@ The tree SHA, not only the commit SHA, lets a tree-identical CI re-trigger commi
 proof. `head` still names where it was observed. The receipt is valid only when all are true:
 
 1. `git status --porcelain` has no tracked or relevant untracked change;
-2. current `HEAD^{tree}` equals `tree`;
+2. current `HEAD^{tree}` equals `tree`, or differs only in `lessonsDoc`, which no check reads;
 3. the resolved command list is byte-for-byte identical, in the same order;
 4. the hash of the config fields that selected those commands is identical;
 5. every required result is `pass` and the requested gate is no wider than the receipt's set.
@@ -32,9 +32,9 @@ config edit or widened command set normally invalidates it. Never reuse a touche
 as proof of a full suite, or a local command as proof that cloud CI ran.
 
 The Build workflow's `local-checks` step writes the final story receipt, and its proof hands it on:
-the review and the merge read it instead of asking for the same gate again at an unchanged tree. `push` may consume it only when it creates no commit; a
-new commit requires checks at the new tree. Review and release update receipts after their own
-fixes. Delete obsolete receipt files opportunistically; they live inside `.git` and are never
+the review and the merge read it instead of asking for the same gate again at an unchanged tree. `push` may consume it only when it creates no commit
+or one rule 2 exempts; else checks run at the new tree. Review and release update receipts after their own
+fixes. Delete obsolete receipt files opportunistically; they live in `.git`, never
 committed.
 
 ## Cited by

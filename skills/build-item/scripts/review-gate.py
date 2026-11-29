@@ -103,7 +103,8 @@ def text(value):
 
 
 def git(*args, stdin=None, raw=False):
-    p = subprocess.run(["git"] + list(args), capture_output=True, input=stdin)
+    # Never git's literal-pathspec mode: the story's `:(top,literal)` paths would then match nothing.
+    p = subprocess.run(["git", "--no-literal-pathspecs"] + list(args), capture_output=True, input=stdin)
     need(p.returncode == 0, "git %s failed: %s" % (" ".join(args[:3]), p.stderr.decode("utf-8", "replace").strip()[:200]))
     return p.stdout if raw else p.stdout.decode("utf-8", "surrogateescape")
 
@@ -123,6 +124,22 @@ def is_generated(path, patterns):
                for p in patterns)
 
 
+LESSONS_FALLBACK = ".claude/ds-lessons.md"
+PLAIN_PATH = re.compile(r"^[A-Za-z0-9._/-]{1,200}$")
+
+
+def bookkeeping_paths(config):
+    """The review's lessons store, which no check reads, so a change to it alone is no change to
+    the reviewed patch: `lessonsDoc` (absent: .claude/ds-lessons.md; null: none). The step runner's
+    `bookkeeping_paths` rule, kept equal to it by the runner's tests: a plain Markdown path inside the
+    repository other than the config, else none."""
+    path = config.get("lessonsDoc", LESSONS_FALLBACK) if isinstance(config, dict) else None
+    if (not isinstance(path, str) or not PLAIN_PATH.match(path) or not path.endswith(".md")
+            or path == ".claude/ds-config.json" or any(part in ("", ".", "..") for part in path.split("/"))):
+        return ()
+    return (path,)
+
+
 def default_git(*args, stdin=None):
     return git(*args, stdin=stdin, raw=True)
 
@@ -133,11 +150,13 @@ DIFF = ("diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-relative",
 
 def story_patch_id(merge_base, head, config, run=default_git):
     """The story's own change as one id: `git patch-id --verbatim` (every byte counts, white space
-    too) of `git diff <merge_base> <head>`, generated files left out; None when nothing is left.
+    too) of `git diff <merge_base> <head>`, generated files and the lessons store (by exact name, so
+    a directory named like it still counts) left out; None when nothing is left.
     `run(*args, stdin=None)` runs git and returns its stdout bytes (train_receipts passes its own)."""
     generated = generated_paths(config)
+    bookkeeping = bookkeeping_paths(config)
     names = [n for n in run("diff", "--name-only", "-z", "--no-renames", "--no-relative", "--ignore-submodules=none", merge_base, head).decode(
-        "utf-8", "surrogateescape").split("\0") if n and not is_generated(n, generated)]
+        "utf-8", "surrogateescape").split("\0") if n and not is_generated(n, generated) and n not in bookkeeping]
     if not names:
         return None
     diff = run(*(DIFF + (merge_base, head, "--") + tuple(":(top,literal)" + n for n in names)))
@@ -343,6 +362,12 @@ def check(req):
                 "reason": "a %s landing gets its full review at its release pull request" % kind, "mergeBody": ""}
     config = config_of(req)
     every = review_every_landing(config)
+    # The lessons store is no part of the change's size either: a lesson noted after the review never
+    # turns a small fix into one that needs a full review.
+    skip = bookkeeping_paths(config)
+    if numstat and numstat.endswith("\0"):  # a malformed one is left for the size rule to refuse
+        numstat = "".join(row + "\0" for row in numstat.split("\0")
+                          if row.strip("\n") and row.strip("\n").split("\t", 2)[-1] not in skip)
     small = small_rule(config, numstat)
     shape = {"files": small["files"], "lines": small["lines"], "riskFiles": small["riskFiles"]}
     unsized = small["reason"] == "releaseTrain.smallFixes is not set"
