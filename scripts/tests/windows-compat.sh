@@ -101,6 +101,19 @@ assert rc.folder({"APPDATA": "/appdata", "XDG_CONFIG_HOME": "/xdg"}) == os.path.
 assert rc.folder({"HOME": os.path.expanduser("~")}) == os.path.join(os.path.expanduser("~"), ".config", "devstride-plugin")
 PY
 )
-if [ -z "$out" ]; then ok "(5) the session reporter credential lives under %APPDATA% on Windows, else \$XDG_CONFIG_HOME or ~/.config"
+if [ -z "$out" ]; then ok "(5) the machine's credentials live under %APPDATA% on Windows, else \$XDG_CONFIG_HOME or ~/.config"
 else bad "(5) $out"; fi
+out=$(python3 scripts/tests/fixtures/fake-windows.py --import skills/machine/scripts/supervisor.py skills/machine/scripts/supervisor-launcher.py 2>&1 \
+  && python3 - "$ROOT" <<'PY' 2>&1
+import importlib.util, os, sys
+spec = importlib.util.spec_from_file_location("machine_w", os.path.join(sys.argv[1], "skills/machine/scripts/machine.py"))
+machine = importlib.util.module_from_spec(spec); spec.loader.exec_module(machine)
+machine.platform = lambda: "windows"
+assert machine.supervisor_install() == (machine.NOT_ON_WINDOWS, 0)
+assert machine.begin_supervisor("install") == machine.NOT_ON_WINDOWS
+assert machine.supervisor_lines(os.environ) == ["SUPERVISOR: not available on this system in this version"]
+PY
+)
+if [ -z "$out" ]; then ok "(6) the supervisor and its launcher import without what Windows lacks, and on Windows supervisor install says it is not available and exits 0"
+else bad "(6) $out"; fi
 exit "$FAIL"

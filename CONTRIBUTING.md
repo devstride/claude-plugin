@@ -187,7 +187,8 @@ config-key scan, the example config, the public-hygiene scan and the version-bum
 `validate.sh --needles` (the manifest passes, shell syntax, the script tests, the budgets and the
 needles above). On a
 machine without the `claude` CLI, `--mode cloud` runs every check that does not need it.
-`--base <ref>` names what was last published (default `origin/master`), and `--list` prints the
+`--base <ref>` names what was last published (default `origin/master`), `--allow-unreleased`
+lets a change leave its version to the release (RELEASING.md), and `--list` prints the
 steps without running them. The last line is `PLUGIN SOURCE: CLEAN` or
 `PLUGIN SOURCE: FAILED at <step>`.
 

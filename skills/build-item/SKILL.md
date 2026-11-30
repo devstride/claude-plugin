@@ -34,7 +34,8 @@ An item outside a sequenced plan is auto-detected as a one-off: $ARGUMENTS
   `${CLAUDE_PLUGIN_ROOT}/skills/rationalize-gantt/references/auto-scheduler-off.md` first.
 - **Review first, CI once.** A loop PR stays a draft (`review.openPullRequestsAsDraft`, every
   profile) until every configured engine settles; `review` step 7's ready-flip releases CI once, on
-  the final review-settled SHA. Never flip it yourself; a `skipping` or absent check never passes.
+  the final review-settled SHA (a red-CI repair: `ci-settle.md`). Never flip it yourself; a
+  `skipping` or absent check never passes.
 - **Safety continuation.** A verified P1 or serious P2 is fixed before merge under every profile,
   re-checked with the cumulative ledger and no numeric cap; no patch change, no progress or an
   unavailable required reviewer while one remains STOPS for human help.

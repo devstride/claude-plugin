@@ -159,7 +159,7 @@ Only those three headers are required. `X-DevStride-Organization-Slug` is option
 just saves the server one round trip resolving the slug on startup. The command stores the key in
 Claude Code's own user configuration, the single place the skills' tools and the plugin's session
 reporter both read it from. Installing the plugin never asks for a credential, and nothing it runs
-prints one; the only key it ever stores is the narrow session reporter a browser sign-in sets up
+prints one; the only key it ever stores is the narrow machine key `/devstride:machine enroll` sets up
 (see [Live status on the Fleet](#live-status-on-the-fleet)).
 
 **Do this before running any skill.** Until a connection is live the server contributes *no tools
@@ -200,9 +200,8 @@ to DevStride and pick an organization, and the skills have their tools. Read the
 before accepting: it grants the same read and write access.
 
 A connection that only signs in through the browser carries no API key. Each session start says
-the session is not on the Fleet yet, and the first DevStride skill you run sets up a narrow
-reporting key for the machine so its sessions show there (see
-[Live status on the Fleet](#live-status-on-the-fleet)). Nothing else a script runs outside the model
+the machine is not enrolled; type `/devstride:machine enroll` once to put its sessions on the Fleet
+(see [Live status on the Fleet](#live-status-on-the-fleet)). Nothing else a script runs outside the model
 reaches DevStride; for that, connect a key as above.
 To switch organization on this path, run `claude mcp logout plugin:devstride:devstride` and
 connect again.
@@ -240,7 +239,8 @@ reads Working or Waiting on a person as it goes, and reads Stopped when it ends 
 quiet. It works wherever the plugin is loaded, inside a git repository or not, and whether or not
 the session runs a DevStride skill.
 
-- **What is sent** is a short fixed list: the session's id and name, the machine's name, the
+- **What is sent** is a short fixed list: the session's id and name, the machine's name and the id
+  it made for itself (and its machine record, when it is enrolled), the
   branch, the checkout folder's base name, an item number the branch names, the plugin version,
   the event (start, beat or end) with its state, the report interval, timestamps, and why a
   session ended. **Never** session text, a prompt, a file's content, a path or the
@@ -259,12 +259,14 @@ the session runs a DevStride skill.
   switches the stop check off with it.
 - **It never gets in the way.** With an older DevStride or no network it stays silent and never
   slows a turn. A repository that names its own `presence.command` keeps using that instead.
-- **Signed in through the browser?** Such a connection carries no key, so each session start says
-  the session is not on the Fleet yet. The first time you run a DevStride skill, the plugin sets up
-  a narrow reporting key for the machine by itself (it can only report your own sessions and hear
-  whether a person stopped them) and says so in one line; revoke it any time under
-  **Profile Settings → API Keys**, which also shows when it last reported. A full key, connected as
-  above, always takes its place.
+- **Signed in through the browser? Enroll the machine.** Such a connection carries no key, so each
+  session start says the machine is not enrolled. Type `/devstride:machine enroll` once: the plugin
+  shows a link and a six-character code, you approve it in your browser, and from then on the
+  machine shows as one machine, under you and your organization (its key can only report your own
+  sessions, hear whether a person stopped them and read its own record). The agent never sees a
+  secret. `/devstride:machine status` says where it is enrolled; remove it any time on
+  **Agents → Machines**, or with `/devstride:machine unenroll`. A machine enrolled in several
+  organizations reports each session to the one the session works in.
 
 The contract is `skills/setup/references/session-presence.md`.
 
@@ -736,7 +738,7 @@ jq -n --slurpfile c .claude/ds-config.json '{config: $c[0], heads: ["develop"], 
 under a committed token budget, with rationale moved to per-skill references loaded only at
 the step that needs them; the full before/after table is in the CHANGELOG.
 
-Current version: **5.2.0** — see [CHANGELOG.md](CHANGELOG.md) for what changed, and
+Current version: **5.4.0** — see [CHANGELOG.md](CHANGELOG.md) for what changed, and
 [RELEASING.md](RELEASING.md) for how releases are cut.
 
 The public repository, `devstride/claude-plugin`, is a published copy written only by the release

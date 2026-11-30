@@ -109,6 +109,11 @@ run --mode local --base some/ref --in-flight some/next --in-flight 'some/release
 grep -q '^scripts/check-version-bump.sh --base some/ref --in-flight some/next --in-flight some/release/\*$' "$CALLS" \
   && [ "$(grep -c 'in-flight' "$CALLS")" = 1 ] \
   && ok "(3e3) each --in-flight reaches the version step only, in order, a pattern unexpanded" || bad "(3e3) $(cat "$CALLS")"
+run --mode cloud --base some/ref --in-flight some/next --allow-unreleased
+grep -q '^scripts/check-version-bump.sh --base some/ref --in-flight some/next --allow-unreleased$' "$CALLS" \
+  && [ "$(grep -c 'allow-unreleased' "$CALLS")" = 1 ] \
+  && grep -q '^scripts/build-config-schema.py --check$' "$CALLS" \
+  && ok "(3e4) --allow-unreleased reaches the version step, and the schema step checks drift without the release stamps" || bad "(3e4) $(cat "$CALLS")"
 # From another working directory, by a relative path.
 : > "$CALLS"; OUT="$(cd "$P/skills" && bash ../scripts/check-source.sh --mode local 2>&1)"; RC=$?
 [ "$RC" = 0 ] && [ "$(called)" = "$LOCAL_CALLS" ] && ok "(3g) runs from any working directory" || bad "(3g) exit $RC: $OUT"

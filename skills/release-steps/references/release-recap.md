@@ -21,7 +21,8 @@ both cited, not copied. It changes nothing in git, on GitHub or in the tower.
 3. **Human recap.** In the plain-language rule's words, leading with `Merged / Released`:
    every included item and its effect for the people who use it; the pull request and merge
    commit; whether the deploy is confirmed live; the release class; the pre-merge and health
-   results, with "not run" and "not configured" kept apart; the documentation, knowledge-base and
+   results, with "not run" and "not configured" kept apart, a failed check the owner accepted
+   named as accepted with its reason, and each failed side step with what was done about it; the documentation, knowledge-base and
    release-note results, with locations exact; whether the tower was handed back (kept, with the
    reason, when a check failed or the close-out stopped early); the consequence notices again;
    the estimates scored.

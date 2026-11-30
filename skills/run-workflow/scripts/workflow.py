@@ -3245,14 +3245,34 @@ class Run:
         seen[self.steps[index]["id"]] = "holds" if holds else "stale"
         return holds
 
+    def same_answer(self, index, passed, value, proof):
+        """True when a bound step answers what it last passed with: the same verdict, and a proof
+        that is the same or whose earlier proof still holds on this commit (bookkeeping files left
+        out, binding_holds). A step bound to nothing never is: what it found is not proven the same."""
+        binding = self.entry(index)["proof"]["binding"]
+        if binding == "none" or not isinstance(passed, dict) or passed.get("value") != value["value"]:
+            return False
+        if passed.get("proof") == proof:
+            return True
+        try:
+            cwd, head = self.state["context"]["cwd"], self.head()
+            bookkeeping = tuple(path for path in bookkeeping_paths(self.repo_config())
+                                if not self.world.is_directory(cwd, head, path))
+            return binding_holds(binding, passed.get("proof"), self.world, cwd, head, bookkeeping)
+        except GitFailed:
+            return False
+
     def proof_gone(self, index):
         """Why a finished step's proof no longer holds (`superseded` or `stale`), or None."""
         record = self.record(index)
         if record["class"] != "continue":
             return None
+        # A step that answered the same again keeps its doneSeq (what later steps compare with) and
+        # records checkedSeq, when it last answered: its own providers are compared with that.
+        mine = max(record["doneSeq"] or 0, record.get("checkedSeq") or 0)
         for need in self.entry(index)["requires"]:
             given = self.provider(index, need)
-            if given is not None and (self.record(given)["doneSeq"] or 0) > (record["doneSeq"] or 0):
+            if given is not None and (self.record(given)["doneSeq"] or 0) > mine:
                 return "superseded"
         return None if self.binding_holds(index, record["proof"]) else "stale"
 
@@ -3888,13 +3908,15 @@ class Run:
                 record["conditionNote"] = note  # undecided: the step runs, and its evidence says why
             cause = record.get("redo")
             if ended_well(record):
-                if not self.relied_on(index):
+                # A step a rewind passed over (recheck) is checked like one a later step relies on.
+                if not (self.relied_on(index) or record.get("recheck")):
                     continue
                 try:
                     cause = self.proof_gone(index)
                 except GitFailed as error:
                     return self.stop("proof", "the proof of step %s cannot be checked: %s" % (step["id"], error), index)
                 if cause is None:
+                    record.pop("recheck", None)
                     continue
             elif record["status"] == "done":
                 cause = record.get("redo") or "redo"  # its own verdict, or a person's changes, asked for another go
@@ -3912,6 +3934,7 @@ class Run:
             del state["reclaim"]
         kept = record.get("answer")  # a step that asks to run again keeps the person's reply (below)
         record.update(endedAt=self.world.now(), answer=None, evidence=[], links={}, redo=None, waiting=None)
+        record.pop("recheck", None)
         parsed = parse_verdict(entry, output) if isinstance(output, str) else None
         more = {"repaired": True} if repaired else {}
         if parsed is None:
@@ -3960,13 +3983,18 @@ class Run:
                 record.update(status="failed", redo="mismatch")
             else:
                 record["status"] = "done"
+                # The same answer as the last accepted one, on a proof that still holds, changes
+                # nothing a later step relied on: they keep their results (its order stays).
+                same = self.same_answer(index, record.get("passed"), value, proof)
                 if step["contract"] == "risk-check@1" and record.get("passed"):
                     record["result"] = accumulate(record["passed"]["result"], result)
-                record["passed"] = {"proof": proof, "result": record["result"]}
+                record["passed"] = {"proof": proof, "result": record["result"], "value": value["value"]}
                 if value.get("recordsOutcome") in RECORDED_OUTCOMES:
                     record.update(recordsOutcome=value["recordsOutcome"], outcomeSeq=state["seq"] + 1)
-                if not (record.get("refresh") and record["doneSeq"]):
+                if not ((record.get("refresh") or same) and record["doneSeq"]):
                     record["doneSeq"] = state["seq"] + 1
+                # When it last answered, whatever it answered: what it relies on is judged against this.
+                record["checkedSeq"] = state["seq"] + 1
                 record.update(refresh=False, autoRedo=0)  # its proof holds: the runner's re-issues start again from 0
         elif kind == "skipped":
             record["status"] = "skipped"
@@ -4015,8 +4043,9 @@ class Run:
             self.finish(END_CLASS.match(kind).group(1))
 
     def rewind(self, index, contract):
-        """rewind:<contract>: the nearest earlier step providing `contract`, and every step after it
-        up to this one, are run again in order; this step, left done but not passed, comes last.
+        """rewind:<contract>: the nearest earlier step providing `contract` runs again, and each step
+        after it up to this one runs again or is checked again (a proof-bound step that ended well is
+        kept while its own proof holds); this step, left done but not passed, comes last.
         Whatever relied on the steps run again is superseded by them (a go-ahead is asked again).
         references/workflow-runner.md, "Going back", says what happens to each kind of step in between."""
         target = self.provider(index, contract)
@@ -4027,8 +4056,16 @@ class Run:
                 continue
             if self.is_checkpoint(at) and not self.blocks(at):
                 continue  # a checkpoint the run never waited for: open or answered, it stays as it is
+            if (at != target and ended_well(record) and record["class"] == "continue"
+                    and self.entry(at)["proof"]["binding"] != "none" and not self.is_gate(at)
+                    and not self.is_checkpoint(at) and step["when"]["mode"] != "condition"):
+                # A step whose answer is bound to a proof keeps it while that proof holds: it is
+                # checked again in its turn, and runs again only when it is stale or superseded.
+                record["recheck"] = True
+                continue
             # Everything else runs again: a failure the run went on past is tried again, a gate or a
-            # blocking checkpoint is asked again as a new attempt, and a condition is decided again.
+            # blocking checkpoint is asked again as a new attempt, a condition is decided again, and
+            # a step bound to no proof (every release step) runs again, as nothing proves it current.
             record.update(status="pending", redo="rewind" if at == target else None, recordsOutcome=None)
             record["class"] = None
             for key in ("continued", "skippedByCondition", "conditionNote", "gate"):
@@ -4052,7 +4089,7 @@ class Run:
             record["class"] = "continue"
             record["result"] = dict(record["result"], answer=text)
             record["passed"] = {"proof": record["proof"], "result": record["result"]}
-            record.update(doneSeq=state["seq"] + 1, refresh=False, autoRedo=0)
+            record.update(doneSeq=state["seq"] + 1, checkedSeq=state["seq"] + 1, refresh=False, autoRedo=0)
         self.answered(index, accepted=yes, checks={"binding": "unchecked"})  # the step as the person's answer left it
         return self.advance() if yes else self.finish(CONFIRM_DECLINED)
 

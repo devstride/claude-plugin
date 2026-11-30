@@ -291,12 +291,12 @@
       "valueType": "string",
       "nullable": false,
       "required": false,
-      "payload": "PRESENCE_EVENT (start, beat or end), PRESENCE_STATE, PRESENCE_SESSION_ID, PRESENCE_MACHINE, PRESENCE_CHECKOUT, PRESENCE_BRANCH, PRESENCE_ITEM, PRESENCE_PLUGIN_VERSION, PRESENCE_INTERVAL_MINUTES, PRESENCE_END_REASON, PRESENCE_AT (epoch milliseconds the report was queued), PRESENCE_ACTIVE_AT (epoch milliseconds of the session's last activity), PRESENCE_BUSY_SINCE (epoch milliseconds since the session has been inside one tool call or waiting on its own background work; empty when neither), CLAUDE_CODE_SESSION_ID and CLAUDE_PID exported; run from the repository root through the shell. A command named here always wins over the built-in reporter",
+      "payload": "PRESENCE_EVENT (start, beat or end), PRESENCE_STATE, PRESENCE_SESSION_ID, PRESENCE_MACHINE, PRESENCE_CHECKOUT, PRESENCE_BRANCH, PRESENCE_ITEM, PRESENCE_PLUGIN_VERSION, PRESENCE_INTERVAL_MINUTES, PRESENCE_END_REASON, PRESENCE_AT (epoch milliseconds the report was queued), PRESENCE_ACTIVE_AT (epoch milliseconds of the session's last activity), PRESENCE_BUSY_SINCE (epoch milliseconds since the session has been inside one tool call or waiting on its own background work; empty when neither), PRESENCE_MACHINE_UID (this computer's own id) and PRESENCE_MACHINE_ID (its enrolled machine record in the session's organization; empty when not enrolled there), CLAUDE_CODE_SESSION_ID and CLAUDE_PID exported; run from the repository root through the shell. A command named here always wins over the built-in reporter",
       "verdict": "none read: the exit code is kept in the session's local record; more than 20 seconds is killed; nothing ever blocks a turn",
       "calledBy": [
         "hooks/presence.py"
       ],
-      "unset": "no command is named (no block, an empty block, or one with only intervalMinutes): the built-in reporter sends each report to DevStride with the API key the machine's DevStride connection carries, and else the session reporter credential a browser sign-in sets up, and nothing runs with neither; a blank command, or presence set to null, runs nothing",
+      "unset": "no command is named (no block, an empty block, or one with only intervalMinutes): the built-in reporter sends each report to DevStride with the API key the machine's DevStride connection carries, or the credential of the organization the machine is enrolled in (/devstride:machine enroll), and nothing runs with neither; a blank command, or presence set to null, runs nothing",
       "contract": "skills/setup/references/session-presence.md",
       "since": "3.42.0"
     },
@@ -1647,13 +1647,13 @@
     {
       "key": "release.productionReview.highRiskPaths",
       "type": "string[]",
-      "description": "paths that still get one pass",
+      "description": "high-risk paths: never a small train fix; the one pass on an identical tree when highRiskEngine is set",
       "since": "pre-registry"
     },
     {
       "key": "release.productionReview.highRiskEngine",
       "type": "string",
-      "description": "the engine for that pass",
+      "description": "the engine for one pass over highRiskPaths on an identical tree; absent: no pass",
       "since": "pre-registry"
     },
     {
@@ -1997,7 +1997,7 @@
         "object",
         "null"
       ],
-      "description": "how every session reports its live status (session start, prompts, tool uses and finished turns, throttled; a keeper every intervalMinutes; session end). Absent, empty or without a command: the built-in reporter sends each report to DevStride with the API key the machine's DevStride connection carries (else the session reporter credential a browser sign-in sets up; nothing runs with neither). With a command: the repository's own command runs instead and decides what a report means. null: off for this repository, the built-in reporter and any command alike; a blank command also runs nothing. DEVSTRIDE_PRESENCE=0 in the environment switches a whole machine off",
+      "description": "how every session reports its live status (session start, prompts, tool uses and finished turns, throttled; a keeper every intervalMinutes; session end). Absent, empty or without a command: the built-in reporter sends each report to DevStride with the API key the machine's DevStride connection carries (or the credential of the organization the machine is enrolled in, /devstride:machine enroll; nothing runs with neither). With a command: the repository's own command runs instead and decides what a report means. null: off for this repository, the built-in reporter and any command alike; a blank command also runs nothing. DEVSTRIDE_PRESENCE=0 in the environment switches a whole machine off",
       "since": "3.42.0"
     },
     {

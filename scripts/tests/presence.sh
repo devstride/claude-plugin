@@ -14,7 +14,7 @@ cleanup() { # stop the stand-in owners and every keeper the cases started (keepe
 }
 trap cleanup EXIT
 export XDG_CACHE_HOME="$WORK/cache"
-export XDG_CONFIG_HOME="$WORK/config"   # where a session reporter credential would live
+export XDG_CONFIG_HOME="$WORK/config"   # where the machine's own credentials would live
 export APPDATA="$XDG_CONFIG_HOME"   # and where it lives on native Windows, which prefers %APPDATA%
 export CLAUDE_CONFIG_DIR="$WORK/claude"   # Claude Code's own session status files (case 38b) live here
 unset CLAUDE_PID CLAUDE_CODE_SESSION_ID   # the cases name their own stand-in process
@@ -125,7 +125,7 @@ R="$(mkrepo repo "$(config)" "phil/26-01-01/$ITEM_NO-some-story")"
 
 # (1) no key on this machine: an absent block, a null block and a directory outside any repository
 #     send nothing and write no record. Every SessionStart shows the person one line, as JSON.
-START_JSON='{"systemMessage": "This session is not on the DevStride Fleet yet. It will be set up the first time you run a DevStride skill."}'
+START_JSON='{"systemMessage": "This session is not on the DevStride Fleet: this machine is not enrolled. Type /devstride:machine enroll to add it."}'
 N="$(mkrepo plain '{"presence":null}')"; mkdir -p "$WORK/loose"
 OUT0="$(fire SessionStart s0 "$N")$(fire UserPromptSubmit s0 "$WORK/loose")"      # a null block, and a plain prompt: never
 OUT1="$(fire SessionStart s0 "$(mkrepo none)" 2>&1)"                                # a start with no key
@@ -945,7 +945,7 @@ K1="$(got b2 1 keys)"; TOP="$(rec b2 'r["top"]')"; DIR1="$(rec b2 'r["dir"]')"
 fire UserPromptSubmit b2 "$WORK/out/sub" >/dev/null 2>&1; sleep 0.6; A="$(got b2 0)"
 fire UserPromptSubmit b2 "$BP" >/dev/null 2>&1; reach b2 2; stop_keeper b2
 fire UserPromptSubmit b2 "$BP" >/dev/null 2>&1; sleep 0.6; stop_keeper b2
-if [ "$K1" = "activeAt,event,intervalMinutes,machine,pluginVersion,reportedAt,sessionId,state" ] && [ "$TOP" = None ] \
+if [ "$K1" = "activeAt,event,intervalMinutes,machine,machineUid,pluginVersion,reportedAt,sessionId,state" ] && [ "$TOP" = None ] \
    && [ "$DIR1" = "$(real "$WORK/out")" ] && [ "$A" = 1 ] && [ "$(got b2 0)" = 2 ] && [ "$(got b2 2 event)" = beat ] \
    && [ "$(got b2 2 checkout)" = b-plain ] && [ "$(got b2 2 branch)" = main ]; then
   ok "(B2) outside a repository → start with no checkout, branch or item (record: no root, the directory kept); a subdirectory is no move; into a repository → one beat from it"
@@ -963,13 +963,13 @@ python3 "$HOOK" send beat working b3 "$(rec b3 'r["id"]')" "$(rec b3 'r["queued"
 fire PostToolUse b3 "$BB" "" "$(tool Bash t-b3)" >/dev/null 2>&1
 age b3 31; fire Stop b3 "$BB" >/dev/null 2>&1; reach b3 4
 fire SessionEnd b3 "$BB" logout >/dev/null 2>&1; reach b3 5
-COMMON="activeAt,branch,checkout,event,intervalMinutes,item,label,machine,pluginVersion,reportedAt,sessionId"
+COMMON="activeAt,branch,checkout,event,intervalMinutes,item,label,machine,machineUid,pluginVersion,reportedAt,sessionId"
 if [ "$(got b3 1 keys)" = "$COMMON,state" ] && [ "$(got b3 1 state)" = starting ] && [ "$(got b3 1 checkout)" = b-body ] \
    && [ "$(got b3 1 item)" = "$ITEM_NO" ] && [ "$(got b3 1 pluginVersion)" = "$OWNV" ] && [ "$(got b3 1 reportedAt)" -gt 1000000000000 ] \
    && [ "$(got b3 2 keys)" = "$COMMON,state" ] && [ "$(got b3 2 state)" = working ] \
-   && [ "$(got b3 3 keys)" = "activeAt,branch,busySince,checkout,event,intervalMinutes,item,label,machine,pluginVersion,reportedAt,sessionId,state" ] \
+   && [ "$(got b3 3 keys)" = "activeAt,branch,busySince,checkout,event,intervalMinutes,item,label,machine,machineUid,pluginVersion,reportedAt,sessionId,state" ] \
    && [ "$(got b3 4 keys)" = "$COMMON,state" ] && [ "$(got b3 4 state)" = waiting ] \
-   && [ "$(got b3 5 keys)" = "activeAt,branch,checkout,endReason,event,intervalMinutes,item,label,machine,pluginVersion,reportedAt,sessionId" ] \
+   && [ "$(got b3 5 keys)" = "activeAt,branch,checkout,endReason,event,intervalMinutes,item,label,machine,machineUid,pluginVersion,reportedAt,sessionId" ] \
    && [ "$(got b3 5 event)" = end ] && [ "$(got b3 5 endReason)" = logout ]; then
   ok "(B3) start, working beat (busySince only while a call is open), waiting beat and end carry exactly the documented fields; checkout is a base name"
 else bad "(B3) 1=$(got b3 1 keys) 2=$(got b3 2 keys) 3=$(got b3 3 keys) 4=$(got b3 4 keys) 5=$(got b3 5 keys)"; fi
@@ -1020,51 +1020,65 @@ noconfig
 if [ -z "$USED" ]; then ok "(B4b) a \${VAR} header, a missing secret or organization, a foreign or look-alike host, another path, DevStride's real address while the tests-only one is set, another server name, a keyless entry, a file open to others, a link and an oversized file are never used: no record"
 else bad "(B4b) used:$USED"; fi
 
-# (B5) the no-key notices: never with reporting switched off or a repository command; with no key, every
-#      start shows the line and a prompt that runs a DevStride skill asks the model to register a reporter
-#      credential; a key, or a reporter credential, silences both; an old once-per-machine marker is removed
+# (B5) the not-on-the-Fleet notices: never with reporting switched off or a repository command; with no
+#      key and no enrollment every start says the machine is not enrolled; with two enrollments and a
+#      browser sign-in it says the organization is not known yet, and the first prompt that runs a
+#      DevStride skill asks the model for one whoami, once; a key, or a single enrollment, silences
+#      both; an old once-per-machine marker is removed
+enrolled() { # enrolled ORG… — this machine holds a credential for each organization, owner jane
+  python3 - "$ROOT" "$@" <<'PY'
+import os, sys
+sys.path.insert(0, os.path.join(sys.argv[1], "skills", "build-item", "scripts"))
+import reporter_credential as rc
+for org in sys.argv[2:]:
+    rc.write({"apiKey": "k-" + org, "secret": "a" * 64, "organizationId": org, "organizationSlug": "slug-" + org,
+              "username": "jane", "machine": "m1", "machineId": "m-" + org})
+PY
+}
+unenrolled() { rm -rf "$XDG_CONFIG_HOME/devstride-plugin"; }
+NEEDS_JSON='{"systemMessage": "This session is not on the DevStride Fleet yet: it joins once its first DevStride skill shows which organization it works in."}'
 line_case() { # the cases below, in a cache of their own
   local cache="$WORK/cache-line"; local mark="$cache/devstride-plugin/presence-no-key"
-  export XDG_CACHE_HOME="$cache"; nokey; noconfig
+  export XDG_CACHE_HOME="$cache"; nokey; noconfig; unenrolled
   mkdir -p "$(dirname "$mark")"; : > "$mark"
-  local quiet first again ask alias plain keyed
+  local quiet first again none ask twice own alias plain keyed
   quiet="$(DEVSTRIDE_PRESENCE=0 fire SessionStart b5a "$BP" 2>&1)$(fire SessionStart b5b "$N" 2>&1)$(fire SessionStart b5c "$R" 2>&1)"
   [ -z "$quiet" ] && [ ! -e "$mark" ] || { echo "switched off or a command printed: $quiet (or the marker stayed)"; return 1; }
   first="$(fire SessionStart b5d "$BP" 2>&1)"; again="$(fire SessionStart b5e "$WORK/out" 2>&1)"
   [ "$first" = "$START_JSON" ] && [ "$again" = "$START_JSON" ] || { echo "first=$first again=$again"; return 1; }
-  ask="$(fire UserPromptSubmit b5d "$BP" "" '{"prompt":"  /devstride:build-item I1"}' 2>&1)"
-  own="$(fire UserPromptSubmit b5d "$BP" "" '{"prompt":"/devstride:setup connect"}' 2>&1)$(fire UserPromptSubmit b5d "$BP" "" '{"prompt":"/devstride:doctor"}' 2>&1)"
-  alias="$(fire UserPromptSubmit b5d "$BP" "" '{"prompt":"/ds:build-item next"}' 2>&1)"
-  plain="$(fire UserPromptSubmit b5d "$BP" "" '{"prompt":"please run /devstride:build-item"}' 2>&1)"
-  python3 - "$ask" "$(cd "$ROOT" && pwd -P)" <<'PY' || { echo "ask=$ask"; return 1; }
+  none="$(fire UserPromptSubmit b5d "$BP" "" '{"prompt":"/devstride:build-item I1"}' 2>&1)"
+  [ -z "$none" ] || { echo "a machine with no enrollment asked the model for something: $none"; return 1; }
+  enrolled o-1 o-2
+  first="$(fire SessionStart b5h "$BP" 2>&1)"
+  [ "$first" = "$NEEDS_JSON" ] || { echo "two enrollments: $first"; return 1; }
+  own="$(fire UserPromptSubmit b5h "$BP" "" '{"prompt":"/devstride:setup connect"}' 2>&1)$(fire UserPromptSubmit b5h "$BP" "" '{"prompt":"/devstride:doctor"}' 2>&1)$(fire UserPromptSubmit b5h "$BP" "" '{"prompt":"/devstride:machine status"}' 2>&1)"
+  alias="$(fire UserPromptSubmit b5h "$BP" "" '{"prompt":"/ds:build-item next"}' 2>&1)"
+  plain="$(fire UserPromptSubmit b5h "$BP" "" '{"prompt":"please run /devstride:build-item"}' 2>&1)"
+  ask="$(fire UserPromptSubmit b5h "$BP" "" '{"prompt":"  /devstride:build-item I1"}' 2>&1)"
+  twice="$(fire UserPromptSubmit b5h "$BP" "" '{"prompt":"/devstride:build-item I1"}' 2>&1)"
+  python3 - "$ask" <<'PY' || { echo "ask=$ask"; return 1; }
 import json, sys
-for raw in sys.argv[1:2]:
-    out = json.loads(raw)["hookSpecificOutput"]
-    assert out["hookEventName"] == "UserPromptSubmit", out
-    text = out["additionalContext"]
-    assert "register_session_reporter" in text and "prepare" in text and "finish --key-id" in text, text
-    assert sys.argv[2] + "/skills/build-item/scripts/reporter_credential.py" in text, text
-    assert "Profile Settings" in text and "/devstride:setup connect" in text, text
+out = json.loads(sys.argv[1])["hookSpecificOutput"]
+assert out["hookEventName"] == "UserPromptSubmit", out
+text = out["additionalContext"]
+assert "`whoami` once" in text and '"identity"' in text and "read-only" in text, text
+assert "register" not in text and "secret" not in text, text
 PY
+  [ -z "$twice" ] || { echo "asked a second time: $twice"; return 1; }
   [ -z "$plain" ] || { echo "a prompt not starting with a skill asked: $plain"; return 1; }
   [ -z "$alias" ] || { echo "a /ds: prompt (which runs no skill) asked: $alias"; return 1; }
-  [ -z "$own" ] || { echo "setup or doctor asked to register: $own"; return 1; }
+  [ -z "$own" ] || { echo "setup, doctor or machine asked: $own"; return 1; }
+  unenrolled
   key; keyed="$(fire SessionStart b5f "$BP" 2>&1)$(fire UserPromptSubmit b5f "$BP" "" '{"prompt":"/devstride:build-item"}' 2>&1)"
   pkill -f "presence.py keeper b5f\$" 2>/dev/null
   [ -z "$keyed" ] || { echo "with a key: $keyed"; return 1; }
   nokey
-  # a reporter credential is a key for the reporter: nothing is said
-  local conf="$XDG_CONFIG_HOME/devstride-plugin" reported
-  mkdir -p "$conf"; chmod 700 "$conf"
-  python3 - "$conf/session-reporter.json" <<'PY'
-import json, os, sys
-fd = os.open(sys.argv[1], os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-os.write(fd, json.dumps({"apiKey": "k-rep", "secret": "a" * 64, "organizationId": "o-1", "organizationSlug": "acme",
-                         "username": "jane", "machine": "m1"}).encode()); os.close(fd)
-PY
+  # one enrollment, its owner in no other organization: reported with it, and nothing is said
+  local reported
+  enrolled o-1
   reported="$(fire SessionStart b5g "$BP" 2>&1)$(fire UserPromptSubmit b5g "$BP" "" '{"prompt":"/devstride:build-item"}' 2>&1)"
-  pkill -f "presence.py keeper b5g\$" 2>/dev/null; rm -f "$conf/session-reporter.json"
-  [ -z "$reported" ] || { echo "with a reporter credential: $reported"; return 1; }
+  pkill -f "presence.py keeper b5g\$" 2>/dev/null; unenrolled
+  [ -z "$reported" ] || { echo "with one enrollment: $reported"; return 1; }
   # a key only one project's entry carries is that project's: there nothing is said, elsewhere the line is
   claudejson "{'projects': {'$(real "$BP")': {'mcpServers': {'devstride': E('k-proj')}}}}"
   local inproj elsewhere
@@ -1072,31 +1086,35 @@ PY
   elsewhere="$(fire SessionStart b5j "$WORK/out" 2>&1)"; noconfig
   [ -z "$inproj" ] && [ "$elsewhere" = "$START_JSON" ] || { echo "project key: in=$inproj elsewhere=$elsewhere"; return 1; }
 }
-if WHY="$(line_case)"; then ok "(B5) the no-key notices: never when switched off, null or a repository command; the start line every time; the register steps only for a prompt that starts with /devstride: and a skill other than setup or doctor (never /ds:); a key or a reporter credential silences both; the old marker is removed"
+if WHY="$(line_case)"; then ok "(B5) the notices: never when switched off, null or a repository command; not enrolled at every start; with two enrollments the organization is not known yet and the first prompt starting with /devstride: and a skill other than setup, doctor or machine (never /ds:) asks for one whoami, once; a key or a single enrollment silences both; the old marker is removed"
 else bad "(B5) $WHY"; fi
 for s in a b c d e f g h i j; do pkill -f "$HOOK keeper b5$s\$" 2>/dev/null; done
 
-# (B5b) a session that registers the reporter credential during its own turn shows straight away: its
-#       start and prompt came with no key and opened nothing, and its next tool call, once the
-#       credential is there, opens the record with a start; with no credential a tool call opens nothing
+# (B5b) a session whose machine is enrolled during its own turn, or whose whoami names its organization,
+#       shows straight away: its start and prompt reported nothing and opened nothing, and its next
+#       tool call, once the credential is there, opens the record with a start; with no credential a
+#       tool call opens nothing
 registered_case() {
-  nokey; noconfig
-  local conf="$XDG_CONFIG_HOME/devstride-plugin"
+  nokey; noconfig; unenrolled
   fire SessionStart b5k "$BP" >/dev/null 2>&1
+  fire SessionStart b5p "$BP" >/dev/null 2>&1   # opened before the machine was enrolled, with no keeper
+  fire SessionStart b5v "$BP" >/dev/null 2>&1   # nobody at it, started before the machine was enrolled
   fire UserPromptSubmit b5k "$BP" "" '{"prompt":"/devstride:build-item"}' >/dev/null 2>&1
   fire PreToolUse b5k "$BP" "" "$(tool Bash t1)" >/dev/null 2>&1
   [ ! -e "$RECORDS/b5k.json" ] || { echo "a session with no key opened a record"; return 1; }
-  mkdir -p "$conf"; chmod 700 "$conf"
-  python3 - "$conf/session-reporter.json" <<'PY'
-import json, os, sys
-fd = os.open(sys.argv[1], os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-os.write(fd, json.dumps({"apiKey": "k-rep", "secret": "a" * 64, "organizationId": "o-1", "organizationSlug": "acme",
-                         "username": "jane", "machine": "m1"}).encode()); os.close(fd)
-PY
+  [ ! -e "$RECORDS/b5p.json" ] && ! keeper_alive b5p || { echo "a session with no key has a record or a keeper"; return 1; }
+  [ ! -e "$RECORDS/b5v.json" ] || { echo "a session with no key opened a record"; return 1; }
+  enrolled o-1
+  fire UserPromptSubmit b5p "$BP" "" '{"prompt":"carry on"}' >/dev/null 2>&1
+  reach b5p 1 && [ "$(got b5p 1 event)" = start ] || { echo "the open session did not join at its next prompt"; return 1; }
+  DEVSTRIDE_UNATTENDED=1 fire UserPromptSubmit b5v "$BP" "" '{"prompt":"carry on"}' >/dev/null 2>&1
+  reach b5v 1 && [ "$(rec b5v 'r.get("unattended")')" = "True" ] \
+    || { echo "a session nobody is at, joining at its first prompt, was marked unattended=$(rec b5v 'r.get("unattended")')"; return 1; }
   fire PostToolUse b5k "$BP" "" "$(tool Bash t1)" >/dev/null 2>&1
   reach b5k 1 || { echo "no report after the credential appeared"; return 1; }
   [ "$(got b5k 1 event)" = "start" ] || { echo "first report was $(got b5k 1 event)"; return 1; }
   [ "$(rec b5k 'r["state"]')" = "working" ] || { echo "state $(rec b5k 'r["state"]')"; return 1; }
+  [ "$(got b5k 1 machineId)" = "m-o-1" ] || { echo "the report named machine record $(got b5k 1 machineId)"; return 1; }
   fire SessionEnd b5l "$BP" "" '{"reason":"other"}' >/dev/null 2>&1
   [ ! -e "$RECORDS/b5l.json" ] || { echo "a session end opened a record"; return 1; }
   # the same with CLAUDE_PID exported, as Claude Code does: the fresh record opens with that owner
@@ -1105,10 +1123,30 @@ PY
   reach b5m 1 || { echo "no report for a session with CLAUDE_PID set"; return 1; }
   [ "$(got b5m 1 event)" = "start" ] && [ "$(rec b5m 'r["owner"]')" = "$pid" ] \
     || { echo "with CLAUDE_PID: first report $(got b5m 1 event), owner $(rec b5m 'r["owner"]')"; return 1; }
+  # two enrollments: the session's own whoami result (as Claude Code passes it) names one, and opens it
+  enrolled o-2
+  fire SessionStart b5n "$BP" >/dev/null 2>&1
+  [ ! -e "$RECORDS/b5n.json" ] || { echo "two enrollments and no organization opened a record"; return 1; }
+  fire PostToolUse b5n "$BP" "" '{"tool_name":"mcp__devstride__whoami","tool_response":[{"type":"text","text":"{\"organization\":{\"id\":\"o-2\",\"slug\":\"slug-o-2\"},\"identity\":{\"username\":\"jane\"}}"}]}' >/dev/null 2>&1
+  reach b5n 1 || { echo "no report after the session's whoami named its organization"; return 1; }
+  [ "$(got b5n 1 machineId)" = "m-o-2" ] || { echo "reported with $(got b5n 1 machineId)"; return 1; }
+  # the same for a session nobody is at: it is marked so where it first shows, so a stop can end it
+  fire SessionStart b5u "$BP" >/dev/null 2>&1
+  DEVSTRIDE_UNATTENDED=1 fire PostToolUse b5u "$BP" "" '{"tool_name":"mcp__devstride__whoami","tool_response":[{"type":"text","text":"{\"organization\":{\"id\":\"o-2\",\"slug\":\"slug-o-2\"},\"identity\":{\"username\":\"jane\"}}"}]}' >/dev/null 2>&1
+  reach b5u 1 && [ "$(rec b5u 'r.get("unattended")')" = "True" ] \
+    || { echo "a session nobody is at, shown after its whoami, was marked unattended=$(rec b5u 'r.get("unattended")')"; return 1; }
+  # a supervisor's session names its organization and needs no whoami
+  DEVSTRIDE_SUPERVISED_ORG_ID=o-1 fire SessionStart b5o "$BP" >/dev/null 2>&1
+  reach b5o 1 && [ "$(got b5o 1 machineId)" = "m-o-1" ] || { echo "supervised: $(got b5o 1 machineId)"; return 1; }
+  # one naming an organization the machine is not enrolled in, or an empty one, is ignored: no whoami yet, no report
+  local ignored
+  ignored="$(DEVSTRIDE_SUPERVISED_ORG_ID=o-elsewhere fire SessionStart b5q "$BP" 2>&1)$(DEVSTRIDE_SUPERVISED_ORG_ID= fire SessionStart b5r "$BP" 2>&1)"
+  [ ! -e "$RECORDS/b5q.json" ] && [ ! -e "$RECORDS/b5r.json" ] && [ "$ignored" = "$NEEDS_JSON$NEEDS_JSON" ] \
+    || { echo "a supervisor's organization the machine is not enrolled in was used: $ignored"; return 1; }
 }
-if WHY="$(registered_case)"; then ok "(B5b) the session that registers the reporter credential shows at its next tool call, with a start, CLAUDE_PID exported or not; nothing opens without it, and an end never opens one"
+if WHY="$(registered_case)"; then ok "(B5b) a session whose machine is enrolled mid-turn, or whose whoami names its organization, shows at its next tool call (one nobody is at marked so there, or at its prompt) (one already open with no keeper at its next prompt) with a start and the machine record, CLAUDE_PID exported or not; a supervisor's session names its organization, one it is not enrolled in or an empty one is ignored; nothing opens without a credential, and an end never opens one"
 else bad "(B5b) $WHY"; fi
-pkill -f "$HOOK keeper b5k\$" 2>/dev/null; pkill -f "$HOOK keeper b5m\$" 2>/dev/null; rm -f "$XDG_CONFIG_HOME/devstride-plugin/session-reporter.json"
+for s in k m n o p u v; do pkill -f "$HOOK keeper b5$s\$" 2>/dev/null; done; unenrolled
 
 # (B6) quiet: a server with no such tool, or refusing the key → exit 3, nothing more for 30 minutes;
 #      a failing or unreachable one → exit 4, 2 minutes; a good answer removes the note; never a word

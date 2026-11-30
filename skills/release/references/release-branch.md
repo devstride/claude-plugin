@@ -134,8 +134,8 @@ for merged ones take the latest `mergedAt`. Never trust best-match ranking or a 
      ready-flip are as for any `review`.
    - Every fix committed on the snapshot is itself a direct commit: rerun the script on the final
      head before the ready-flip, and anything new it lists joins the review. The tree that settles
-     counts as the reviewed tree for `review-once.md`'s production comparison, so its one
-     `highRiskEngine` pass over the high-risk files on the production pull request stays.
+     counts as the reviewed tree for `review-once.md`'s production comparison, so an identical
+     production pull request gets no review (one `highRiskEngine` pass when that key is set).
    - What it does not cover, said in the body: no reviewer reads how the one-offs interact with
      each other; the one CI run over the combined train is the check for that.
 4a. **Late landings.** Each progress report runs `git fetch origin <releaseSource> <train>` and

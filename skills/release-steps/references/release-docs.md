@@ -14,7 +14,8 @@ the health check did not fail. It calls the existing step skill **`update-docs`*
    provider with owed work: a repository provider without `commands.owed` gets no `owed` calls).
 2. **What must hold first**, from this run's recorded verdicts (the runner's `status`, never
    memory): the deploy confirmation answered `CONFIRMED` or `NOT CONFIGURED`; the health check, when
-   this run has one, did not answer `FAIL`. Otherwise no verdict line, naming it: nothing public is
+   this run has one, did not answer `FAIL`, or the status step then recorded the owner's
+   acceptance without a rollback (`post-deploy-status` state `accepted`). Otherwise no verdict line, naming it: nothing public is
    written about a release whose deploy or health is in question, and the run stops.
 3. **`no docs` or `skip docs`** was said for this run (`docs-plan` answered `SUPPRESSED`) →
    `NOT APPLICABLE`. Print the catch-up whole, because a bare `/devstride:update-docs update`

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """hooks/presence-report.py — the built-in session reporter: one report to DevStride, with the API
-key the machine's DevStride connection already carries, else with the machine's session reporter
-credential (skills/build-item/scripts/reporter_credential.py). hooks/presence.py runs it for every session
+key the machine's DevStride connection already carries, or with the credential of the organization
+this machine is enrolled in, chosen by the organization rule (skills/build-item/scripts/
+devstride_connection.py, reporter_credential.py). hooks/presence.py runs it for every session
 whose repository names no presence command of its own, and its `stop-sync` for every session,
 whichever reporter it has (skills/setup/references/session-presence.md).
 
@@ -12,11 +13,12 @@ whichever reporter it has (skills/setup/references/session-presence.md).
                  server has no such tool, HTTP 401 or 403, an address that is not DevStride's): the
                  hook waits 30 minutes. Exit 4: a failure that may pass (unreachable, a timeout,
                  HTTP 429 or 5xx, a redirect, any other error answer, no key found just now, a
-                 session reporter credential DevStride no longer knows, now set aside so the next
-                 DevStride skill registers a new one, or anything unexpected): the hook waits 2
+                 machine credential DevStride no longer knows or answered `wrong-machine` for (sent
+                 from another computer than its record's), now set aside so the session-start line
+                 says the machine is not enrolled there, or anything unexpected): the hook waits 2
                  minutes.
   check          no network, never a value. Line 1: `AGENT CONNECTION: READY (key from …)`,
-                 `AGENT CONNECTION: READY (session reporter, registered for <username>)` or
+                 `AGENT CONNECTION: READY (enrolled machine, <organization slug>, owner <username>)` or
                  `AGENT CONNECTION: NOT READY (…)`, the latter followed by a `Fix: …` line. Then
                  `PRESENCE: ON (built-in reporter | repository command)` or `PRESENCE: OFF (<reason>)`,
                  then `INTERVAL: <n> minute(s)` (`INTERVAL: none` when off). Always exit 0.
@@ -33,13 +35,14 @@ whichever reporter it has (skills/setup/references/session-presence.md).
                  is, so an unreachable server never stops a session and never lets one go on.
                  Exit codes as for a report: 0, 3 refused for now, 4 a failure that may pass.
   identity       prints `KEY USER: <username>`, the DevStride member the reporting key belongs to: for
-                 the session reporter credential, the name stored with it (no network); for any
+                 a machine credential, the owner stored with it (no network); for any
                  other key, the username one `whoami` call made with that key answers. `KEY USER:
                  unknown (<reason>)` when it cannot be told. Never a key or secret. Exit 0.
 
-What is sent, and nothing else: event, sessionId, state, machine, label (the session's own name),
-branch, checkout (the folder's base name, never a path), item, pluginVersion, intervalMinutes,
-reportedAt, activeAt, busySince, endReason, renameApplied. Never session text, a prompt, a file's
+What is sent, and nothing else: event, sessionId, state, machine, machineUid (the id the computer
+made for itself), machineId (the machine record, only with a machine credential), label (the
+session's own name), branch, checkout (the folder's base name, never a path), item, pluginVersion,
+intervalMinutes, reportedAt, activeAt, busySince, endReason, renameApplied. Never session text, a prompt, a file's
 content, a path or the machine's address.
 
 A rename someone asked for on the Agent Fleet comes back on a recorded answer as `rename` (the name
@@ -85,13 +88,15 @@ STOP_TIMEOUT = min(10.0, TIMEOUT)  # seconds one stop check's call may take
 EVENTS = ("start", "beat", "end")
 STATES = ("starting", "working", "waiting")
 OUTCOMES = ("recorded", "ended", "stale", "not-owner")
+WRONG_MACHINE = "wrong-machine"  # a machine key sent from another computer than its record's: nothing recorded
+UID_RULE = re.compile(r"^[A-Za-z0-9_-]{16,64}\Z")
 SESSION_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$")
 STAMP = re.compile(r"^[0-9]{1,16}$")
 CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 LONG, NAME, SHORT = 500, 200, 64
-FIX = "Fix: /devstride:setup connect"
+FIX = "Fix: /devstride:machine enroll"
 SOURCES = {"environment": "key from the environment", "connection-project": "key from the devstride connection, this project",
-           "connection-user": "key from the devstride connection, user level", "session-reporter": "session reporter"}
+           "connection-user": "key from the devstride connection, user level", "machine": "enrolled machine"}
 EXIT_REFUSED, EXIT_TRANSIENT = 3, 4
 
 
@@ -125,6 +130,9 @@ def body_from(environ):
     interval = (environ.get("PRESENCE_INTERVAL_MINUTES") or "").strip()
     if interval.isdigit() and 1 <= int(interval) <= 60:
         body["intervalMinutes"] = int(interval)
+    uid = (environ.get("PRESENCE_MACHINE_UID") or "").strip()
+    if UID_RULE.match(uid):
+        body["machineUid"] = uid
     stamps = (("reportedAt", "PRESENCE_AT"), ("activeAt", "PRESENCE_ACTIVE_AT")) + (
         (("busySince", "PRESENCE_BUSY_SINCE"),) if event != "end" else ())
     for name, variable in stamps:
@@ -149,14 +157,20 @@ def credentials(environ):
     return connection.credentials(environ, connection.config_file(environ), places(environ)[1], reporter=True)
 
 
-def reporter_user(environ):
-    """The username stored with the session reporter credential, or None."""
-    try:
-        import reporter_credential
-        stored = reporter_credential.read(environ)
-    except Exception:
-        return None
-    return clean(stored["username"], NAME) if stored else None
+def machine_ids(body, creds, environ):
+    """The report with this computer's own id (made once when the hook did not pass it) and, only for
+    a machine credential, its machine record's id; a report that already names them is unchanged."""
+    if "machineUid" not in body:
+        try:
+            import reporter_credential
+            uid = reporter_credential.machine_uid(environ, create=True)
+            if uid:
+                body = dict(body, machineUid=uid)
+        except Exception:
+            pass  # an older server takes a report without it
+    if creds.get("source") == "machine" and creds.get("machineId"):
+        body = dict(body, machineId=clean(creds["machineId"], SHORT))
+    return body
 
 
 # The hosted MCP address takes the organization's slug from the reporter's headers, so it checks no
@@ -164,43 +178,75 @@ def reporter_user(environ):
 # (packages/mcp/src/describe-error.ts, registry.ts), not as an HTTP 401. The API's authorizer refuses a
 # key it does not know with the gateway's bare body, "Unauthorized" or "Forbidden", which the tool error
 # opens with, followed by the organization line; an API refusal of a known key names its reason instead.
-# A session reporter key asks only for what its policy allows (presence reports and stop checks), so for
-# it a bare gateway refusal means DevStride no longer accepts the key.
-TOOL_UNAUTHORIZED = re.compile(r"^(DevStride 401\b|(Unauthorized|Forbidden) \u2014 this session sends every request to\b)")
+# A machine key asks only for what its policy allows (presence reports, stop checks and its own record),
+# so for it a bare gateway refusal means DevStride no longer accepts the key.
+TOOL_UNAUTHORIZED = re.compile(r"^(DevStride 401\b|Unauthorized \u2014 this session sends every request to\b)")
+TOOL_BARE_REFUSAL = re.compile(r"^Forbidden \u2014 this session sends every request to\b")
 
 
 def unauthorized(error):
     """Whether DevStride said this key is not one it knows: HTTP 401 on the address, or the tool error a
-    401 or the gateway's bare refusal opens with. An HTTP 403, or a refusal that names its reason, is
-    not: the key is known, and the refusal is about what it asked for."""
+    401 opens with. An HTTP 403, or a refusal that names its reason, is not: the key is known, and the
+    refusal is about what it asked for."""
     if isinstance(error, connection.Refused):
         return error.code == 401
     return isinstance(error, connection.Unavailable) and bool(TOOL_UNAUTHORIZED.match(error.detail or ""))
 
 
-def drop_refused_reporter(creds, error, environ):
-    """Set the session reporter credential aside when DevStride no longer knows it; True when it was."""
-    if creds.get("source") != "session-reporter" or not unauthorized(error):
+def bare_refusal(error):
+    """The gateway's refusal with no reason: it gives the same one for a key it does not know and for a
+    passing failure of its own (an organization it could not read), and keeps it five minutes."""
+    return isinstance(error, connection.Unavailable) and bool(TOOL_BARE_REFUSAL.match(error.detail or ""))
+
+
+def set_aside(creds, environ):
+    """Set a machine credential aside; True when one was."""
+    if creds.get("source") != "machine":
         return False
     import reporter_credential
-    return reporter_credential.set_aside(environ)
+    return reporter_credential.set_aside(creds["DEVSTRIDE_ORG_ID"], environ)
+
+
+def drop_refused_reporter(creds, error, environ):
+    """Set a machine credential aside when DevStride no longer knows it; True when it was. A 401 says
+    so at once; the gateway's bare refusal only once it has gone on for a quarter of an hour, so a
+    passing outage never takes the machine off the Fleet until it is enrolled again."""
+    if unauthorized(error):
+        return set_aside(creds, environ)
+    if not bare_refusal(error) or creds.get("source") != "machine":
+        return False
+    import reporter_credential
+    return reporter_credential.refusal_lasted(creds["DEVSTRIDE_ORG_ID"], environ) and set_aside(creds, environ)
+
+
+def refusal_ended(creds, environ):
+    """A machine credential that was taken again: forget any refusals noted for it."""
+    if creds.get("source") == "machine":
+        import reporter_credential
+        reporter_credential.refusal_cleared(creds["DEVSTRIDE_ORG_ID"], environ)
 
 
 def deliver(body, creds, environ=None):
-    """Send one report; (the exit code the hook reads, the server's answer or None). A session
-    reporter credential DevStride no longer knows is set aside, so the machine asks to register again
-    instead of staying off the Fleet for good."""
+    """Send one report; (the exit code the hook reads, the server's answer or None). A machine
+    credential DevStride no longer knows, or one it says belongs to another computer, is set aside,
+    so the session-start line tells the person the machine is not enrolled there instead of the
+    machine staying off the Fleet with no word."""
+    environ = os.environ if environ is None else environ
     try:
         answer = connection.call_tool(TOOL, body, creds, timeout=TIMEOUT, attempts=1)
     except connection.Problem as error:
-        # a credential set aside is not a refusal to wait out: the next DevStride skill registers a new
-        # one, and a 30-minute quiet would keep running sessions off the Fleet after it does
-        if drop_refused_reporter(creds, error, os.environ if environ is None else environ):
+        # a credential set aside is not a refusal to wait out: a key of the connection may report next,
+        # and a 30-minute quiet would keep running sessions off the Fleet after the machine is enrolled again
+        if drop_refused_reporter(creds, error, environ):
             return EXIT_TRANSIENT, None
         if isinstance(error, (connection.Absent, connection.Refused)):
             return EXIT_REFUSED, None
         return EXIT_TRANSIENT, None
+    refusal_ended(creds, environ)
     outcome = answer.get("outcome") if isinstance(answer, dict) else None
+    if outcome == WRONG_MACHINE:
+        set_aside(creds, environ)
+        return EXIT_TRANSIENT, None
     return (0, answer) if outcome in OUTCOMES else (EXIT_TRANSIENT, None)
 
 
@@ -263,7 +309,7 @@ def report(environ):
         return EXIT_REFUSED  # an address that is not DevStride's: nothing to try again soon
     except connection.Problem:
         return EXIT_TRANSIENT  # no key just now (a file being rewritten): the keeper leaves if it stays so
-    body = with_rename_applied(body)
+    body = machine_ids(with_rename_applied(body), creds, environ)
     code, answer = deliver(body, creds, environ)
     if code == 0 or body["event"] == "end":  # an ended session waits on no rename, whatever the answer
         keep_rename(body, answer)
@@ -311,6 +357,7 @@ def stop_sync(environ):
         code, stop = ask_stop(session, creds, owed)
         if code:
             return code  # only a definite answer changes the record
+        refusal_ended(creds, environ)  # DevStride took the key: refusals noted for it were passing
         if stop is None:
             if kept is not None:  # a person allowed it to continue: the gate tells the session's model
                 session_stop.note_lifted(session)
@@ -326,41 +373,43 @@ def stop_sync(environ):
     return 0
 
 
-def reporter_fix(unsafe):
-    """The Fix line for a session reporter credential that cannot be read safely: only a file, or a
-    folder, that is too open is tightened; a link, a file or folder another user owns, or one that
-    cannot be read is removed (never changed through a link: for a linked folder, the link itself),
-    so the next DevStride skill run sets up a fresh one."""
-    if unsafe.reason == "mode too open":
-        return "Fix: chmod 600 %s" % unsafe.path
-    if unsafe.reason == "folder open to others":
-        return "Fix: chmod 700 %s" % os.path.dirname(unsafe.path)
-    if unsafe.reason in ("folder not yours", "folder is a link"):
-        return "Fix: remove %s; the next DevStride skill run sets up a new one" % os.path.dirname(unsafe.path)
-    return "Fix: remove %s; the next DevStride skill run sets up a new one" % unsafe.path
-
-
 def check(environ):
     top, where = places(environ)
     path = connection.config_file(environ)
     word = connection.readiness(environ, path, where, reporter=True)
-    if word == "session-reporter":
-        print("AGENT CONNECTION: READY (session reporter, registered for %s)" % (reporter_user(environ) or "unknown"))
+    if word == "machine":
+        creds = credentials(environ)
+        print("AGENT CONNECTION: READY (enrolled machine, %s, owner %s)" % (
+            clean(creds.get("DEVSTRIDE_ORG_SLUG"), NAME) or "unknown", clean(creds.get("username"), NAME) or "unknown"))
     elif word in SOURCES:
         print("AGENT CONNECTION: READY (%s)" % SOURCES[word])
     elif word == "bad-address":
         print("AGENT CONNECTION: NOT READY (DEVSTRIDE_BASE_URL is not a DevStride API address)")
         print("Fix: unset DEVSTRIDE_BASE_URL, or set it to https://api.devstride.com")
-    else:
-        unsafe = connection.unsafe_reason(environ, path, where, reporter=True) if word == "unsafe-config" else None
-        if unsafe is not None and unsafe.kind == "reporter":
-            print("AGENT CONNECTION: NOT READY (the session reporter credential cannot be read safely: %s)" % unsafe.reason)
-            print(reporter_fix(unsafe))
-        elif unsafe is not None:
-            print("AGENT CONNECTION: NOT READY (Claude Code's configuration file cannot be read safely: %s)" % unsafe.reason)
+    elif word in connection.UNRESOLVED_WORDS:
+        problem = connection.unresolved(environ, path, where)
+        if word == "needs-organization":
+            print("AGENT CONNECTION: NOT READY (this machine is enrolled in more than one organization, or its owner "
+                  "belongs to more than one, and this session has not shown which one it works in)")
+            print("Fix: run any DevStride skill in the session; its first one asks DevStride which organization it is")
+        elif word == "not-enrolled-here":
+            print("AGENT CONNECTION: NOT READY (this machine is not enrolled in %s)" % (problem.slug if problem else "this organization"))
             print(FIX)
         else:
-            print("AGENT CONNECTION: NOT READY (no API key: browser sign-in only, or no devstride connection)")
+            print("AGENT CONNECTION: NOT READY (this machine is enrolled for %s, and this session is signed in as %s)"
+                  % ((problem.owner, problem.user) if problem else ("another person", "someone else")))
+            print(FIX)
+    else:
+        unsafe = connection.unsafe_reason(environ, path, where, reporter=True) if word == "unsafe-config" else None
+        if unsafe is not None and unsafe.kind in ("machine", "reporter"):
+            import reporter_credential
+            print("AGENT CONNECTION: NOT READY (this machine's DevStride files cannot be read safely: %s)" % unsafe.reason)
+            print("Fix: %s" % reporter_credential.fix_for(unsafe))
+        elif unsafe is not None:
+            print("AGENT CONNECTION: NOT READY (Claude Code's configuration file cannot be read safely: %s)" % unsafe.reason)
+            print("Fix: /devstride:setup connect")
+        else:
+            print("AGENT CONNECTION: NOT READY (this machine is not enrolled, and its devstride connection carries no API key)")
             print(FIX)
     conf, reason = presence_settings.effective(top, presence.read_json, environ, lambda: word in SOURCES)
     if conf:
@@ -375,8 +424,11 @@ def check(environ):
 def prove(environ):
     try:
         creds = credentials(environ)
+    except connection.Unresolved:
+        print("PROOF: NOT READY (this machine is enrolled, but not in a way that reports this session: see check)")
+        return 1
     except connection.Missing:
-        print("PROOF: NOT READY (the DevStride connection carries no API key)")
+        print("PROOF: NOT READY (this machine is not enrolled, and its DevStride connection carries no API key)")
         return 1
     except connection.Problem as error:
         print("PROOF: FAILED (%s)" % connection.scrub(error.text))
@@ -384,10 +436,14 @@ def prove(environ):
     hidden = [creds[name] for name in connection.CREDENTIAL_NAMES[:4] if creds.get(name)]
     hidden += [value.upper() for value in hidden] + [value.lower() for value in hidden]
     session = "setup-check-" + secrets.token_hex(4)
-    base = {"sessionId": session, "machine": clean(claim_record.machine_name(environ), NAME) or "unknown"}
+    base = machine_ids({"sessionId": session, "machine": clean(claim_record.machine_name(environ), NAME) or "unknown"},
+                       creds, environ)
     try:
         for extra in ({"event": "start", "state": "starting"}, {"event": "end", "endReason": "setup-check"}):
             answer = connection.call_tool(TOOL, dict(base, **extra), creds, timeout=TIMEOUT, attempts=1)
+            if isinstance(answer, dict) and answer.get("outcome") == WRONG_MACHINE:
+                print("PROOF: REFUSED (DevStride says this machine's credential belongs to another computer)")
+                return 1
             if not isinstance(answer, dict) or answer.get("outcome") not in OUTCOMES:
                 print("PROOF: FAILED (the server gave an answer this plugin does not know)")
                 return 1
@@ -408,15 +464,15 @@ def prove(environ):
 
 
 def identity(environ):
-    """Who the reporting key belongs to: the stored name for a session reporter credential, else
-    one `whoami` call made with the key."""
+    """Who the reporting key belongs to: the owner stored with a machine credential, else one
+    `whoami` call made with the key."""
     try:
         creds = credentials(environ)
     except connection.Problem:
         print("KEY USER: unknown (no key)")
         return 0
-    if creds["source"] == "session-reporter":
-        print("KEY USER: %s" % (reporter_user(environ) or "unknown (the credential names no member)"))
+    if creds["source"] == "machine":
+        print("KEY USER: %s" % (clean(creds.get("username"), NAME) or "unknown (the credential names no member)"))
         return 0
     try:
         answer = connection.call_tool("whoami", {"include": ["identity"]}, creds, timeout=TIMEOUT, attempts=1)

@@ -224,8 +224,12 @@ the release skill calls it does.
   <machine> / <session name>: post-deploy check running"` (a session NAME, never the holder), and
   runs `release --owed post-deploy-check` with the other `--owed` items. The post-deploy check is then the FIRST owed
   item: `post-deploy check`, its result posted as `release/post-deploy`, then `owed --done
-  post-deploy-check`. `PASS` posts `success`. `FAIL` posts `failure`, then STOP for the rollback
-  decision; documentation and release notes never run. `NOT RUN` asks the owner: a yes posts
+  post-deploy-check`. `PASS` posts `success` (a failed side step only named in its description,
+  `post-deploy-check.md`). `FAIL` posts `failure`, then STOP for the rollback
+  decision; documentation and release notes never run. The owner's `accept: <reason>` instead
+  (no rollback) records their words on the pull request and posts `success` naming the acceptance
+  (`post-deploy-result.md`), so the next release merges on its standing yes with no override; a
+  failure nobody accepted keeps holding it. `NOT RUN` asks the owner: a yes posts
   `success` with "not run — owner accepted: <reason>", a no posts `error` and stops. `NOT
   CONFIGURED` (no `release.postDeployCheckSkill`) posts `success` with "no post-deploy check
   configured", so the pending status never holds the next release (this scope and
@@ -331,8 +335,8 @@ without one there is none (doctor ERRORs; the release STOPs at `release-shape` n
   `release-branch.md` §5 steps 1–3 (production synced into the source, the release branch deleted,
   the train level), with `heartbeat` calls skipped (nothing is held) and `owed --done sync` at the
   end; the release behind does not need it, since it brings production in itself. `FAIL` posts
-  `failure` and STOPs for the rollback decision as under `cut-to-deploy`; the sync and everything
-  after it wait for that decision.
+  `failure` and STOPs for the rollback decision (or the owner's acceptance) as under
+  `cut-to-deploy`; the sync and everything after it wait for that decision.
 - **A stepped-aside release holds nothing.** `release --step-aside` releases with outcome
   `stepped-aside`, removes the local record and stops the keeper exactly like `release`, and owes
   nothing, so it vouches for nothing. Every step after a re-claim starts with its `heartbeat`:

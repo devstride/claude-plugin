@@ -9,15 +9,17 @@ Cycle accounting is at the end; the cumulative context every pass receives is de
 ## One scope decision for every stream
 
 Everything is SHA-pinned and three-dot. If `review.localReReviewScope` is `"full"`, use `full`;
-otherwise run `scripts/rereview-scope.sh --base <ref> --reviewed-head <sha>` using the prior
-cycle's common launch anchor. Capture one anchor before each wave and freeze the head until all
+otherwise run `scripts/rereview-scope.sh --base <ref> --reviewed-head <sha>`, plus one
+`--generated <path>` per `generated.paths` entry in config, using the prior cycle's common launch
+anchor. Capture one anchor before each wave and freeze the head until all
 streams settle; per-engine result SHAs never replace it. Never
 use a capped pull-request file list or judgement that a patch “looks small.” The script decides:
 
 | Decision | When |
 |---|---|
 | `none` | `HEAD == reviewed-head`; no follow-up is needed and no cycle is spent |
-| `full: history-rewritten` | `reviewed-head` is not an ancestor of `HEAD` |
+| `none` | a rebase left the patch the same, or the delta touches only base-merge files |
+| `full: history-rewritten` | `reviewed-head` is not an ancestor of `HEAD` and the patch changed or cannot be compared |
 | `full: new-file <path>` | the delta touches a file the preceding reviewed patch did not touch; delta renames match both source and destination |
 | `full: delta <n> of <m> lines (> 50%)` | added + deleted delta lines exceed half the preceding reviewed patch's lines |
 | `delta` | otherwise |
@@ -26,7 +28,8 @@ The effective range is `<base>...HEAD` for `full`, `<cycle-anchor>...HEAD` for `
 for `none`. Pass that same scope and range to Claude, contextual local CLI, cloud context, and the
 ledger; never call a full result a delta.
 
-`--threshold` may change the fixed 50% boundary. The script returns one JSON line with scope,
+Generated files never force `full`; alone they are a `delta`. Files outside `<base>...HEAD`
+(a base merge) are not scope. `--threshold` may change the fixed 50% boundary. The script returns one JSON line with scope,
 reason, file/line/byte counts, new files, threshold and both SHAs. Report its facts, for example
 `cycle N scope: delta — 8 of 56 lines (14.3%), 2 of 14 files, 314 B`.
 

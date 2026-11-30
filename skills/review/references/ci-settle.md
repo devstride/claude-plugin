@@ -4,7 +4,8 @@ load: contract
 # CI settling — the flip race, gate-job semantics, and red-CI classification
 
 The rules live in `review` step 7; this file holds the mechanics and the observed evidence, for
-when the flip produces no run, a check reads `skipping`, or CI is red.
+when the flip produces no run, a check reads `skipping`, or CI is red, and step 7.5's rule for
+when a red-CI repair is reviewed again.
 
 ## The flip race
 
@@ -59,8 +60,9 @@ method as `ci-audit`). A run counts when any job beyond the gate/detect job fini
 `ci.expectedRunsPerPullRequest` per workflow.
 
 An excess is a SECOND executed run of the SAME workflow, and the report names its cause: a push
-after the flip, a moved base, a pull request opened non-draft, or 7.3's empty re-trigger commit
-(only when that workflow had already executed on the earlier head).
+after the flip, a moved base, a pull request opened non-draft, 7.3's empty re-trigger commit
+(only when that workflow had already executed on the earlier head), or a red-CI repair (say
+whether it was reviewed again, and which check it fixed).
 
 ## Classifying red CI
 
@@ -72,13 +74,23 @@ run into an unbounded chain of background polls.
 timeout classes, a `paths-filter` token glitch, concurrent-worker database resets — rerun
 (`gh run rerun <id> --failed`), bounded to ~2, because a third identical failure is evidence,
 not noise. A run that failed to TRIGGER is not red — it never existed; it is kicked by the flip
-escalation. Everything else is *real*: reproduce, fix, push, re-poll — and a fix that draws new
-review comments loops back through step 6, because the PR is now ready and every push re-runs
-CI. That cost is the price of a defect local review missed, not a reason to loosen the
-review-before-CI ordering.
+escalation. Everything else is *real*: reproduce, fix, run the affected checks locally, push,
+re-poll.
+
+**A repair after a real red run needs no new review cycle** when it only makes the failing check
+pass (a stale expectation, an update the failure names, an environment assumption) and touches no
+area the risk check's focused verifier covers (sign-in and permissions, migrations, irreversible
+state, a deployed contract), no path a `review.mandatoryLenses` entry matches and no
+`release.releaseBranchFixExclusions` path, on a pull request that is neither into the production
+branch nor headed by a release branch (those keep their own rule: every fix re-reviewed). The code
+was reviewed; the repaired head is the settled head that the review proof (`review-ledger.md`) and
+the merge pin; step 8 names the repair as the cause of the second run. Any other repair goes
+through step 5, 3–6.5 and 7.1–7.3 like any review fix, and CI is re-polled once that settles.
+Either way the push runs CI again on the ready pull request: the price of a defect review and the
+local checks missed.
 
 ## Cited by
 
 - `skills/review/SKILL.md` — the pointer at the top of step 7 ("Read … when the flip produces no
-  run, a check reads `skipping`, or CI is red"), step 7.3's escalation ladder, and step 8's run
-  count.
+  run, a check reads `skipping`, or CI is red"), step 7.3's escalation ladder, step 7.5's repair
+  rule, and step 8's run count.

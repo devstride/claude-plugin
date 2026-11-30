@@ -921,6 +921,7 @@ SECOND = ["hotfix-merged-mid-review", "hotfix-same-tree", "hotfix-landed-at-go-a
           "deploy-approval-retry-then-stops", "deploy-approval-waits-for-yes", "deploy-unconfirmed", "deploy-hand-back-m",
           "health-fail-s", "health-not-run-accepted-s", "health-not-run-declined-s", "health-fail-c", "health-fail-m",
           "health-not-run-yes-c", "health-not-run-yes-m", "health-not-run-no-c", "health-not-run-no-m", "health-not-configured-c",
+          "health-fail-accepted-c", "health-fail-accepted-m",
           "docs-published", "docs-current", "docs-staged", "docs-failed", "docs-not-configured", "docs-suppressed",
           "notes-drafted", "notes-published", "notes-failed", "partial-post-deploy", "partial-docs", "partial-notes", "partial-none"]
 present = set(f[:-5] for f in os.listdir(fixtures) if f.endswith(".json"))
@@ -1115,6 +1116,27 @@ for k in ("c", "m"):
     check("(113) %s: a no posts error and stops; no documentation or notes" % k.upper(),
           (said(s, "post-deploy-status")[-1], none_of(s, AFTER_DEPLOY[1:])), ("POST-DEPLOY STATUS: ERROR POSTED", []))
 check("(114) M: a failed check stops before production is synced back", "sync-production" in issued(load("health-fail-m")), False)
+# An accepted failure: the owner's `accept: <reason>` reaches the status step's next
+# attempt, which posts success naming it and records it on the pull request, and the close-out
+# goes on; an unaccepted failure keeps holding the next release.
+for k in ("c", "m"):
+    s = load("health-fail-accepted-" + k)
+    check("(114a) %s: a failure the owner accepts posts success on the status step's next attempt, and the close-out goes on" % k.upper(),
+          (said(s, "post-deploy-check"), attempts(s, "post-deploy-status"), said(s, "post-deploy-status"),
+           s["expect"]["handed"]["post-deploy-status#2"]["payload"]["answer"].split(":", 1)[0], "update-docs" in issued(s)),
+          (["POST-DEPLOY HEALTH: FAIL"], [1, 2], ["POST-DEPLOY STATUS: FAILURE POSTED", "POST-DEPLOY STATUS: SUCCESS POSTED"], "accept", True))
+check("(114b) the status step's accept rule: the owner's words and reason on the pull request, success naming it, no override",
+      [n for n in ("first word is `accept` or `accepted`", "<!-- devstride:post-deploy-accepted <sha> -->",
+                   "health check failed - owner accepted, no rollback: <reason>", "state `accepted`",
+                   "its standing yes applies, with no override", "an unaccepted failure keeps holding the next release's merge",
+                   "never relayed from another session, never built from an earlier authorization, never", "also asks for a rollback or revert",
+                   "`SIDE STEP FAILED: <name> — <what was done>`") if n not in rs], [])
+check("(114d) documentation and release notes run after an accepted failure, as the replays expect",
+      [m for m in ("release-docs", "release-notes") if "(`post-deploy-status` state `accepted`)" not in ref(m)], [])
+pdc = flat("skills/release/references/post-deploy-check.md")
+check("(114c) the contract: a side step that failed under a healthy production is PASS with its own line, never FAIL, never hidden",
+      [n for n in ("## A side step that failed while production is healthy", "`SIDE STEP FAILED: <name> — <what was done>`",
+                   "it never turns a side step's failure into `FAIL`", "never holds the next release", "`accept: <reason>`") if n not in pdc], [])
 s = load("health-not-configured-c")
 check("(115) NOT CONFIGURED: the check is skipped and success is still posted, saying no check is configured",
       (said(s, "post-deploy-status"), "no post-deploy check configured" in rs, "not run - owner accepted: <reason>" in rs),

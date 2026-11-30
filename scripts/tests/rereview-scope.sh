@@ -93,10 +93,76 @@ J="$(scope --base main --reviewed-head "$R1D")"
 if [ "$(printf '%s' "$J" | field 'd["scope"]')" = full ] && printf '%s' "$J" | grep -q '"reason":"new-file f6.txt'; then ok "(10) fix recreates a path round 1 deleted → full: new-file"; else bad "(10) $J"; fi
 g reset -q --hard "$R1"
 
-# (7) a rebase moved the patch → full: history-rewritten
+# (11) generated files never force a full re-review: a delta of only those is still read → delta; a new one is not a new file
+mkdir -p "$TMP/r/gen" && echo v1 > "$TMP/r/gen/api.ts" && g add -A && g commit -qm "regenerate" 
+J="$(scope --base main --reviewed-head "$R1" --generated gen)"
+if [ "$(printf '%s' "$J" | field 'd["scope"]')" = delta ] && [ "$(printf '%s' "$J" | field 'd["generated"]')" = 1 ] && printf '%s' "$J" | grep -q 'only generated files: the follow-up reads them'; then ok "(11) a delta of only generated files → delta (the follow-up reads them)"; else bad "(11) $J"; fi
+J="$(scope --base main --reviewed-head "$R1")"
+if [ "$(printf '%s' "$J" | field 'd["scope"]')" = full ]; then ok "(11b) ... the same file, not named generated → full: new-file"; else bad "(11b) $J"; fi
+printf 'line 1-a\nline 1-b FIXED\nline 1-c\nline 1-d\n' > "$TMP/r/f1.txt" && g commit -qam "a fix beside it"
+J="$(scope --base main --reviewed-head "$R1" --generated gen/)"
+if [ "$(printf '%s' "$J" | field 'd["scope"]')" = delta ] && [ "$(printf '%s' "$J" | field 'd["delta"]["files"]')" = 1 ] && [ "$(printf '%s' "$J" | field 'd["delta"]["lines"]')" = 2 ]; then ok "(11c) a fix beside a generated file → delta over the fix alone (1 file, 2 lines)"; else bad "(11c) $J"; fi
+J="$(scope --base main --reviewed-head "$R1" --generated 'gen/*.ts')"
+if [ "$(printf '%s' "$J" | field 'd["scope"]')" = delta ] && [ "$(printf '%s' "$J" | field 'd["delta"]["files"]')" = 1 ]; then ok "(11d) a generated entry with * is a pattern → the generated file is left out"; else bad "(11d) $J"; fi
+g reset -q --hard "$R1"
+
+# (12) files that arrived through a merge of the base are not review scope
+g checkout -q main && echo upstream > "$TMP/r/upstream.txt" && g add -A && g commit -qm "main: someone else's file" && g checkout -q story
+g merge -q --no-edit main >/dev/null 2>&1
+J="$(scope --base main --reviewed-head "$R1")"
+if [ "$(printf '%s' "$J" | field 'd["scope"]')" = none ] && [ "$(printf '%s' "$J" | field 'd["notScope"] >= 1')" = True ]; then ok "(12) a base merge alone → none (its file is not this change's)"; else bad "(12) $J"; fi
+printf 'line 2-a FIXED\nline 2-b\nline 2-c\nline 2-d\n' > "$TMP/r/f2.txt" && g commit -qam "a fix after the merge"
+J="$(scope --base main --reviewed-head "$R1")"
+if [ "$(printf '%s' "$J" | field 'd["scope"]')" = delta ] && [ "$(printf '%s' "$J" | field 'd["delta"]["files"]')" = 1 ]; then ok "(12b) a fix after a base merge → delta over the fix alone"; else bad "(12b) $J"; fi
+g rm -q f9.txt && g commit -qm "a fix that drops one file's whole change"
+J="$(scope --base main --reviewed-head "$R1")"
+if [ "$(printf '%s' "$J" | field 'd["scope"]')" = delta ] && [ "$(printf '%s' "$J" | field 'd["delta"]["files"]')" = 2 ]; then ok "(12c) a fix that undoes a reviewed file's whole change is still scope → delta (it and the earlier fix)"; else bad "(12c) $J"; fi
+g reset -q --hard "$R1"; g checkout -q main && g reset -q --hard HEAD~1 && g checkout -q story
+
+# (13) a rename from a generated path to an authored one is scope (only both paths generated drops a rename)
+mkdir -p "$TMP/r/gen" && printf 'g1\ng2\ng3\n' > "$TMP/r/gen/api.ts" && g add -A && g commit -qm "story: a generated file" && R1G="$(g rev-parse HEAD)"
+g mv gen/api.ts api.ts && g commit -qm "fix moves it out of the generated path"
+J="$(scope --base main --reviewed-head "$R1G" --generated gen)"
+if [ "$(printf '%s' "$J" | field 'd["scope"]')" = delta ] && [ "$(printf '%s' "$J" | field 'd["delta"]["files"]')" = 1 ] && [ "$(printf '%s' "$J" | field 'd["generated"]')" = 0 ]; then ok "(13) a rename out of a generated path → scope (delta, 1 file)"; else bad "(13) $J"; fi
+g reset -q --hard "$R1"
+
+# (14) unreadable history never compares equal: a base with no merge base → full, not none
+g checkout -q --orphan lonely && g rm -rqf . && echo alone > "$TMP/r/alone.txt" && g add -A && g commit -qm "an unrelated root" && g checkout -q story
+g checkout -qb story5 "$R1" && g commit -q --amend -m "reworded: same tree, not a descendant"
+J="$(scope --base lonely --reviewed-head "$R1" 2>&1)"; RC=$?
+if [ "$RC" -eq 0 ] && [ "$(printf '%s' "$J" | field 'd["scope"]')" = full ] && printf '%s' "$J" | grep -q 'the patch could not be compared'; then ok "(14) a failed comparison → full: the patch could not be compared"; else bad "(14) rc=$RC $J"; fi
+g checkout -q story
+
+# (7) a rebase that leaves the patch as it was → none; one that changes it → full: history-rewritten
 g checkout -q main && echo more >> "$TMP/r/README.md" && g commit -qam "main moves" && g checkout -q story && g rebase -q main >/dev/null 2>&1
 J="$(scope --base main --reviewed-head "$R1")"
-if [ "$(printf '%s' "$J" | field 'd["scope"]')" = full ] && printf '%s' "$J" | grep -q history-rewritten; then ok "(7) reviewed head no longer an ancestor → full: history-rewritten"; else bad "(7) $J"; fi
+if [ "$(printf '%s' "$J" | field 'd["scope"]')" = none ] && printf '%s' "$J" | grep -q 'rebased: the reviewed head moved, but the patch is the same'; then ok "(7) a rebase with the same patch → none"; else bad "(7) $J"; fi
+sed -i.bak 's/^line 7-a$/    line 7-a/' "$TMP/r/f7.txt" && rm -f "$TMP/r/f7.txt.bak" && g commit -q --amend -a --no-edit
+J="$(scope --base main --reviewed-head "$R1")"
+if [ "$(printf '%s' "$J" | field 'd["scope"]')" = full ]; then ok "(7c) a rebase that changed only white space changed the patch → full"; else bad "(7c) $J"; fi
+printf 'line 7-a CHANGED\nline 7-b\nline 7-c\nline 7-d\n' > "$TMP/r/f7.txt" && g commit -q --amend -a --no-edit
+J="$(scope --base main --reviewed-head "$R1")"
+if [ "$(printf '%s' "$J" | field 'd["scope"]')" = full ] && printf '%s' "$J" | grep -q history-rewritten; then ok "(7b) a rebase that changed the patch → full: history-rewritten"; else bad "(7b) $J"; fi
+
+# (15) a rebase that keeps the authored patch but drops a generated change → full, never none
+g checkout -q main && g checkout -qB gen15 main && printf 'a\nb\n' > "$TMP/r/a15.txt" && mkdir -p "$TMP/r/gen" && echo v1 > "$TMP/r/gen/x.ts" && g add -A && g commit -qm "story with a generated file" && R15="$(g rev-parse HEAD)"
+g reset -q --hard main && printf 'a\nb\n' > "$TMP/r/a15.txt" && g add -A && g commit -qm "the same story, the generated file dropped"
+J="$(scope --base main --reviewed-head "$R15" --generated gen)"
+if [ "$(printf '%s' "$J" | field 'd["scope"]')" = full ] && printf '%s' "$J" | grep -q 'the generated files changed'; then ok "(15) a rebase that changes only generated files → full"; else bad "(15) $J"; fi
+
+# (16) generated lines count on neither side of the threshold: 6 of 8 authored lines is over half
+g reset -q --hard main && printf '1\n2\n3\n4\n5\n6\n7\n8\n' > "$TMP/r/a16.txt" && mkdir -p "$TMP/r/gen" && seq 1 200 > "$TMP/r/gen/big.ts" && g add -A && g commit -qm "story: 8 authored, 200 generated lines" && R16="$(g rev-parse HEAD)"
+printf '1\n2\nX\nX\nX\n6\n7\n8\n' > "$TMP/r/a16.txt" && g commit -qam "fix rewrites three lines"
+J="$(scope --base main --reviewed-head "$R16" --generated gen)"
+if [ "$(printf '%s' "$J" | field 'd["scope"]')" = full ] && printf '%s' "$J" | grep -q 'delta 6 of 8 lines'; then ok "(16) the threshold compares authored lines only → full: delta 6 of 8"; else bad "(16) $J"; fi
+
+# (17) a file moved out of a generated path counts as a rename, not as wholly new lines
+g reset -q --hard main && mkdir -p "$TMP/r/gen" && seq 1 40 > "$TMP/r/gen/moved.ts" && printf '1\n2\n3\n4\n' > "$TMP/r/a17.txt" && g add -A && g commit -qm "base17: a generated file" && B17="$(g rev-parse HEAD)"
+g mv gen/moved.ts moved.ts && printf '1\n2\n3\n4\n5\n' > "$TMP/r/a17.txt" && g add -A && g commit -qm "story: move it out, one line added" && R17="$(g rev-parse HEAD)"
+printf 'X\n2\n3\n4\n5\n' > "$TMP/r/a17.txt" && g commit -qam "fix one line"
+J="$(scope --base "$B17" --reviewed-head "$R17" --generated gen)"
+if [ "$(printf '%s' "$J" | field 'd["scope"]')" = full ]; then ok "(17) the moved file adds no lines to the threshold → full: delta 2 of 1"; else bad "(17) $J"; fi
+g checkout -q story
 
 # (8) usage: an unknown ref and a bad threshold are exit 2 with a JSON line
 J="$(scope --base main --reviewed-head deadbeef 2>&1)"; RC=$?; [ "$RC" -eq 2 ] && printf '%s' "$J" | grep -q usage-error && ok "(8) unknown --reviewed-head → usage-error, exit 2" || bad "(8) rc=$RC $J"

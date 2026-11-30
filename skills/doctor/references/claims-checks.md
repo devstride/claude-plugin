@@ -9,21 +9,31 @@ All read-only. Never print a credential or a holder; say only whether it is pres
 
 Run `python3 "${CLAUDE_PLUGIN_ROOT}/hooks/presence-report.py" check` (no network, never a value)
 and report its `AGENT CONNECTION:` line and its `PRESENCE:` line (a `Fix:` line sits between them
-when the connection is not ready).
+when the connection is not ready). Then run `python3 "${CLAUDE_PLUGIN_ROOT}/skills/machine/scripts/machine.py"
+status` (no network, never a value) and report its lines: `MACHINE:`, then `ENROLLED: <slug> (owner
+<username>)` per organization or `NOT ENROLLED`, and `WAITING:` for an enrollment still waiting.
+`MACHINE FILES: cannot be read safely` → FAIL with its `Fix:` line, even beside a READY key.
 
+- **The supervisor.** Run `python3 "${CLAUDE_PLUGIN_ROOT}/skills/machine/scripts/machine.py" supervisor status`
+  (no network) and print one line: `SUPERVISOR: not installed` (or not available on this system) →
+  INFO, never a failure; `installed, running` → PASS with each `CONNECTION:` state and last pong;
+  `installed, not running` → WARN, Fix: `/devstride:machine supervisor install`; `running, not
+  installed as a service` (started by hand, so it stops at the next restart) → WARN, Fix:
+  `/devstride:machine supervisor install`.
 - **`AGENT CONNECTION: READY (…)`** → PASS, naming where the key was found by those fixed words
   only (the environment; the devstride connection, this project; the devstride connection, user
-  level; the session reporter, registered for a member).
+  level; an enrolled machine, with its organization and owner).
 - **Whose key it is.** With a key, run `python3 "${CLAUDE_PLUGIN_ROOT}/hooks/presence-report.py"
   identity` (`KEY USER: <username>`) and call `whoami` over your own DevStride connection. Different
   members → FAIL: "this machine reports its sessions as <key user>, but you are signed in as <you>".
-  Fix: replace the key with your own (`/devstride:setup connect`), or delete the reporter credential
-  and revoke its key under Profile Settings, API Keys, so your next skill run sets up your own. `KEY USER: unknown (…)` → WARN, as it reads.
-- **`AGENT CONNECTION: NOT READY (no API key: …)`** → WARN: "this machine's DevStride connection
-  is a browser sign-in with no key, so its sessions are not on the Fleet yet". The next DevStride
-  skill run sets up a session reporter by itself (a narrow key that can only report this member's
-  sessions and hear their stops). For a full key instead: `/devstride:setup connect`.
-- **`AGENT CONNECTION: NOT READY (the session reporter credential cannot be read safely: …)`** →
+  Fix: replace the key with your own (`/devstride:setup connect`), or remove the machine on
+  Agents → Machines and type `/devstride:machine enroll` yourself. `KEY USER: unknown (…)` → WARN, as it reads.
+- **`AGENT CONNECTION: NOT READY (this machine is not enrolled, …)`** → WARN: "this machine is not
+  enrolled, so its sessions are not on the Fleet". Fix: type `/devstride:machine enroll` (a narrow
+  key that can only report this member's sessions, hear their stops and read its own record). For a
+  full key instead: `/devstride:setup connect`.
+- **`AGENT CONNECTION: NOT READY (this machine is enrolled …)`** → WARN, as it reads, with its `Fix:` line.
+- **`AGENT CONNECTION: NOT READY (this machine's DevStride files cannot be read safely: …)`** →
   FAIL. Fix: the `Fix:` line `check` printed under it, relayed word for word (it suits the reason).
 - **`AGENT CONNECTION: NOT READY (Claude Code's configuration file cannot be read safely: …)`** →
   FAIL. Fix: `chmod 600` on Claude Code's configuration file (`$CLAUDE_CONFIG_DIR/.claude.json`,
@@ -57,7 +67,7 @@ when the connection is not ready).
   once and report its first line. A clear or held answer passes; `UNKNOWN` FAILs naming the cause
   it prints.
 - **Credentials** → present in the environment, in `release.clearance.credentialsFile`, or in the
-  connection's own key (Ready for agents, above; never the session reporter, which the clearance
-  provider does not read). A named file
+  connection's own key, read from the connection (never an enrolled machine's, which
+  the clearance provider does not read). A named file
   must exist and not be readable by group or others (`stat`: mode 600 or stricter); looser → FAIL,
   Fix: `chmod 600 <file>`. Report presence only.

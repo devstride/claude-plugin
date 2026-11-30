@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "A run event, as the step runner sends it",
-  "description": "One entry of a run's add-only history, as skills/run-workflow/scripts/workflow.py journals it and sends it with the record_workflow_run_events tool. The tracker checks the same shape when it receives one. The tracker assigns the order (sequence), the time it recorded the event and who sent it; none of those is ever sent. Two more types, hold-lapsed and stop-requested, and the actor devstride are written only by the tracker and are refused from a client, so they are not listed here. Unknown payload keys are allowed and kept, so a newer runner can add an observation an older tracker stores without reading. Every number is a whole number.",
+  "description": "One entry of a run's add-only history, as skills/run-workflow/scripts/workflow.py journals it and sends it with the record_workflow_run_events tool. The tracker checks the same shape when it receives one. The tracker assigns the order (sequence), the time it recorded the event and who sent it; none of those is ever sent. Four more types, hold-lapsed, stop-requested, command-sent and command-settled, and the actor devstride are written only by the tracker and are refused from a client, so they are not listed here. Unknown payload keys are allowed and kept, so a newer runner can add an observation an older tracker stores without reading. Every number is a whole number.",
   "type": "object",
   "required": ["clientSequence", "type", "occurredAt", "actor", "payload"],
   "additionalProperties": false,

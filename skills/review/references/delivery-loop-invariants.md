@@ -219,7 +219,8 @@ I7. Close+reopen does not clear a GitHub mergeability stall (`mergeable_state: u
     all — not even skipped ones); a NEW HEAD does: one empty commit, bounded to one per settle, then
     STOP and surface. Only a commit whose tree EQUALS its parent's skips re-review, and
     `--allow-empty` does not guarantee that — require a clean index and verify the tree. Push to the
-    PR's own head ref; local HEAD is not always it.
+    PR's own head ref; local HEAD is not always it. The one other exception is a red-CI repair that
+    `ci-settle.md` exempts (never into production or on a release branch).
 I8. Real-CI code repair stays bounded to two pushes for one settle and never resets adversarial
     target/safety accounting; a second still-red result stops with evidence. The one reset is a
     release-train late-arrival restart before the first ready-flip (`release-branch.md` §1 4a).
@@ -296,7 +297,10 @@ K8. With `release.clearance` set, `release` CLAIMS clearance before the train or
     the speed bump. Opt-in `release.clearance.scope` `"cut-to-deploy"` claims just before the cut
     and hands back once the deploy is confirmed; the post-deploy check is then the first owed item,
     posted as the `release/post-deploy` commit status, and the NEXT release's merge (never its
-    cut, review or a hotfix) waits for that status to read success. Opt-in `"merge-and-deploy"`
+    cut, review or a hotfix) waits for that status to read success. A failure the owner accepts
+    without a rollback (`accept: <reason>`, recorded on the pull request) posts success naming it,
+    and a failed side step under a healthy production posts success too; a failure nobody
+    accepted, and a check that did not run, still hold the next release. Opt-in `"merge-and-deploy"`
     holds the tower only for the merge and the deploy: no release is cut while another release
     pull request is open, so they merge first cut, first merged; each is cut on top of the one
     ahead's merge and runs its checks, review and CI outside the tower while that one deploys;
@@ -496,8 +500,9 @@ N8. Verification proof is reusable only when tree SHA (or a tree differing only 
     and the worktree is clean. A wider gate, code/config change, merge or non-tree-identical
     rebase invalidates it; a tree-identical empty commit or a lessons-only commit does not.
 N9. Standard story verification uses targeted checks and reserves the full suite for the release
-    boundary. A command already covered exactly by draft-held CI is not also run locally; an
-    uncovered required command becomes a pre-ship check.
+    boundary, where it runs once per release. A command already covered exactly by draft-held CI,
+    or by the release train's pull request into the base branch when the train is the release
+    target, is not also run locally; an uncovered required command becomes a pre-ship check.
 N10. Engineering economy is proactive: repository/dependencies/standard library first, then mature
      OSS evaluated for fit, security, license, maintenance, adoption and dependency cost; custom
      code only for a concrete gap. DRY never creates a speculative abstraction over YAGNI.
@@ -540,7 +545,7 @@ Q1. `release` must declare DRIVEN mode when invoking `review`, or the release pa
 Q2. `release.postDeployCheckSkill` names a LOCAL skill invoked once, after the deploy is confirmed
     and before the hand-back/docs/release notes, with `check` + `{productionBranch, mergeCommit,
     deployConfirmedAt}`; a `CLOSE-OUT OWED` line asks for one `close-out` invocation after docs. Its first line is `POST-DEPLOY HEALTH: PASS|FAIL|NOT RUN`, evidence lines
-    name their commands. `FAIL` STOPS for a rollback decision — never on to `sync-production`, `update-docs` or `release-recap` alone; `NOT RUN`
+    name their commands. `FAIL` STOPS for a rollback decision — never on to `sync-production`, `update-docs` or `release-recap` alone; the owner's acceptance without a rollback, with a reason, is the one way on without a fix; `NOT RUN`
     is degradation and asked about; absent key reports **not configured**. `NOT RUN` and **not
     configured** are different facts and never collapse into each other.
 Q3. Doctor checks that a configured `postDeployCheckSkill` names an existing local skill; `setup`

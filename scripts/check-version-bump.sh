@@ -40,10 +40,18 @@
 #      the skill cannot serve.
 # Release tags are not consulted: the publisher owns them.
 #
-# Usage: check-version-bump.sh [--base <ref>] [--head <ref>] [--in-flight <ref>]... [--plugin-dir <dir>]
+# `--allow-unreleased`: the version is prepared once, at the release, never by each change on its
+# way there. With it, a shipped change whose CHANGELOG.md carries entries under `## [Unreleased]`
+# passes rules 1 and 3 with a line saying the version waits for the release; one with no entry
+# there is refused, asking for them. Rules 2 and 4 still hold for a version that did change. The
+# release itself runs without the flag, so what it publishes is versioned: without it, a shipped
+# change whose CHANGELOG.md still holds entries under `## [Unreleased]` is refused even at a version
+# above the base, because the release must run prepare to move them under its version.
+#
+# Usage: check-version-bump.sh [--base <ref>] [--head <ref>] [--in-flight <ref>]... [--allow-unreleased] [--plugin-dir <dir>]
 #        exit 0 ok, 1 violation, 2 usage
 set -u
-BASE="origin/master"; HEAD_REF="HEAD"; PLUGIN_DIR="$(cd "$(dirname "$0")/.." && pwd)"; IN_FLIGHT=""
+BASE="origin/master"; HEAD_REF="HEAD"; PLUGIN_DIR="$(cd "$(dirname "$0")/.." && pwd)"; IN_FLIGHT=""; ALLOW_UNRELEASED=""
 VB_HELPER="$PLUGIN_DIR/skills/update/scripts/update-plugin.py"; export VB_HELPER
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -53,6 +61,7 @@ while [ $# -gt 0 ]; do
     --in-flight) [ $# -ge 2 ] && [ -n "$2" ] || { echo "check-version-bump: --in-flight needs a value" >&2; exit 2; }
       IN_FLIGHT="$IN_FLIGHT$2
 "; shift 2 ;;
+    --allow-unreleased) ALLOW_UNRELEASED=1; shift ;;
     -h|--help) awk 'NR>1 && !/^#/{exit} NR>1{print}' "$0"; exit 0 ;;
     *) echo "check-version-bump: unknown argument: $1" >&2; exit 2 ;;
   esac
@@ -103,7 +112,7 @@ EOF
 done <<EOF
 $IN_FLIGHT
 EOF
-export VB_MB="$MB" VB_HEAD="$HEAD_REF" VB_IN_FLIGHT="$IN_FLIGHT_BASES"
+export VB_MB="$MB" VB_HEAD="$HEAD_REF" VB_IN_FLIGHT="$IN_FLIGHT_BASES" VB_ALLOW_UNRELEASED="$ALLOW_UNRELEASED"
 python3 - <<'PY'
 import importlib.util, json, os, re, subprocess, sys
 MB, HEAD = os.environ["VB_MB"], os.environ["VB_HEAD"]
@@ -149,8 +158,26 @@ def shipped_since(start):
     return files
 shipped = shipped_since(MB)
 bumped = head_v != base_v
+listed = lambda files: ", ".join(files[:8]) + (" …" if len(files) > 8 else "")
+def unreleased_entries():
+    # The lines under `## [Unreleased]` up to the next version heading that are entries.
+    text = sh("show", "%s:./CHANGELOG.md" % HEAD)
+    m = re.search(r"^## \[Unreleased\][^\n]*\n(.*?)(?=^## \[|\Z)", text, re.M | re.S)
+    return [l for l in (m.group(1).splitlines() if m else []) if re.match(r"\s*[-*] \S", l)]
+entries = unreleased_entries()
+waits = bool(os.environ.get("VB_ALLOW_UNRELEASED")) and bool(entries)
+if shipped and entries and not os.environ.get("VB_ALLOW_UNRELEASED"):
+    problems.append("%d CHANGELOG %s under `## [Unreleased]` at %s: the release must run prepare "
+                    "to move them under its version" % (len(entries), "entry still waits" if len(entries) == 1 else "entries still wait", head_v))
 if shipped and not bumped:
-    problems.append("shipped files changed without a version bump (still %s): %s" % (head_v, ", ".join(shipped[:8]) + (" …" if len(shipped) > 8 else "")))
+    if waits:
+        print("unreleased: %d shipped file(s) changed at %s, with their CHANGELOG entries under [Unreleased]; "
+              "the version is prepared once, at the release" % (len(shipped), head_v))
+    elif os.environ.get("VB_ALLOW_UNRELEASED"):
+        problems.append("shipped files changed with no CHANGELOG entry under `## [Unreleased]` (still %s): %s — "
+                        "write this change's entries there; the version is prepared at the release" % (head_v, listed(shipped)))
+    else:
+        problems.append("shipped files changed without a version bump (still %s): %s" % (head_v, listed(shipped)))
 if bumped and semver(head_v) and semver(base_v) and semver(head_v) <= semver(base_v):
     problems.append("version went from %s to %s — it must increase" % (base_v, head_v))
 if bumped and semver(head_v):
@@ -168,9 +195,12 @@ for line in os.environ.get("VB_IN_FLIGHT", "").splitlines():
     if not semver(ref_v) or not semver(head_v):
         continue
     ref_shipped = shipped_since(ref_mb)
-    if ref_shipped and semver(head_v) <= semver(ref_v):
+    if ref_shipped and semver(head_v) <= semver(ref_v) and waits:
+        print("in flight: %s at %s; the release prepares the version above it (%d shipped file(s) since its merge base)"
+              % (ref, ref_v, len(ref_shipped)))
+    elif ref_shipped and semver(head_v) <= semver(ref_v):
         problems.append("%s already carries %s on its way to release, and this change ships files since it (%s): "
-                        "the version must be above %s" % (ref, ref_v, ", ".join(ref_shipped[:8]) + (" …" if len(ref_shipped) > 8 else ""), ref_v))
+                        "the version must be above %s" % (ref, ref_v, listed(ref_shipped), ref_v))
     else:
         print("in flight: %s at %s (%d shipped file(s) since its merge base)" % (ref, ref_v, len(ref_shipped)))
 if bumped:
@@ -197,5 +227,6 @@ if bumped:
 if problems:
     for p in problems: print("VERSION-BUMP: " + p)
     sys.exit(1)
-print("ok version %s%s (%d shipped file(s) changed%s)" % (head_v, "" if not bumped else " (bumped from %s)" % base_v, len(shipped), "; no bump required" if not shipped else ""))
+print("ok version %s%s (%d shipped file(s) changed%s)" % (head_v, "" if not bumped else " (bumped from %s)" % base_v, len(shipped),
+      "; no bump required" if not shipped else "; versioned at the release" if waits and not bumped else ""))
 PY

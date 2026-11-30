@@ -18,13 +18,15 @@ as its SKILL.md says (every engine on the production PR, every `releaseOnly` che
 }
 ```
 
+`highRiskEngine` is optional: leave it out and an identical tree gets no review at all.
+
 With `reviewIdenticalTree: false`, `release-review` compares the release head's tree with the tree a full
 review last settled at a pull request into `releaseSource` (the release-train pull request, an
 epic release pull request): `git rev-parse <sha>^{tree}`.
 
-- **Identical** → no merge-gate review on the production pull request. Instead, run ONE pass of
-  `highRiskEngine` (the configured local CLI when it names that engine) scoped to the files the
-  release changes under `highRiskPaths`; none changed → no pass, said so. The pass goes through
+- **Identical** → no review on the production pull request. Only when `highRiskEngine` is set,
+  run ONE pass of it (the configured local CLI when it names that engine) scoped to the files the
+  release changes under `highRiskPaths`; unset, or none changed → no pass, said so. The pass goes through
   `review-gate.py` `engine` and `round` (`review` step 3): exit 2 STOPS, never PRE-SHIP RESUME. Its findings take the
   usual route (verify, fix on the release branch under the fix-exclusion check, reply). Then
   invoke `review` in PRE-SHIP RESUME mode (no review cycle): it marks the pull request ready and
@@ -59,8 +61,8 @@ the fast one-offs brought, NOT the commits a merged, reviewed release pull reque
 those in the scope manifest as already reviewed, with their pull request numbers). CI still runs
 once over the whole train. With `releaseTrain.reviewEveryLanding` true, the one-offs that landed
 with a review receipt are already reviewed too (`release-branch.md` §1 step 4r), and the train pull
-request's settled tree is the reviewed tree this file's identical-tree rule compares with: the
-production pull request's one `highRiskEngine` pass still runs.
+request's settled tree is the reviewed tree this file's identical-tree rule compares with (the
+one `highRiskEngine` pass still runs when that key is set).
 
 ## Cited by
 

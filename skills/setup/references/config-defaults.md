@@ -104,7 +104,7 @@ repository that cannot safely use them — and `autoRelease` is the profile's, s
   gate, this is a release with nobody's hand on it, and the owner must hear that from setup rather
   than discover it from a deploy.
 - **`fastStoryMerges.enabled`** — under `standard` and `extended`, write `true` when
-  `verify.test` and `verify.typecheck` are set; the full suite is available for the epic boundary,
+  `verify.test` and `verify.typecheck` are set; the full suite is available for the release boundary,
   while story gates use the profile's narrower width. Under `prototype`, `verify.typecheck` is
   enough. Every fast story still gets the built-in risk screen and exact-tree verification
   receipt; a local CLI is an optional targeted support engine, not a routine merge precondition.
@@ -619,7 +619,7 @@ writing or changing the block.
 
 | Key | Shape | Absent means |
 | --- | --- | --- |
-| `presence` | `null`, or `{ "command"?: "…", "intervalMinutes"?: 5 }` | the built-in reporter: every session reports its live status to DevStride with the API key the machine's DevStride connection carries (else the session reporter credential a browser sign-in sets up; nothing runs with neither) |
+| `presence` | `null`, or `{ "command"?: "…", "intervalMinutes"?: 5 }` | the built-in reporter: every session reports its live status to DevStride with the API key the machine's DevStride connection carries (or the credential of the organization the machine is enrolled in, /devstride:machine enroll; nothing runs with neither) |
 
 - **`null` switches the repository off**, the built-in reporter and any command alike;
   `DEVSTRIDE_PRESENCE=0` in the environment switches a whole machine off. Nothing else does.

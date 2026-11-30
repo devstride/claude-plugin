@@ -103,7 +103,7 @@ passing answer per contract. The value's class decides what happens:
 | `stop` | failed | stops, kind `failed` |
 | `ask` | waiting | stops, kind `needs-person`; the detail is the question |
 | `confirm` | waiting | stops, kind `needs-person`, with `confirm` true; the reason is the verdict line |
-| `rewind:<contract>` | done | runs again, in order, the nearest earlier step of that contract and every step after it, then this one; what relied on them is asked again |
+| `rewind:<contract>` | done | runs again the nearest earlier step of that contract, the later steps whose proof no longer holds, then this one |
 | `park` | parked (a gate, or a checkpoint the run waits for) or open (a checkpoint it does not), with its gate kept | is parked until a person answers the gate in the tracker; after an open checkpoint it goes on |
 | `end:<outcome>` | done | ends with that outcome |
 
@@ -142,18 +142,24 @@ with a `gateAnswer` for a run that is not parked is refused (`not-parked`).
 
 ## Going back
 
-A `rewind:<contract>` verdict runs again the nearest earlier step of that contract and every step
-after it, up to the step that answered. The step it goes back to always runs and stops on failure
-(`start` refuses any other, `rewind-not-always`). For each step in between:
+A `rewind:<contract>` verdict runs again the nearest earlier step of that contract, then the steps
+after it that its answer touches, up to the step that answered. The step it goes back to always
+runs and stops on failure (`start` refuses any other, `rewind-not-always`). For each step in between:
 
 | The step | After the rewind |
 |---|---|
 | Switched off | Stays off |
+| Passed, its proof bound to the tree, patch or story | Kept while that proof holds and no step it requires answered differently; else runs again |
+| Passed, with no proof binding (every release step) | Runs again |
 | Conditional | Its condition is decided again when the run reaches it, from the facts passed then; it may be skipped this time, or run although it was skipped before |
 | Failed and carried on past (`onFail` `continue`) | Runs again; the old failure no longer counts and leaves `continuedPastFailures` unless it fails again |
 | A gate, or a checkpoint the run waits for | Asked again as a new attempt, whatever was answered before: the approval was for what the rewind replaced |
 | A checkpoint the run does not wait for | Left exactly as it is, open or answered; it is never asked twice |
 | A step whose verdict recorded the run's outcome | Its record is dropped until it answers again |
+
+A bound step recorded again with its last accepted verdict, on a proof that still holds
+(bookkeeping files left out), changes nothing: the steps after it keep their results. A step with
+no proof binding never counts as answering the same.
 
 ## Counting a step's re-issues
 

@@ -57,6 +57,12 @@ Nothing is released by hand in this repository. The work happens in the source, 
   changes that ship in one release add up to one version: the first bumps it, the later ones add
   their entries under the same heading. `scripts/check-version-bump.sh` fails a shipped change
   that carries no bump.
+- **Or the release prepares it, once.** A source that batches many changes into each release can
+  leave the version to the release: each change writes only its entries under `## [Unreleased]`
+  and is checked with `check-source.sh --allow-unreleased`, which passes a shipped change at the
+  version it has while its entries wait there (and refuses one with none). The release then
+  prepares the version once, as above, and is checked without the flag, so what it publishes is
+  always versioned.
 - **The source's production release publishes it.** When a production release of the source
   changed plugin files, the publisher checks the exported directory once more (the public-hygiene
   scan, the version rule and its own fixed checks on the release commit's text; the full

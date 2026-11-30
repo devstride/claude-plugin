@@ -36,7 +36,7 @@ script's header. `pr` and `review` own the draft hold, the engines and the one r
    `release-branch.md` §3 first: a migration or deploy-configuration fix leaves the train and
    goes to the source by its own pull request. With step 4's receipts, every fix is itself a
    direct commit: run the script again on the final head before the ready flip, and anything new
-   it lists joins the review.
+   it lists joins the review. After the flip, a red-CI repair follows `review`'s `ci-settle.md`.
 6. **A late landing** (§1 step 4a; each progress report fetches the train and names any).
    - `"restart"`: `review` stops with `LATE-ARRIVAL`, the pull request still a draft. Absorb as
      4a says (the exclusion check over the new train work only, the merge with 4a's exact

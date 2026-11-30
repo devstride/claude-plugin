@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""The one place this plugin finds a machine's DevStride API key, and the one way it calls a
-DevStride tool outside the model — standard library only, importable, no command line.
+"""The one place this plugin finds a machine's DevStride API key, and the one way it calls DevStride
+outside the model — standard library only, importable, no command line.
 
 An agentic machine reports with one DevStride credential: the API key its DevStride connection
-carries, else (for the session reporter only) its session reporter credential. The session reporter (hooks/presence-report.py) and the release clearance provider
-(skills/release/scripts/clearance_core.py) both resolve it here, in one order:
+carries, or (for the session reporter only) the credential of the organization this machine is
+enrolled in (reporter_credential.py, made by /devstride:machine enroll). The session reporter
+(hooks/presence-report.py) and the release clearance provider (skills/release/scripts/clearance_core.py)
+both resolve it here, in one order:
 
   1. the environment: DEVSTRIDE_API_KEY, DEVSTRIDE_API_SECRET, DEVSTRIDE_ORG_ID (and the optional
      DEVSTRIDE_ORG_SLUG and DEVSTRIDE_BASE_URL);
@@ -14,24 +16,32 @@ carries, else (for the session reporter only) its session reporter credential. T
      configuration file, first under the session's own project (each place of `project_places`, in
      order), then at user level. Its address and its three required headers are taken together
      from that one entry, never mixed with another source.
-  4. only for a caller that asks (`reporter=True`: the session reporter and its readiness check),
-     the machine's session reporter credential (reporter_credential.py): a narrow key DevStride
-     refuses on every route but the session presence report and the stop check. A full key always
-     wins over it, and the release clearance provider never asks for it.
+  4. only for a caller that asks (`reporter=True`: the session reporter, its readiness check and the
+     step runner's reports), the machine's own credential for the session's organization, chosen
+     by the organization rule (machine_choice): a session the machine's supervisor started names
+     its organization (DEVSTRIDE_SUPERVISED_ORG_ID, used only when it is one this machine is
+     enrolled in); a key names its organization, and the machine's credential there is used in its
+     place (the key itself when the machine is not enrolled there); a browser sign-in names none, so
+     a single enrollment whose owner belongs to no other organization is used, and otherwise the
+     organization and person the session's own whoami named (reporter_credential.session_org).
+     DevStride refuses a machine key on every route but the presence report, the stop check and
+     the machine's own record; the release clearance provider never asks for one.
 
 The first step that yields a key, a secret and an organization id wins. Rules for every source: the
 key goes only to an https://api(-<stage>).devstride.(com|dev) host, redirects are refused, every
 call is bounded in time, and no secret is ever printed, logged, put in an error, placed on a
-command line or added to a child's environment. Nothing here writes a file (reporter_credential.py
-writes the reporter's own).
+command line or added to a child's environment. Nothing here writes a file but the one-time copy of
+an older plugin's reporting key (reporter_credential.py writes the machine's own files).
 
 DEVSTRIDE_PLUGIN_TEST_URL (http://127.0.0.1:<port>) exists for the tests only: it replaces the
-base address for a key from the environment or a credentials file, disables proxies, and makes
-the ONLY usable connection entry one whose url is that address plus /mcp. A real connection
-entry is never used while it is set, so the key such an entry carries can never be sent to it.
+base address for a key from the environment, a credentials file or a machine credential, disables
+proxies, and makes the ONLY usable connection entry one whose url is that address plus /mcp. A real
+connection entry is never used while it is set, so the key such an entry carries can never be sent
+to it. DEVSTRIDE_PLUGIN_TEST_APP_URL, also tests-only and of the same shape, is the web app's
+address while it is set (else the tests-only address itself).
 
-The network modules are imported only by `call_tool`: the presence hook imports this file on
-every hook event to ask whether a key exists, and must not pay for them.
+The network modules are imported only by `call_tool` and `call_api`: the presence hook imports this
+file on every hook event to ask whether a key exists, and must not pay for them.
 """
 import json
 import os
@@ -49,7 +59,14 @@ CONFIG_LIMIT = 16 * 1048576
 HEADERS = {"DEVSTRIDE_API_KEY": "x-devstride-api-key", "DEVSTRIDE_API_SECRET": "x-devstride-api-secret",
            "DEVSTRIDE_ORG_ID": "x-devstride-organization-id", "DEVSTRIDE_ORG_SLUG": "x-devstride-organization-slug"}
 # readiness words: where a complete key was found, or why none was
-READY_WORDS = ("environment", "file", "connection-project", "connection-user", "session-reporter")
+READY_WORDS = ("environment", "file", "connection-project", "connection-user", "machine")
+# why a machine with credentials still cannot report a session (reporter only): it is enrolled, but
+# the session's organization is not known yet, the session's whoami named an organization it is not
+# enrolled in, or a person other than the credential's owner
+UNRESOLVED_WORDS = ("needs-organization", "not-enrolled-here", "other-person")
+TEST_APP_ENV = "DEVSTRIDE_PLUGIN_TEST_APP_URL"
+SUPERVISED_ENV = "DEVSTRIDE_SUPERVISED_ORG_ID"
+API_PATH_RULE = re.compile(r"^/v1/[A-Za-z0-9_.~/-]+\Z")
 
 
 class Problem(Exception):
@@ -67,6 +84,15 @@ class Missing(Problem):
     def __init__(self, names):
         super().__init__("DevStride credentials missing (%s)" % ", ".join(names))
         self.names = list(names)
+
+
+class Unresolved(Missing):
+    """Only for a reporter: the machine is enrolled, but not in a way that may report this session.
+    `word` is one of UNRESOLVED_WORDS; `slug`, `owner` and `user` name what the person is told."""
+
+    def __init__(self, word, slug=None, owner=None, user=None):
+        super().__init__(REQUIRED)
+        self.word, self.slug, self.owner, self.user = word, slug, owner, user
 
 
 class UnsafeFile(Problem):
@@ -335,21 +361,56 @@ def read_credentials_file(path, values):
     return filled
 
 
-def reporter_key(environ):
-    """The session reporter credential's values under the five names, or None. Raises UnsafeFile."""
+def session_of(environ, session=None):
+    """The session a reporter resolves for: the one named, else PRESENCE_SESSION_ID or
+    CLAUDE_CODE_SESSION_ID; None when none is known."""
+    return session or environ.get("PRESENCE_SESSION_ID") or environ.get("CLAUDE_CODE_SESSION_ID") or None
+
+
+def machine_choice(environ, session, key=None):
+    """The organization rule: (the enrollment a session reports with, or None to use `key` itself).
+    Raises Missing when no enrollment and no key exist, Unresolved when an enrollment exists that may
+    not report this session, and UnsafeFile for a machine file that cannot be read safely."""
     import reporter_credential  # imported only by a caller that asks for this source
-    stored = reporter_credential.read(environ)
-    if not stored:
-        return None
-    return {"DEVSTRIDE_API_KEY": stored["apiKey"], "DEVSTRIDE_API_SECRET": stored["secret"],
-            "DEVSTRIDE_ORG_ID": stored["organizationId"], "DEVSTRIDE_ORG_SLUG": stored["organizationSlug"],
-            "DEVSTRIDE_BASE_URL": environ.get("DEVSTRIDE_BASE_URL") or ""}
+    enrollments = reporter_credential.read_all(environ)
+    by_org = dict((e["organizationId"], e) for e in enrollments)
+    supervised = environ.get(SUPERVISED_ENV) or ""
+    if supervised in by_org:
+        return by_org[supervised]  # only ever one this machine is enrolled in; anything else is ignored
+    seen = reporter_credential.session_org(session, environ) if session else None
+    if key:
+        here = by_org.get(key["DEVSTRIDE_ORG_ID"])
+        if here and (not seen or seen["username"] == here["username"]):
+            return here
+        return None  # not enrolled there, or another person's machine: the key itself
+    if not enrollments:
+        raise Missing(REQUIRED)
+    if seen:
+        here = by_org.get(seen["organizationId"])
+        if not here:
+            raise Unresolved("not-enrolled-here", slug=seen["organizationSlug"])
+        if here["username"] != seen["username"]:
+            raise Unresolved("other-person", slug=here["organizationSlug"], owner=here["username"], user=seen["username"])
+        return here
+    if len(enrollments) == 1 and enrollments[0]["ownerHasOtherOrganizations"] is not True:
+        return enrollments[0]  # one organization, one owner who belongs to no other: it cannot be wrong
+    raise Unresolved("needs-organization")
 
 
-def credentials(environ, config_path, places, files=(), reporter=False):
+def machine_values(enrollment, base):
+    """A machine credential's values under the five names, with what a report and a message need."""
+    return {"DEVSTRIDE_API_KEY": enrollment["apiKey"], "DEVSTRIDE_API_SECRET": enrollment["secret"],
+            "DEVSTRIDE_ORG_ID": enrollment["organizationId"], "DEVSTRIDE_ORG_SLUG": enrollment["organizationSlug"],
+            "DEVSTRIDE_BASE_URL": base or "", "machineId": enrollment["machineId"], "machineName": enrollment["machine"],
+            "username": enrollment["username"]}
+
+
+def credentials(environ, config_path, places, files=(), reporter=False, session=None):
     """The machine's DevStride key, by the one resolution order: {the five names, "base", "test",
-    "source"}. Raises Missing, UnsafeFile or BadAddress; never returns a partial key. `reporter`
-    adds the session reporter credential as the last source."""
+    "source"}, and for a machine credential also "machineId", "machineName" and "username". Raises
+    Missing (Unresolved for a reporter whose machine may not report this session), UnsafeFile or
+    BadAddress; never returns a partial key. `reporter` adds the machine's own credential, chosen
+    by the organization rule for `session` (else the session the environment names)."""
     try:
         test, bad_test = test_url(environ), None
     except BadAddress as error:
@@ -359,6 +420,7 @@ def credentials(environ, config_path, places, files=(), reporter=False):
     for path in files:
         if isinstance(path, str) and path and not all(values.values()) and read_credentials_file(path, values):
             source = "file"
+    key = None
     missing = [name for name in REQUIRED if not values[name]]
     if missing:
         try:
@@ -367,16 +429,26 @@ def credentials(environ, config_path, places, files=(), reporter=False):
             problem = Missing(missing)
             problem.unsafe = error
             raise problem
-        if not entry and reporter:
-            try:
-                entry, source = reporter_key(environ), "session-reporter"
-            except UnsafeFile as error:
-                problem = Missing(missing)
+        if entry:
+            key = {name: entry.get(name) or "" for name in CREDENTIAL_NAMES}
+        elif not reporter:
+            raise Missing(missing)
+    else:
+        key = values
+    if reporter:
+        try:
+            chosen = machine_choice(environ, session_of(environ, session), key)
+        except UnsafeFile as error:
+            if not key:
+                problem = Missing(REQUIRED)
                 problem.unsafe = error
                 raise problem
-        if not entry:
-            raise Missing(missing)
-        values = {name: entry.get(name) or "" for name in CREDENTIAL_NAMES}
+            chosen = None  # a key still reports; the machine's files are doctor's to explain
+        if chosen:
+            values = machine_values(chosen, (key or {}).get("DEVSTRIDE_BASE_URL") or environ.get("DEVSTRIDE_BASE_URL"))
+            source = "machine"
+    if source != "machine":
+        values = dict(key)
     if bad_test:
         raise bad_test
     base = values["DEVSTRIDE_BASE_URL"] or DEFAULT_BASE
@@ -387,13 +459,17 @@ def credentials(environ, config_path, places, files=(), reporter=False):
     return dict(values, base=base, test=bool(test), source=source)
 
 
-def readiness(environ, config_path, places, files=(), reporter=False):
+def readiness(environ, config_path, places, files=(), reporter=False, session=None):
     """One fixed word, never a value: `environment`, `file`, `connection-project`,
-    `connection-user` or (with `reporter`) `session-reporter` (where a complete key was found), else
-    `unsafe-config` (Claude Code's configuration file, or the reporter's own, cannot be read safely),
-    `bad-address` (a key, but an address that is not a DevStride API host) or `no-key`."""
+    `connection-user` or (with `reporter`) `machine` (where a complete key was found), else
+    `unsafe-config` (Claude Code's configuration file, or a machine file, cannot be read safely),
+    `bad-address` (a key, but an address that is not a DevStride API host), one of
+    UNRESOLVED_WORDS (with `reporter`: enrolled, but not in a way that may report this session) or
+    `no-key`."""
     try:
-        return credentials(environ, config_path, places, files, reporter)["source"]
+        return credentials(environ, config_path, places, files, reporter, session)["source"]
+    except Unresolved as error:
+        return error.word
     except Missing as error:
         return "unsafe-config" if getattr(error, "unsafe", None) is not None else "no-key"
     except BadAddress:
@@ -402,11 +478,22 @@ def readiness(environ, config_path, places, files=(), reporter=False):
         return "no-key"
 
 
-def unsafe_reason(environ, config_path, places, reporter=False):
-    """Why the configuration file (or, with `reporter`, the reporter's own) cannot be read safely
-    (an UnsafeFile), else None."""
+def unresolved(environ, config_path, places, reporter=True, session=None):
+    """The Unresolved problem that keeps a reporter from this session (its word and names), else None."""
     try:
-        credentials(environ, config_path, places, reporter=reporter)
+        credentials(environ, config_path, places, reporter=reporter, session=session)
+    except Unresolved as error:
+        return error
+    except Problem:
+        return None
+    return None
+
+
+def unsafe_reason(environ, config_path, places, reporter=False, session=None):
+    """Why the configuration file (or, with `reporter`, a machine file) cannot be read safely (an
+    UnsafeFile), else None."""
+    try:
+        credentials(environ, config_path, places, reporter=reporter, session=session)
     except Missing as error:
         return getattr(error, "unsafe", None)
     except Problem:
@@ -458,6 +545,17 @@ def answer_error(text):
     return Unavailable("DevStride returned an error", detail=text or "")
 
 
+def _opener(test):
+    """A URL opener that follows no redirect, and with the tests-only address uses no proxy."""
+    import urllib.request
+
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *args, **kwargs):
+            return None
+
+    return urllib.request.build_opener(*([NoRedirect()] + ([urllib.request.ProxyHandler({})] if test else [])))
+
+
 def call_tool(name, arguments, creds, timeout=30, attempts=2):
     """POST one JSON-RPC tools/call to the hosted MCP address with the key's headers. Returns the
     answer's data. A network failure or an HTTP 5xx is tried again while attempts remain. Raises
@@ -472,13 +570,7 @@ def call_tool(name, arguments, creds, timeout=30, attempts=2):
     import http.client
     import urllib.error
     import urllib.request
-
-    class NoRedirect(urllib.request.HTTPRedirectHandler):
-        def redirect_request(self, *args, **kwargs):
-            return None
-
-    handlers = [NoRedirect()] + ([urllib.request.ProxyHandler({})] if creds.get("test") else [])
-    opener = urllib.request.build_opener(*handlers)
+    opener = _opener(creds.get("test"))
     reply, answer_headers = None, None
     for attempt in range(1, max(1, attempts) + 1):
         last = attempt >= max(1, attempts)
@@ -504,3 +596,92 @@ def call_tool(name, arguments, creds, timeout=30, attempts=2):
     except Problem as error:
         error.headers = answer_headers
         raise
+
+
+def api_base(environ):
+    """{"base", "test"}: where a call that carries no key yet goes, by the same address rule as a key:
+    the tests-only address, else DEVSTRIDE_BASE_URL, else DevStride's own API. Raises BadAddress."""
+    test = test_url(environ)
+    if test:
+        return {"base": test, "test": True}
+    base = environ.get("DEVSTRIDE_BASE_URL") or DEFAULT_BASE
+    if not BASE_URL_RULE.match(base):
+        raise BadAddress("DEVSTRIDE_BASE_URL must be https://api.devstride.com (or an api-<stage>.devstride.com/.dev host)")
+    return {"base": base, "test": False}
+
+
+def app_base(base, environ):
+    """The web app's address for an API address: the API host's first label with its `api` made
+    `app` (https://api.devstride.com -> https://app.devstride.com, and a stage's api-<stage> host ->
+    its app-<stage> host), the rule both names are built by. Under the tests-only address,
+    DEVSTRIDE_PLUGIN_TEST_APP_URL when set, else the tests-only address itself. Raises BadAddress."""
+    test = test_url(environ)
+    if test:
+        app = environ.get(TEST_APP_ENV) or test
+        if not TEST_URL_RULE.match(app):
+            raise BadAddress("%s must be http://127.0.0.1:<port>" % TEST_APP_ENV)
+        return app
+    if not BASE_URL_RULE.match(base or ""):
+        raise BadAddress("not a DevStride API address")
+    return "https://app" + base[len("https://api"):]
+
+
+def call_api(method, path, body=None, creds=None, timeout=15, attempts=1, environ=None):
+    """One call of a DevStride API route that is not a tool, the one way the plugin makes one. Built
+    as call_tool builds its request: the same address rule, the tests-only address, redirects
+    refused, every call bounded, a network failure or an HTTP 5xx tried again while attempts remain,
+    and no secret in an error. The key travels as the API reads it, `Authorization: Basic` of the key
+    and its secret; `creds` None is for the one public route, sent with no credential to the address
+    `api_base` gives for `environ`. Returns the answer's `data`. Raises Refused (401, 403) or
+    Unavailable (`detail` the server's own message when it gave one)."""
+    import base64
+    import http.client
+    import urllib.error
+    import urllib.request
+    if method not in ("GET", "POST", "DELETE") or not isinstance(path, str) or not API_PATH_RULE.match(path) or ".." in path:
+        raise Unavailable("not a DevStride API route")
+    target = creds if creds else api_base(os.environ if environ is None else environ)
+    headers = {"Accept": "application/json"}
+    if creds:
+        pair = "%s:%s" % (creds["DEVSTRIDE_API_KEY"], creds["DEVSTRIDE_API_SECRET"])
+        headers["Authorization"] = "Basic " + base64.b64encode(pair.encode("utf-8")).decode("ascii")
+    data = None
+    if body is not None:
+        data = json.dumps(body).encode("utf-8")
+        headers["Content-Type"] = "application/json"
+    opener = _opener(target.get("test"))
+    reply = None
+    for attempt in range(1, max(1, attempts) + 1):
+        last = attempt >= max(1, attempts)
+        try:
+            request = urllib.request.Request(target["base"] + path, data=data, headers=headers, method=method)
+            with opener.open(request, timeout=timeout) as response:
+                reply = response.read().decode("utf-8", "replace")
+            break
+        except urllib.error.HTTPError as error:
+            if error.code in (401, 403):
+                raise Refused(error.code)
+            if error.code >= 500 and not last:
+                continue
+            raise Unavailable("DevStride answered HTTP %d" % error.code, detail=_message(error), code=error.code)
+        except (urllib.error.URLError, OSError, http.client.HTTPException):
+            if not last:
+                continue
+            raise Unavailable("DevStride could not be reached", unreachable=True)
+        except ValueError:
+            raise Unavailable("the DevStride address is not a valid URL")
+    try:
+        answer = json.loads(reply) if reply and reply.strip() else {}
+    except ValueError:
+        raise Unavailable("DevStride returned an answer that is not JSON")
+    return answer["data"] if isinstance(answer, dict) and "data" in answer else answer
+
+
+def _message(error):
+    """The server's own one-line message from an HTTP error's body, or ""."""
+    try:
+        found = json.loads(error.read(65536).decode("utf-8", "replace"))
+    except Exception:
+        return ""
+    text = found.get("message") if isinstance(found, dict) else None
+    return scrub(text) if isinstance(text, str) else ""

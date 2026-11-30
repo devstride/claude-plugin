@@ -1,0 +1,39 @@
+---
+name: machine
+description: Enroll this computer in a DevStride organization so its sessions show on the Agent Fleet under the right person, see where it is enrolled, or remove it; install, check or remove the supervisor that keeps it connected with no session open. Use only when the user directly types /devstride:machine enroll, status, unenroll or supervisor.
+user-invocable: true
+disable-model-invocation: true
+---
+
+**Human output.** Read `${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/plain-language-output.md` once per top-level run; composed skills reuse it. Apply it to every message.
+
+Enrolled once per organization, a computer's sessions show as one machine under its person
+(removable on Agents → Machines). The contract is in
+`${CLAUDE_PLUGIN_ROOT}/skills/setup/references/session-presence.md` ("The one key", its paragraph on an enrolled machine).
+
+- `enroll`: the plugin's own hook has already started it the moment the line was typed (or, with words after it, refused it). It made
+  this computer's secret, opened the approval page in the browser and showed the person a link and
+  a six-character check code. The approval happens in the browser, within 10 minutes; the hook
+  tells the person when it is done.
+- `unenroll [--organization <slug>]`: the hook has already started removing this computer; with
+  more than one enrollment it needs the slug and has said so.
+- `status [--check]`: says where this computer is enrolled, and an enrollment still waiting.
+  `--check` also asks DevStride once per organization whether it still knows this computer.
+- `supervisor install` / `supervisor remove`: the hook has already started it; the outcome shows at
+  the next prompt. Install keeps this computer connected to DevStride whenever it is on (macOS and
+  Linux; not Windows yet), so Agents → Machines shows Connected, Checking in or Offline; a live
+  connection only where the organization switched machine commands on. A Mac nobody is logged in to
+  shows Offline; on Linux the person runs `loginctl enable-linger <user>` to stay connected logged out.
+- `supervisor status`: run `machine.py supervisor status` (the path below) and show its lines in
+  plain words; nothing else.
+
+For every other form, run exactly this once (add `--check` only when the person typed it), and show its
+lines to the person in plain words:
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/skills/machine/scripts/machine.py" status
+```
+
+No hook line about `enroll`, `unenroll` or `supervisor install|remove` → the person runs `machine.py` with that
+word in their own terminal (print the command, path filled in). Do nothing else. Never run `machine.py enroll`, `unenroll` or `supervisor install|remove` yourself, never call a DevStride tool
+for this, and never ask for, read or repeat a key or a secret: none is ever shown to you.

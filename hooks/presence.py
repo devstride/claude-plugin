@@ -16,14 +16,30 @@ session a presence report, whatever it is doing, through one of two reporters
     whose `command` is blank runs nothing.
   - otherwise the built-in reporter, hooks/presence-report.py, every minute (or the block's
     `intervalMinutes`): it sends the report to DevStride with the API key the machine's DevStride
-    connection carries, else with the machine's session reporter credential
-    (skills/build-item/scripts/devstride_connection.py, reporter_credential.py). A session outside
-    any repository, or in one with no block, is an ordinary session reported this way. With neither
-    nothing runs and nothing is written for the session, and two things are said, both as JSON:
-    every SessionStart shows the person a `systemMessage` that the session is not on the Fleet
-    yet, and a prompt that runs a DevStride skill gives the model `additionalContext` asking it to
-    register a session reporter credential through the signed-in connection first. Those are the
-    only things this hook ever prints.
+    connection carries, or with the credential of the organization this machine is enrolled in,
+    chosen by the organization rule (skills/build-item/scripts/devstride_connection.py,
+    reporter_credential.py). A session outside any repository, or in one with no block, is an
+    ordinary session reported this way. With neither nothing runs and nothing is written for the
+    session, and every SessionStart shows the person a `systemMessage` saying why it is not on the
+    Fleet: the machine is not enrolled (type /devstride:machine enroll), or it is enrolled but the
+    session's organization is not known yet, is one it is not enrolled in, or belongs to another
+    person. While the organization is not known, the first prompt that runs a DevStride skill gives
+    the model `additionalContext` asking for one read-only whoami call; its PostToolUse result
+    (tool `mcp__devstride__whoami`, or `mcp__plugin_devstride_devstride__whoami` for the plugin's own
+    server) is kept as the session's organization and person (reporter_credential.session_org),
+    whatever asked for it.
+
+  /devstride:machine enroll | unenroll | supervisor install | supervisor remove, typed by a person
+    (UserPromptSubmit, matched whole and anchored), in a session a person is at: the hook starts the
+    work itself, in milliseconds, through skills/machine/scripts/machine.py (enroll: the machine's id,
+    a 32-byte secret kept owner-only and the approval link, then the detached waiting process;
+    unenroll: the detached removal; supervisor install or remove: the detached setup or removal of
+    the background supervisor that keeps the machine connected), and shows the person one
+    `systemMessage` line. The agent calls no tool and holds no secret. In a session
+    with nobody at it (`unattended`, below) it starts nothing and says so. The line an enrollment's
+    end leaves (reporter_credential.leave_notice) is shown at the next SessionStart, UserPromptSubmit
+    or PostToolUse of a session a person is at. These lines are the only things this hook prints, all
+    in one JSON object per event.
 
 The contract: skills/setup/references/session-presence.md.
 
@@ -137,7 +153,7 @@ The contract: skills/setup/references/session-presence.md.
            or "working" and every 60 while it is "waiting" (every 15 in any of the three while this
            machine keeps a stop, so its end is heard as fast), first at its first wake, in either
            reporter mode, wherever the machine's DevStride connection carries a key or the machine
-           has a session reporter credential (with neither it is not run). The reporter keeps the answer on this machine
+           has a credential for the session's organization (with neither it is not run). The reporter keeps the answer on this machine
            (skills/build-item/scripts/session_stop.py), where hooks/stop-gate.py refuses the
            session's tool calls and prompts; an error or a timeout changes nothing, and its exit
            code 3 quiets the check for 30 minutes. A session with a person at it is never
@@ -160,6 +176,8 @@ The contract: skills/setup/references/session-presence.md.
            its exit code 4, a timeout or an error (unreachable, busy) 2 minutes ahead; until then nothing is
            sent for the session, and exit code 0 removes it. A repository command's exit code never does. It exports
            PRESENCE_EVENT (start|beat|end), PRESENCE_STATE, PRESENCE_SESSION_ID, PRESENCE_MACHINE,
+           PRESENCE_MACHINE_UID (the id the computer made for itself) and PRESENCE_MACHINE_ID (the
+           machine record the session reports with; empty when it reports with a key of its own),
            PRESENCE_CHECKOUT (the repository root; empty outside a repository, as PRESENCE_BRANCH and
            PRESENCE_ITEM then are), PRESENCE_BRANCH, PRESENCE_ITEM (an item number the branch name carries,
            else empty), PRESENCE_PLUGIN_VERSION (the version of the code sending this report, hook
@@ -170,6 +188,8 @@ The contract: skills/setup/references/session-presence.md.
            PRESENCE_BUSY_SINCE (epoch milliseconds, digits only: the earliest start of a call still
            open, or the background mark when earlier or alone; empty when neither, and on `end`), and
            CLAUDE_CODE_SESSION_ID and CLAUDE_PID so the repository can resolve the session's name.
+           The keeper also starts machine.py refresh, detached, at its first wake and every hour after,
+           when an enrollment's stored answer is a day old.
 
 DEVSTRIDE_PRESENCE_MINUTE (seconds in a keeper minute, default 60) exists for the tests only.
 Records: ${XDG_CACHE_HOME:-~/.cache}/devstride-plugin/presence/<session>.json (and the session's
@@ -177,7 +197,7 @@ three lock files), owner-only; another session's files untouched for 7 days are 
 session's start, each under its own lock; nothing is created for a session whose reporting is off
 or whose machine has no key. A record holds `top` (the repository root, null outside one) and `dir`
 (the directory the session works in); no record, marker or log ever holds a key. FAILS OPEN: every
-hook exits 0 and prints nothing but the two no-key notices (a prompt hook's stdout becomes context),
+hook exits 0 and prints nothing but the lines above (a prompt hook's stdout becomes context),
 whatever goes wrong. python3 and the standard library only.
 """
 import calendar
@@ -204,27 +224,37 @@ import session_stop  # noqa: E402  the stop a person asked for, kept by the buil
 REPORTER = os.path.join(os.path.dirname(SCRIPT), "presence-report.py")
 QUIET_REFUSED = 1800     # seconds the built-in reporter stays quiet after a definite refusal
 QUIET_TRANSIENT = 120    # and after a failure that may pass
-NOT_ON_FLEET = ("This session is not on the DevStride Fleet yet. It will be set up the first time you run a "
-                "DevStride skill.")
+NOT_ENROLLED = ("This session is not on the DevStride Fleet: this machine is not enrolled. Type /devstride:machine "
+                "enroll to add it.")
+NEEDS_ORGANIZATION = ("This session is not on the DevStride Fleet yet: it joins once its first DevStride skill shows "
+                      "which organization it works in.")
+NOT_ENROLLED_HERE = "This machine is not enrolled in %s. Type /devstride:machine enroll."
+OTHER_PERSON = ("This session is not on the DevStride Fleet: this machine is enrolled in %s for %s, and this session is "
+                "signed in as %s. Type /devstride:machine enroll.")
+ASK_ORGANIZATION = ("Before the DevStride skill this prompt runs: call the DevStride tool `whoami` once with `include: "
+                    "[\"identity\"]` (read-only), so the DevStride plugin knows which organization this session works in "
+                    "and can show it on the Fleet. It only reads; it needs no comment to the person. Then run the skill as asked.")
+UNREADABLE_WHOAMI = ("DevStride could not read which organization this session works in, so it is not on the Fleet. "
+                     "Give this folder a key connection with /devstride:setup connect.")
+NOBODY_HERE = ("DevStride: /devstride:machine needs a person at this session to approve it in a browser, and this session "
+               "runs with nobody at it, so nothing was started.")
+NOBODY_HERE_SUPERVISOR = ("DevStride: /devstride:machine supervisor needs a person at this session, and this session runs "
+                          "with nobody at it, so nothing was started.")
+STARTED = ("The DevStride plugin's hook has already handled this /devstride:machine command itself (started it, or "
+           "refused it and said why) and shown the person its line. Do not run it again: run nothing for it but the "
+           "skill's status step.")
 # A prompt that runs a DevStride skill: it begins `/devstride:`, anchored like the session gate's test, and
 # never `/ds:` (installed through the short marketplace entry, the skills still invoke as `/devstride:`).
-# Never setup (connecting a full key is what it is for) or doctor (read-only), which report the missing
-# key themselves.
-SKILL_PROMPT = re.compile(r"\s*/devstride:(?!(?:setup|doctor)\b)[a-z][a-z0-9-]*\b")
-REGISTER_STEPS = (
-    "Before the DevStride skill this prompt runs: this machine's DevStride connection is a browser sign-in with no "
-    "API key, so its sessions are not on the DevStride Fleet. Set up its session reporter credential first, once, "
-    "unless you already tried in this session: (1) run `\"{python}\" \"{script}\" prepare`; it prints "
-    "`FINGERPRINT: <hex>` and `MACHINE: <name>`. (2) Call the DevStride tool `register_session_reporter` with "
-    "`machine` and `fingerprint` exactly as printed. (3) Run `\"{python}\" \"{script}\" finish --key-id <apiKey> "
-    "--org-id <organizationId> --org-slug <organizationSlug> --username <username>` with the values of its answer. "
-    "(4) Say this one line to the person: \"DevStride: this machine now reports its sessions to the Fleet with a "
-    "reporting key named Session reporter \u00b7 <machine>. Revoke it any time under Profile Settings \u2192 API "
-    "Keys.\" If a step fails (the script refuses, or the tool is missing or refuses), say instead, in one line, that "
-    "the session reporter could not be set up and why, in the failing step's own words, and that /devstride:setup "
-    "connect gives this machine a full key instead; do not try again in this session. Never print, ask for or pass "
-    "on a secret: the script keeps it. Then run the skill as asked.")
-
+# Never setup (connecting a full key is what it is for), doctor (read-only) or machine (enrolling is what
+# it is for), which report it themselves.
+SKILL_PROMPT = re.compile(r"\s*/devstride:(?!(?:setup|doctor|machine)\b)[a-z][a-z0-9-]*\b")
+# The line a person types to enroll or remove this machine, or to install or remove its supervisor: whole
+# and anchored, never a mention in a sentence (`supervisor status` only reads, so the skill runs it).
+MACHINE_COMMAND = re.compile(r"\s*/devstride:machine\s+(enroll|unenroll|supervisor\s+(?:install|remove))\b(.*)\Z", re.S)
+MACHINE_ARGS = re.compile(r"^\s*(?:--organization\s+([A-Za-z0-9][A-Za-z0-9_-]{0,99}))?\s*\Z")
+MACHINE_SCRIPT = "skills/machine/scripts/machine.py"  # the /devstride:machine command, relative to the plugin
+WHOAMI_TOOLS = ("mcp__devstride__whoami", "mcp__plugin_devstride_devstride__whoami")
+REFRESH_TICKS = 720      # a keeper's wakes between looks at whether an enrollment's answer is a day old: an hour
 SESSION_ID = re.compile(r"^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$")
 SEMVER = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
 ITEM = re.compile(r"(?:^|[/_.-])(I[0-9]+)(?=$|[/_.-])")
@@ -375,21 +405,144 @@ def repo_top(start):
         here = parent
 
 
-_READINESS = []  # the last readiness word this process resolved, for the no-key notices
+_READINESS = []  # the last readiness word this process resolved, for the notices
+_SESSION = []    # the session this process works for: the organization rule reads what its whoami said
+_SAY = {"system": [], "context": []}  # what this hook event says, printed once as one JSON object
 
 
 def connection_ready(top, place):
-    """Whether the machine's DevStride connection carries a key, for a session in this place. The
-    resolver is imported only here: a hook in a repository that names a command, or a switched-off
-    one, never loads it (a keeper does, for its stop check)."""
+    """Whether this session has a key to report with in this place: the machine's DevStride
+    connection's, or the machine's own credential for the session's organization. The resolver is
+    imported only here: a hook in a repository that names a command, or a switched-off one, never
+    loads it (a keeper does, for its stop check)."""
     try:
         import devstride_connection  # the one place the machine's DevStride key is found
         word = devstride_connection.readiness(os.environ, devstride_connection.config_file(os.environ),
-                                              devstride_connection.project_places(top, place), reporter=True)
+                                              devstride_connection.project_places(top, place), reporter=True,
+                                              session=_SESSION[0] if _SESSION else None)
         _READINESS[:] = [word]
         return word in devstride_connection.READY_WORDS
     except Exception:
         return False
+
+
+def say(system=None, context=None):
+    if system:
+        _SAY["system"].append(system)
+    if context:
+        _SAY["context"].append(context)
+
+
+def flush(event):
+    """Print what this event says: the person's lines as one `systemMessage`, the model's as
+    `additionalContext` (only a prompt's or a tool's hook carries it)."""
+    out = {}
+    if _SAY["system"]:
+        out["systemMessage"] = " ".join(_SAY["system"])
+    if _SAY["context"] and event in ("UserPromptSubmit", "SessionStart", "PostToolUse"):
+        out["hookSpecificOutput"] = {"hookEventName": event, "additionalContext": " ".join(_SAY["context"])}
+    if out:
+        try:
+            sys.stdout.write(json.dumps(out) + "\n")
+            sys.stdout.flush()
+        except OSError:
+            pass
+
+
+def machine_scripts():
+    """skills/machine/scripts/machine.py, loaded only when a person typed its command."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("devstride_machine", os.path.join(PLUGIN_ROOT, MACHINE_SCRIPT))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def machine_command(event, payload):
+    """A person's typed /devstride:machine enroll, unenroll, supervisor install or supervisor remove:
+    started here, never by the agent."""
+    prompt = payload.get("prompt")
+    match = MACHINE_COMMAND.match(prompt) if event == "UserPromptSubmit" and isinstance(prompt, str) else None
+    if not match:
+        return
+    word = " ".join(match.group(1).split())
+    supervisor = word.startswith("supervisor")
+    if unattended(owner_pid()):
+        say(system=NOBODY_HERE_SUPERVISOR if supervisor else NOBODY_HERE, context=NOBODY_HERE_SUPERVISOR if supervisor else NOBODY_HERE)
+        return
+    try:
+        machine = machine_scripts()
+        if supervisor:
+            action = word.split()[1]
+            line = (machine.begin_supervisor(action) if not match.group(2).strip() else
+                    "DevStride: type /devstride:machine supervisor %s on its own." % action)
+        elif match.group(1) == "enroll":
+            line = (machine.begin_enrollment() if not match.group(2).strip() else
+                    "DevStride: type /devstride:machine enroll on its own.")
+        else:
+            args = MACHINE_ARGS.match(match.group(2))
+            line = (machine.begin_unenroll(args.group(1)) if args else
+                    "DevStride: type /devstride:machine unenroll, or /devstride:machine unenroll --organization <slug>.")
+    except Exception as error:
+        why = getattr(error, "text", None) or (str(error) if error.__class__.__name__ == "Refused" else "")
+        line = "DevStride: /devstride:machine %s could not start%s." % (word, (": " + why) if why else "")
+    say(system=line, context=STARTED)
+
+
+def whoami_facts(response, depth=0):
+    """(organization id, organization slug, username) from a whoami result, read defensively: an
+    object, a JSON string, or a list of text blocks holding JSON; None when they are not all there."""
+    if depth > 4:
+        return None
+    if isinstance(response, str):
+        try:
+            return whoami_facts(json.loads(response), depth + 1)
+        except ValueError:
+            return None
+    if isinstance(response, list):
+        for block in response:
+            found = whoami_facts(block.get("text") if isinstance(block, dict) else block, depth + 1)
+            if found:
+                return found
+        return None
+    if not isinstance(response, dict):
+        return None
+    if "content" in response and not isinstance(response.get("organization"), dict):
+        return whoami_facts(response.get("content"), depth + 1)
+    if isinstance(response.get("data"), dict) and not isinstance(response.get("organization"), dict):
+        return whoami_facts(response["data"], depth + 1)
+    org, who = response.get("organization"), response.get("identity")
+    if not isinstance(org, dict) or not isinstance(who, dict):
+        return None
+    found = (org.get("id"), org.get("slug"), who.get("username"))
+    return found if all(isinstance(v, str) and v for v in found) else None
+
+
+def note_whoami(event, payload, sid):
+    """Keep the organization and person a session's own whoami named, whatever asked for it."""
+    if event != "PostToolUse" or payload.get("tool_name") not in WHOAMI_TOOLS:
+        return False
+    found = whoami_facts(payload.get("tool_response"))
+    if not found:
+        return False
+    import reporter_credential
+    return reporter_credential.note_session_org(sid, found[0], found[1], found[2])
+
+
+def show_notice(event):
+    """The line an enrollment's end left, shown once to a person (never in a session nobody is at)."""
+    if event not in ("SessionStart", "UserPromptSubmit", "PostToolUse"):
+        return
+    try:
+        cache = os.environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache")
+        if not os.path.lexists(os.path.join(cache, "devstride-plugin", "machine-notice.json")):
+            return  # the common case, with no import (reporter_credential.NOTICE_NAME is this name)
+        import reporter_credential
+        if unattended(owner_pid()):
+            return
+        say(system=reporter_credential.take_notice())
+    except Exception:
+        pass
 
 
 def decide(top, place, check_key=True):
@@ -411,31 +564,46 @@ def marker_path():
     return os.path.join(cache_dir(), "presence-no-key")
 
 
-def no_key_notice(event, reason, prompt=""):
-    """The only things this hook prints, both only when there is truly no key (an address that is
-    not DevStride's, or a file that cannot be read safely, is doctor's to explain): at every
-    SessionStart, a line shown to the person; at a prompt that runs a DevStride skill, the steps
-    that register this machine's session reporter credential, for the model."""
+def no_key_notice(event, reason, prompt="", sid=None, top=None, place=None):
+    """Why this session is not on the Fleet, only when that is the reason nothing reports it (an
+    address that is not DevStride's, or a file that cannot be read safely, is doctor's to explain): at
+    every SessionStart, a line for the person; at the first prompt that runs a DevStride skill while
+    the session's organization is not known, the one whoami call it needs, for the model."""
     try:
         if os.path.lexists(marker_path()):
             os.unlink(marker_path())
     except OSError:
         pass
-    if reason != "no-key" or _READINESS[-1:] != ["no-key"]:
+    word = _READINESS[-1] if _READINESS else None
+    if reason != "no-key" or word not in ("no-key", "needs-organization", "not-enrolled-here", "other-person"):
         return
     if event == "SessionStart":
-        notice = {"systemMessage": NOT_ON_FLEET}
-    elif event == "UserPromptSubmit" and isinstance(prompt, str) and SKILL_PROMPT.match(prompt):
-        script = os.path.join(PLUGIN_ROOT, "skills/build-item/scripts", "reporter_credential.py")
-        notice = {"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext":
-                  REGISTER_STEPS.format(python=sys.executable or "python3", script=script)}}
-    else:
-        return
+        say(system=unresolved_line(word, top, place))
+    elif (event == "UserPromptSubmit" and word == "needs-organization" and isinstance(prompt, str)
+          and SKILL_PROMPT.match(prompt)):
+        import reporter_credential
+        if reporter_credential.ask_once(sid):
+            say(context=ASK_ORGANIZATION)
+
+
+def unresolved_line(word, top, place):
+    """The person's line for a readiness word that keeps this session off the Fleet."""
+    if word == "no-key":
+        return NOT_ENROLLED
+    if word == "needs-organization":
+        return NEEDS_ORGANIZATION
     try:
-        sys.stdout.write(json.dumps(notice) + "\n")
-        sys.stdout.flush()
-    except OSError:
-        pass
+        import devstride_connection
+        problem = devstride_connection.unresolved(os.environ, devstride_connection.config_file(os.environ),
+                                                  devstride_connection.project_places(top, place),
+                                                  session=_SESSION[0] if _SESSION else None)
+    except Exception:
+        problem = None
+    if problem is not None and problem.word == "not-enrolled-here":
+        return NOT_ENROLLED_HERE % problem.slug
+    if problem is not None and problem.word == "other-person":
+        return OTHER_PERSON % (problem.slug, problem.owner, problem.user)
+    return NOT_ENROLLED
 
 
 _VERSION = []
@@ -836,10 +1004,12 @@ def report_job(sid, record, event, state, at):
     if not conf:
         return None
     branch = branch_of(top) if top else ""
+    uid, machine_id = machine_ids(sid, top, place)
     env = dict(os.environ)
     env.update({
         "PRESENCE_EVENT": event, "PRESENCE_STATE": state,
         "PRESENCE_SESSION_ID": sid, "PRESENCE_MACHINE": claim_record.machine_name(),
+        "PRESENCE_MACHINE_UID": uid, "PRESENCE_MACHINE_ID": machine_id,
         "PRESENCE_CHECKOUT": top or "", "PRESENCE_BRANCH": branch, "PRESENCE_ITEM": item_of(branch),
         "PRESENCE_PLUGIN_VERSION": own_version(),  # the code sending this report, never the record's
         "PRESENCE_INTERVAL_MINUTES": str(conf["intervalMinutes"]),
@@ -853,6 +1023,37 @@ def report_job(sid, record, event, state, at):
         return "command", conf["command"], top, env
     cwd = next((d for d in (place, top) if d and os.path.isdir(d)), None)  # where the key was looked for
     return "builtin", [sys.executable, REPORTER], cwd, env
+
+
+def machine_ids(sid, top, place):
+    """(the id this computer made for itself, made once when missing; the machine record this session
+    reports with, or "" when it reports with a key of its own). Never raises."""
+    try:
+        import reporter_credential
+        uid = reporter_credential.machine_uid(create=True) or ""
+    except Exception:
+        uid = ""
+    try:
+        import devstride_connection
+        creds = devstride_connection.credentials(os.environ, devstride_connection.config_file(os.environ),
+                                                 devstride_connection.project_places(top, place), reporter=True,
+                                                 session=sid)
+        machine_id = (creds.get("machineId") or "") if creds["source"] == "machine" else ""
+    except Exception:
+        machine_id = ""
+    return uid, machine_id
+
+
+def maybe_refresh():
+    """Start machine.py refresh, detached, when an enrollment's stored answer is a day old."""
+    try:
+        import reporter_credential
+        if any(reporter_credential.refresh_due(e) for e in reporter_credential.read_all()):
+            portable.spawn_detached([sys.executable, os.path.join(PLUGIN_ROOT, MACHINE_SCRIPT),
+                                     "refresh"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                    stderr=subprocess.DEVNULL, close_fds=True)
+    except Exception:
+        pass
 
 
 def quiet_until(record):
@@ -887,6 +1088,7 @@ def run_command(sid, record, event, state, at):
 def send(event, state, sid, incarnation, sequence, at):
     """Run the session's reporter once: one report at a time, only for the record that queued it,
     and only when no newer report has already been sent."""
+    _SESSION[:] = [sid]
     if event not in EVENTS or state not in STATES:
         return
     fd = lock(sid, "send", True)
@@ -930,6 +1132,17 @@ def hook():
     event, sid = payload.get("hook_event_name"), payload.get("session_id")
     if event not in FIRST + LATER or not isinstance(sid, str) or not SESSION_ID.match(sid):
         return
+    _SESSION[:] = [sid]
+    try:
+        report_hook(event, sid, payload)
+    finally:
+        flush(event)
+
+
+def report_hook(event, sid, payload):
+    machine_command(event, payload)
+    learned = note_whoami(event, payload, sid)
+    show_notice(event)
     if event == "Notification" and payload.get("notification_type") not in NOTICES:
         return  # only a prompt waiting on the person, or the idle prompt, says anything about the session
     if event == "SessionStart" and payload.get("source") == "compact":
@@ -938,16 +1151,21 @@ def hook():
     top = repo_top(cwd)
     place = os.path.realpath(cwd)  # the directory the session works in, inside a repository or not
     here, reason = decide(top, place)
-    no_key_notice(event, reason, payload.get("prompt"))
+    no_key_notice(event, reason, payload.get("prompt"), sid, top, place)
+    if learned and not here and reason == "no-key" and _READINESS[-1:] in (["not-enrolled-here"], ["other-person"]):
+        say(system=unresolved_line(_READINESS[-1], top, place))  # the whoami just named where it cannot report
+    elif (not learned and event == "PostToolUse" and payload.get("tool_name") in WHOAMI_TOOLS and not here
+          and _READINESS[-1:] == ["needs-organization"]):
+        say(system=UNREADABLE_WHOAMI)
     peek = load(sid)
     if not here and not (peek and settings(peek.get("top"), peek.get("dir"))):
         return  # nothing to report, and nothing written
-    # The one later event that may open a record: the session's start and prompt came before the
-    # machine had any key, and this session has since registered the session reporter credential
-    # (the registration steps run inside a turn). Without it the session stays off the Fleet until
-    # its next prompt, and a one-prompt run never shows at all.
+    # The one later event that may open a record: the session's start and prompt came before it could
+    # report, and the machine's own credential now reports it (its whoami named the organization, or
+    # the machine was enrolled during the turn). Without it the session stays off the Fleet until its
+    # next prompt, and a one-prompt run never shows at all.
     opens = event in LATER and event != "SessionEnd" and peek is None and bool(here) \
-        and _READINESS[-1:] == ["session-reporter"]
+        and _READINESS[-1:] == ["machine"]
     if event in LATER and not opens and (peek is None or peek.get("state") == "ended"):
         return  # never reported here, or already ended
     version = own_version()
@@ -960,7 +1178,9 @@ def hook():
     # every `ps` runs here, before the state lock is taken
     owner = owner_pid() if event in FIRST or opens else 0
     owner_started = started(owner) if owner else 0
-    alone = event == "SessionStart" and bool(owner) and unattended(owner)
+    # read where the session starts, or wherever it first shows (a machine enrolled, or an organization
+    # named, after it started): a stop then ends it
+    alone = (event == "SessionStart" or peek is None) and bool(owner) and unattended(owner)
     with state_lock(sid):
         now = time.time()
         record = load(sid)
@@ -1060,7 +1280,7 @@ def confirmed(record):
 def stop_check(sid, record, wait=STOP_CHECK_TIMEOUT, let_finish=False):
     """Ask DevStride once whether a person stopped this session: the built-in reporter's stop-sync,
     which keeps the answer on this machine. It runs in either reporter mode, wherever the machine's
-    DevStride connection carries a key or the machine has a session reporter credential. Returns the
+    DevStride connection carries a key or the machine has a credential for the session's organization. Returns the
     reporter's exit code; None when it did not run (neither), could not be started or did not finish within `wait` seconds. A reporter still running
     then is ended, which changes nothing, unless `let_finish` leaves it to keep its answer when it
     comes (it runs in a group of its own, its output discarded)."""
@@ -1120,6 +1340,7 @@ def interrupt(record, peek, mark, idle=False):
 
 
 def keeper(sid):
+    _SESSION[:] = [sid]
     if load(sid) is None:
         return  # no session to keep
     # A check that a keeper runs (keeper_running, here or in a test) holds the lock for a moment, so
@@ -1142,6 +1363,8 @@ def keeper(sid):
         while fd is not None:
             time.sleep(tick)
             ticks, unchecked, quiet = ticks + 1, unchecked + 1, max(0, quiet - 1)
+            if ticks % REFRESH_TICKS == 1:
+                maybe_refresh()  # at the first wake, then every hour: a day-old answer about the machine's owner
             peek = load(sid) or {}
             every = STOP_CHECK_TICKS.get(peek.get("state"))
             if every and session_stop.read(sid) is not None:

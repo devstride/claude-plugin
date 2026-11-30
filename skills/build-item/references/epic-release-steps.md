@@ -35,9 +35,12 @@ With `claims` set, the release is declared as
   conflicts STOP. Push. `/devstride:pr` then opens the pull request from this named branch.
 - **One verification plan for the merged tree**: aggregate story receipts, invalidating only what the
   refresh or combined tree changed. A `verify.typecheck`/`test`/`lint` command the PR workflows run
-  exactly is not run locally; a required command CI lacks runs once as a pre-ship check on the final
-  reviewed head; `preShipChecks` stay local; a firing `verify.skipDuringStoryBuilds` entry stays
-  cloud-only. Record where each runs; never infer coverage from a job name.
+  exactly is not run locally, and neither is one that the release target's own pull request into
+  the base branch runs exactly in CI (the release train's, when the train is the release target):
+  that run is its one run per release. A required command no pull request on the way to the base
+  branch runs in CI runs once as a pre-ship check on the final reviewed head; `preShipChecks` stay
+  local; a firing `verify.skipDuringStoryBuilds` entry stays cloud-only. Record where each runs,
+  read from the workflow files; never infer coverage from a job name.
 - **Step records**: for each story of the unit, read its runs from the tracker
   (`list_item_workflow_runs`) and hand the answer to the runner's `judge` with the item. List every
   story whose verdict is not `complete` under `Step records` in the pull request body, with the

@@ -27,8 +27,10 @@ this step follows unchanged.
 4. `close-out`: pass `DONE` or `PARTIAL` through; anything else → `POST-DEPLOY CLOSE-OUT:
    PARTIAL` with the reason and what is left.
 5. Then its evidence lines, each naming its command. A `CLOSE-OUT OWED: <list>` line, which the
-   skill prints last, is kept verbatim as the FIRST evidence line, right under the verdict: a long
-   report is cut short from its end when recorded, so the owed accounting is never lost.
+   skill prints last, is kept verbatim as the FIRST evidence line, right under the verdict, and
+   each `SIDE STEP FAILED: <name> — <what was done>` line right after it: a long report is cut
+   short from its end when recorded, so neither the owed accounting nor a failed side step is
+   lost.
 
 This step does not interpret health, decide a rollback or send anything. The stop-and-ask
 decisions — `FAIL` stops the release for a rollback decision, `NOT RUN` asks whether to proceed —

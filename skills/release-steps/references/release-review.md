@@ -24,8 +24,9 @@ and what happens to findings are
    when it carries one, else a bare profile word the run was started with,
    else config `profile` (unknown: `standard`), else `extended`, announced with its source. It never loosens this step — unless `release.productionReview` is set: then
    read `${CLAUDE_PLUGIN_ROOT}/skills/release/references/review-once.md` first; it decides how
-   much of this step runs (an identical tree: one `highRiskEngine` pass over the high-risk paths,
-   then the hold is discharged by the `pre-ship-resume` step, which marks the pull request ready).
+   much of this step runs (an identical tree: no review, or one `highRiskEngine` pass over the
+   high-risk paths when that key is set, then the hold is discharged by the `pre-ship-resume`
+   step, which marks the pull request ready).
 5. **Invoke `review`, declaring it DRIVEN**, with `review-moment: production-release`,
    `release-branch: true` on a release branch, critical merge-gate routing, the scope manifest
    from the delta (`git log --first-parent origin/<productionBranch>..<head>` and the merged pull

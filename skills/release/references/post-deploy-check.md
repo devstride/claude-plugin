@@ -65,6 +65,18 @@ depth, a probe result. The skill never narrates a verdict it did not measure: `N
 check that could not be performed (missing credentials, an unreachable endpoint), never a
 substitute for `FAIL`.
 
+## A side step that failed while production is healthy
+
+A check may also do work that production's health does not depend on (publishing a test fixture,
+refreshing a mirror). When only such a side step fails and production is healthy, the verdict is
+`PASS`, and one evidence line per side step, kept right under the verdict (after any `CLOSE-OUT
+OWED` line), names it: `SIDE STEP
+FAILED: <name> — <what was done>`, where what was done is a retry's result or the item it was
+filed as. The skill retries or files it itself; it never turns a side step's failure into `FAIL`
+(a rollback cannot repair it) and never hides it. `release` posts success with the side step in
+the status description, so it never holds the next release, and the recap names it as left to
+do. Whatever later depends on that side step's output checks it there, as it would anyway.
+
 ## Work that waits until after the hand-back (optional `close-out` mode)
 
 Work nothing else waits on — messages owed to customers once the release is live, removing local
@@ -82,7 +94,7 @@ item owed and is reported to the owner. A skill that prints no such line is neve
 | First line | `release` |
 |---|---|
 | `PASS` | Continue to the close-out (scopes `cut-to-deploy` and `merge-and-deploy`: post `success`, then the rest of the owed work). Carry the evidence, and any `CLOSE-OUT OWED` line, into the close-out. |
-| `FAIL` | **STOP.** Surface the evidence and ask the owner for a rollback decision. Never continue to documentation, release notes or the close-out on your own — public text about a release that is being rolled back is the failure this gate exists to prevent. |
+| `FAIL` | **STOP.** Surface the evidence and ask the owner for a rollback decision. Never continue to documentation, release notes or the close-out on your own — public text about a release that is being rolled back is the failure this gate exists to prevent. The owner may instead accept the failure without a rollback, in their own words with a reason (`accept: <reason>`): under the gated scopes (and in a post-deploy-only run) the status then turns success, naming the acceptance, and is recorded on the pull request (`post-deploy-result.md`), so the next release merges on its standing yes; until then the failure holds it. |
 | `NOT RUN` | Report it as this-run degradation ("post-deploy health: not run — <reason>") and ask the owner whether to proceed. Not a pass, not a failure. |
 | Key absent | No invocation. The close-out says **post-deploy health: not configured**. |
 
@@ -92,6 +104,7 @@ configured** are different facts, and a `PASS` a human did not see the evidence 
 ## Cited by
 
 - `skills/post-deploy/SKILL.md` — the `post-deploy-check` step;
-  `skills/release-steps/references/release-close-out.md` — `post-deploy-close-out`.
+  `skills/release-steps/references/release-close-out.md` — `post-deploy-close-out`;
+  `skills/release-steps/references/post-deploy-result.md` — the status each verdict posts.
 - `skills/doctor/SKILL.md` — section 7 (documentation hooks and the post-deploy check).
 - `skills/setup/references/config-defaults.md` — the key's default.

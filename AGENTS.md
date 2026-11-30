@@ -54,8 +54,9 @@ released by that repository's own process, and arrives here when the release tha
 published:
 
 1. **A change to shipped files carries its own version bump** (RELEASING.md has the table), the
-   `CHANGELOG.md` entry and the README's `Current version:` line.
-   `scripts/check-version-bump.sh` fails a shipped change that has none.
+   `CHANGELOG.md` entry and the README's `Current version:` line, unless the source leaves the
+   version to its release (RELEASING.md): then the change carries only its entries under
+   `## [Unreleased]`. `scripts/check-version-bump.sh` fails a shipped change that has neither.
 2. **Every check passes from one command**, `bash scripts/check-source.sh --mode local` (or
    `--mode cloud` on a machine without the `claude` CLI). Its last line is
    `PLUGIN SOURCE: CLEAN` or `PLUGIN SOURCE: FAILED at <step>`.

@@ -134,8 +134,8 @@ ready-flip and settlement. Driven, carry its untracked-deferral list back to the
 ## 2b. Pre-ship checks — the repo's local suites against the final diff
 
 Suites a repo runs LOCALLY at the ship boundary instead of in cloud CI, declared in
-**`preShipChecks`**: call **`pre-ship pr run`** on the final diff, after `verify.test`
-(`PRE-SHIP: NOTHING TO RUN` is an explicit no-op; say so). Their CI check is EXPECTEDLY absent —
+**`preShipChecks`**: call **`pre-ship pr run`** on the final diff, after `verify.test` where it runs
+here (`PRE-SHIP: NOTHING TO RUN` is an explicit no-op; say so). Their CI check is EXPECTEDLY absent —
 never request, rerun or wait on one, or read it as pending. **Never narrow a glob to skip a run** —
 it exists because a change there breaks the check invisibly.
 

@@ -298,8 +298,8 @@ reads `skipping`, or CI is red.**
    `skipDuringStoryBuilds` check that is absent is a gate that never ran.
 5. **Red CI**: *flaky/infra* → `gh run rerun <id> --failed`, ~2 at most; failed to TRIGGER → 7.3's
    ladder. *Real* → reproduce locally, fix. At most TWO code-repair pushes per settle (affected
-   checks re-run); the second still red → STOP, each through step 5, 3–6.5 and 7.1–7.3; safety cycles never
-   reset this ceiling. Re-poll only after the flip at the new SHA.
+   checks re-run); the second still red → STOP. A repair is re-reviewed only as `ci-settle.md`
+   says; safety cycles never reset this ceiling. Re-poll at the new SHA.
 
 ## 8. Settle and report
 

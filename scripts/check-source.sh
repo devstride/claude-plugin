@@ -28,7 +28,11 @@
 # rule reads, which reads commits, not the working tree: a caller that has edited the tree without
 # committing (ds-plugin-release prepare) passes a commit of that tree. `--in-flight <ref>`
 # (repeatable) reaches only the version-bump rule: a branch whose version is already on its way to
-# release, which this change's version must be above (see check-version-bump.sh). `--list` prints
+# release, which this change's version must be above (see check-version-bump.sh).
+# `--allow-unreleased`: a change on its way to a release leaves its version to that release, its
+# CHANGELOG entries waiting under Unreleased, so the version rule passes them and the schema step
+# checks drift but not the release stamps (a new setting or hook may still say `unreleased`; the
+# workflow and registry checks still want real versions). `--list` prints
 # the mode's steps, one `<name><TAB><command>` line each, and runs nothing.
 #
 # Each step prints its name before it runs. The run stops at the first step that fails, and the
@@ -36,18 +40,19 @@
 #   PLUGIN SOURCE: CLEAN
 #   PLUGIN SOURCE: FAILED at <step>
 #
-# Usage: check-source.sh --mode local|cloud [--base <ref>] [--head <ref>] [--in-flight <ref>]... [--list]
+# Usage: check-source.sh --mode local|cloud [--base <ref>] [--head <ref>] [--in-flight <ref>]... [--allow-unreleased] [--list]
 # Exit 0 clean, 1 a step failed, 2 usage.
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-MODE=""; BASE="origin/master"; HEAD_REF=""; LIST=0; IN_FLIGHT=()
-usage() { echo "check-source: $1 (usage: --mode local|cloud [--base <ref>] [--head <ref>] [--in-flight <ref>]... [--list])" >&2; exit 2; }
+MODE=""; BASE="origin/master"; HEAD_REF=""; LIST=0; IN_FLIGHT=(); ALLOW_UNRELEASED=()
+usage() { echo "check-source: $1 (usage: --mode local|cloud [--base <ref>] [--head <ref>] [--in-flight <ref>]... [--allow-unreleased] [--list])" >&2; exit 2; }
 while [ $# -gt 0 ]; do
   case "$1" in
     --mode) [ $# -ge 2 ] || usage "--mode needs a value"; MODE="$2"; shift 2 ;;
     --base) [ $# -ge 2 ] || usage "--base needs a value"; BASE="$2"; shift 2 ;;
     --head) [ $# -ge 2 ] && [ -n "$2" ] || usage "--head needs a value"; HEAD_REF="$2"; shift 2 ;;
     --in-flight) [ $# -ge 2 ] && [ -n "$2" ] || usage "--in-flight needs a value"; IN_FLIGHT+=(--in-flight "$2"); shift 2 ;;
+    --allow-unreleased) ALLOW_UNRELEASED=(--allow-unreleased); shift ;;
     --list) LIST=1; shift ;;
     -h|--help) awk 'NR>1 && !/^#/{exit} NR>1{print}' "$0"; exit 0 ;;
     *) usage "unknown argument: $1" ;;
@@ -85,7 +90,11 @@ step() {
 
 # Steps both modes share.
 neutrality()        { step neutrality bash scripts/check-neutrality.sh; }
-schema()            { step schema python3 scripts/build-config-schema.py --check --release --base "$BASE"; }
+# The release stamps are the release's own check; a change on its way to it keeps the drift check.
+schema() {
+  if [ ${#ALLOW_UNRELEASED[@]} -gt 0 ]; then step schema python3 scripts/build-config-schema.py --check
+  else step schema python3 scripts/build-config-schema.py --check --release --base "$BASE"; fi
+}
 config_keys()       { step config-keys python3 scripts/check-config-keys.py; }
 config_validation() { step config-validation python3 skills/doctor/scripts/validate-config.py scripts/tests/fixtures/config/plugin-repo.json --schema schemas/ds-config.schema.json; }
 # The published allow list (see --base above) written to $1: the base's copy, else the newest
@@ -127,7 +136,7 @@ version_bump() {
   local args=(--base "$BASE")
   [ -n "$HEAD_REF" ] && args+=(--head "$HEAD_REF")
   # ${arr[@]+...}: bash 3.2 under `set -u` treats an empty array as unset
-  step version-bump bash scripts/check-version-bump.sh "${args[@]}" ${IN_FLIGHT[@]+"${IN_FLIGHT[@]}"}
+  step version-bump bash scripts/check-version-bump.sh "${args[@]}" ${IN_FLIGHT[@]+"${IN_FLIGHT[@]}"} ${ALLOW_UNRELEASED[@]+"${ALLOW_UNRELEASED[@]}"}
 }
 
 if [ "$MODE" = local ]; then

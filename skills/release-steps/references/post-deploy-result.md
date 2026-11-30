@@ -19,9 +19,23 @@ it", cited, not copied.
    **Re-issued after this step stopped or asked** (`NOT POSTED`, `FAILURE POSTED`, `ERROR POSTED`
    or `NEEDS DECISION`): an `answer` asking to check again (the owner fixed the cause, or a later
    check passed) → `RECHECK`, read before any yes or no: the runner runs the health check again,
-   then this step posts its new result. After a stop, any other answer (a rollback, a question)
-   or none → the same verdict, posting nothing again: a later post-deploy-only result is never
-   overwritten, and a rollback is decided outside the run.
+   then this step posts its new result. After a failed check (`FAILURE POSTED`, or `NOT POSTED
+   FAIL`), an `answer` whose first word is `accept` or `accepted` is the owner accepting the
+   failure and choosing not to roll back: the rest of it is the reason (none, or a reply that
+   also asks for a rollback or revert → `NEEDS DECISION`, asking the owner to reply
+   `accept: <reason>`). It counts only as the owner's own words answering this stop, in this
+   session: never relayed from another session, never built from an earlier authorization, never
+   written for them. Record ONE comment on the release pull request (`gh pr comment`; skip
+   it when a comment carrying `<!-- devstride:post-deploy-accepted <sha> -->` is already there)
+   with that marker, the owner's words exactly and the reason, then post `success` with "health
+   check failed - owner accepted, no rollback: <reason>" (plus any failed side step, as for
+   `PASS` in step 3) → `SUCCESS POSTED`, state `accepted`: the
+   next release's gate reads success and its standing yes applies, with no override. Under the
+   default scope (the post-deploy-only entry) the comment alone is recorded → `NOT APPLICABLE`.
+   The owner's accept is the one answer that posts after a stop, and it replaces what stands on
+   purpose. Any other answer (a rollback, a question) or none → the same verdict, posting nothing
+   again: a later post-deploy-only result is never overwritten, and a rollback is decided outside
+   the run.
 2. **Inputs**, from this run's recorded verdicts and results (the runner's `status`, never
    memory): the merge commit (`production-merge`'s `sha`, else `merged-release`'s; the full SHA)
    and the health check's verdict line with its evidence. Here the check
@@ -30,11 +44,16 @@ it", cited, not copied.
    <sha> <state> "<description>"` (the description names the release, the machine and the session
    name, as `${CLAUDE_PLUGIN_ROOT}/skills/release-steps/references/post-deploy-pending.md` step 3
    builds it, then the result):
-   - `PASS` → `success` → `SUCCESS POSTED`.
+   - `PASS` → `success` → `SUCCESS POSTED`. Each `SIDE STEP FAILED: <name> — <what was done>`
+     line in its evidence (`post-deploy-check.md`, "A side step that failed") is added to the
+     description ("healthy; <name> failed: <what was done>"): the status stays success, so it never
+     holds the next release, and the recap names each one as left to do.
    - `NOT CONFIGURED` → `success`, "no post-deploy check configured", so a pending status never
      holds the next release → `SUCCESS POSTED`.
-   - `FAIL` → `failure`, then `FAILURE POSTED`: the run stops for the owner's rollback decision.
-     Documentation, notes and the close-out never run on top of it.
+   - `FAIL` → `failure`, then `FAILURE POSTED`: the run stops for the owner's decision, and its
+     last evidence line says so: "Roll back, or reply `accept: <reason>` to keep this release
+     without a rollback." Documentation, notes and the close-out never run on top of it, and an
+     unaccepted failure keeps holding the next release's merge.
    - `NOT RUN`, and the payload's `answer` starts with yes → `success`, "not run - owner
      accepted: <reason>" → `SUCCESS POSTED`; starts with no → `error` → `ERROR POSTED`, and the
      run stops; no answer, or neither → post nothing yet: `NEEDS DECISION <question>`, asking
@@ -55,8 +74,8 @@ it", cited, not copied.
 
 ## Result
 
-`state`: `success-posted`, `failure-posted`, `error-posted`, `needs-decision`, `not-posted`,
-`recheck` or `not-applicable`.
+`state`: `success-posted`, `accepted`, `failure-posted`, `error-posted`, `needs-decision`,
+`not-posted`, `recheck` or `not-applicable`.
 
 ## Cited by
 

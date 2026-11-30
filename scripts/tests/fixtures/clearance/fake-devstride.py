@@ -32,10 +32,31 @@ Control files in the state dir (any may be absent):
   sse        its presence answers as text/event-stream instead of JSON
   version    text sent as the X-DevStride-Version response header
 Expected credentials: headers must equal FAKE_DS_KEY / FAKE_DS_SECRET / FAKE_DS_ORG (defaults
-test-key / test-secret / org-1). calls.log gets one line per call: tool, kind, key, the holder as
+test-key / test-secret / org-1), or name a machine key in <state dir>/machine-keys.json (below), which
+the MCP address takes only for `report_session_presence` and `sync_session_stop`, as the real server
+does; a machine key's report whose machineUid is not its record's is answered `wrong-machine` and
+recorded nowhere.
+
+The machine routes, as the API serves them (the key as `Authorization: Basic key:secret`):
+  POST /v1/agent-machines/enrollments/collect  public: {secret: 64 lowercase hex, machineUid}, HTTP 400
+             for anything else; always HTTP 200 with {data: {status}}. An approval is the JSON object
+             (or list of them) in the control file `approved.json`: {fingerprint, machineUid,
+             organizationId, organizationSlug, organizationName, username, machineName,
+             ownerHasOtherOrganizations}. No approval for sha256(secret): pending (a wrong secret reads
+             as one never approved); the control file `collect-expired`: expired; an approval for
+             another machineUid: refused "This approval is for another computer."; else enrolled,
+             with a new key whose secret IS the posted secret, kept in machine-keys.json; a second
+             collect answers the same enrolled answer. enroll.jsonl gets {fingerprint, machineUid,
+             status} per call, never the secret.
+  GET /v1/organizations/{org}/agent-machines/self     the key's own machine record; 401 for an unknown key.
+  DELETE /v1/organizations/{org}/agent-machines/{id}  the key's own machine only (403 otherwise): removed,
+             so its key is refused from then on; {data: {success: true}}.
+machine-keys.json maps a key id to {secret, organizationId, organizationSlug, username, machineId,
+machineUid, name, ownerHasOtherOrganizations}; a test may write one by hand. machine-calls.log gets
+{method, path, key} per machine route call (the key's public id, never its secret). calls.log gets one line per call: tool, kind, key, the holder as
 its digest, and any takeover digest — never a credential or a raw holder.
 """
-import hashlib, json, os, re, sys, time
+import base64, hashlib, json, os, re, sys, time
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
@@ -114,7 +135,40 @@ def fresh(a):
 PRESENCE_TEXT = {"machine": 200, "label": 200, "branch": 500, "checkout": 500, "item": 64, "pluginVersion": 64, "endReason": 64,
                  "renameApplied": 64}
 PRESENCE_STAMPS = ("reportedAt", "activeAt", "busySince")
-PRESENCE_KEYS = set(PRESENCE_TEXT) | set(PRESENCE_STAMPS) | {"event", "sessionId", "state", "intervalMinutes"}
+PRESENCE_KEYS = set(PRESENCE_TEXT) | set(PRESENCE_STAMPS) | {"event", "sessionId", "state", "intervalMinutes", "machineUid",
+                                                              "machineId"}
+UID_RULE = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
+SECRET_RULE = re.compile(r"^[0-9a-f]{64}$")
+
+
+def machine_keys():
+    try:
+        with open(os.path.join(STATE, "machine-keys.json")) as handle:
+            found = json.load(handle)
+        return found if isinstance(found, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_machine_keys(keys):
+    with open(os.path.join(STATE, "machine-keys.json"), "w") as handle:
+        json.dump(keys, handle)
+
+
+def machine_key(key, secret, org=None):
+    """The machine key record these credentials name, or None."""
+    found = machine_keys().get(key or "")
+    if found and found.get("secret") == secret and (org is None or found.get("organizationId") == org):
+        return found
+    return None
+
+
+def approvals():
+    text = control("approved.json")
+    if not text:
+        return []
+    found = json.loads(text)
+    return found if isinstance(found, list) else [found]
 
 
 def whole(value):
@@ -136,6 +190,10 @@ def presence_problem(a):
     for name, limit in PRESENCE_TEXT.items():
         if name in a and (not isinstance(a[name], str) or not a[name] or len(a[name]) > limit or re.search(r"[\x00-\x1f\x7f]", a[name])):
             return name
+    if "machineUid" in a and (not isinstance(a["machineUid"], str) or not UID_RULE.match(a["machineUid"])):
+        return "machineUid"
+    if "machineId" in a and (not isinstance(a["machineId"], str) or not a["machineId"] or len(a["machineId"]) > 64):
+        return "machineId"
     if "intervalMinutes" in a and (not whole(a["intervalMinutes"]) or not 1 <= a["intervalMinutes"] <= 60):
         return "intervalMinutes"
     for name in PRESENCE_STAMPS:
@@ -235,14 +293,98 @@ class Handler(BaseHTTPRequestHandler):
     def text(self, text, is_error=False):
         return self.rpc({"content": [{"type": "text", "text": text}], "isError": is_error})
 
-    def do_GET(self):  # only a client that follows the redirect ever asks
+    def do_GET(self):  # only a client that follows the redirect ever asks, and the machine's own record
+        if self.path.startswith("/v1/"):
+            return self.machine_route("GET", None)
         if self.path == "/followed":
             open(os.path.join(STATE, "followed"), "w").close()
         return self.reply(200 if self.path == "/followed" else 404, "{}")
 
+    def do_DELETE(self):
+        return self.machine_route("DELETE", None)
+
+    def basic(self):
+        """(key, secret) from `Authorization: Basic`, or (None, None)."""
+        value = self.headers.get("Authorization") or ""
+        if not value.startswith("Basic "):
+            return None, None
+        try:
+            key, secret = base64.b64decode(value[6:]).decode().split(":", 1)
+        except Exception:
+            return None, None
+        return key, secret
+
+    def machine_route(self, method, body):
+        key, secret = self.basic()
+        with open(os.path.join(STATE, "machine-calls.log"), "a") as handle:
+            handle.write(json.dumps({"method": method, "path": self.path, "key": key}) + "\n")
+        if control("mode") == "redirect":
+            self.send_response(302)
+            self.send_header("Location", "/followed")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return None
+        if control("mode") in ("http500", "http429"):
+            return self.reply(int(control("mode")[4:]), "{}")
+        if method == "POST" and self.path == "/v1/agent-machines/enrollments/collect":
+            return self.collect(body)
+        found = re.match(r"^/v1/organizations/([^/]+)/agent-machines/([^/]+)$", self.path)
+        if not found:
+            return self.reply(404, '{"message":"no such route"}')
+        mine = machine_key(key, secret, found.group(1))
+        if not mine:
+            return self.reply(401, '{"message":"Unauthorized"}')
+        if method == "GET" and found.group(2) == "self":
+            return self.reply(200, json.dumps({"data": {
+                "id": mine["machineId"], "name": mine["name"], "machineUid": mine["machineUid"],
+                "organizationId": mine["organizationId"], "organizationSlug": mine["organizationSlug"],
+                "username": mine["username"], "ownerHasOtherOrganizations": bool(mine.get("ownerHasOtherOrganizations"))}}))
+        if method == "DELETE":
+            if found.group(2) != mine["machineId"]:
+                return self.reply(403, '{"message":"You may remove only your own machines."}')
+            keys = machine_keys()
+            keys.pop(key, None)
+            save_machine_keys(keys)
+            return self.reply(200, json.dumps({"data": {"success": True}}))
+        return self.reply(404, '{"message":"no such route"}')
+
+    def collect(self, body):
+        secret, uid = (body or {}).get("secret"), (body or {}).get("machineUid")
+        if set(body or {}) - {"secret", "machineUid"} or not isinstance(secret, str) or not SECRET_RULE.match(secret) \
+                or not isinstance(uid, str) or not UID_RULE.match(uid):
+            return self.reply(400, '{"message":"Invalid request"}')
+        fingerprint = hashlib.sha256(secret.encode("utf-8")).hexdigest()
+        approval = next((a for a in approvals() if a.get("fingerprint") == fingerprint), None)
+        if control("collect-expired") is not None:
+            answer = {"status": "expired"}
+        elif approval is None:
+            answer = {"status": "pending"}
+        elif approval.get("machineUid") != uid:
+            answer = {"status": "refused", "reason": "This approval is for another computer."}
+        else:
+            keys = machine_keys()
+            key = "mk-" + fingerprint[:12]
+            record = keys.get(key) or {
+                "secret": secret, "organizationId": approval["organizationId"], "organizationSlug": approval["organizationSlug"],
+                "username": approval["username"], "machineId": approval.get("machineId") or "machine-" + fingerprint[:8],
+                "machineUid": uid, "name": approval.get("machineName") or "machine",
+                "ownerHasOtherOrganizations": bool(approval.get("ownerHasOtherOrganizations"))}
+            keys[key] = record
+            save_machine_keys(keys)
+            answer = {"status": "enrolled", "enrolled": {
+                "apiKey": key, "organizationId": record["organizationId"], "organizationSlug": record["organizationSlug"],
+                "organizationName": approval.get("organizationName") or record["organizationSlug"], "username": record["username"],
+                "machineId": record["machineId"], "machineName": record["name"],
+                "ownerHasOtherOrganizations": record["ownerHasOtherOrganizations"]}}
+        with open(os.path.join(STATE, "enroll.jsonl"), "a") as handle:
+            handle.write(json.dumps({"fingerprint": fingerprint, "machineUid": uid, "status": answer["status"]}) + "\n")
+        return self.reply(200, json.dumps({"data": answer}))
+
     def do_POST(self):
         length = int(self.headers.get("Content-Length") or 0)
         body = json.loads(self.rfile.read(length) or b"{}")
+        if self.path.startswith("/v1/"):
+            return self.machine_route("POST", body)
         if self.path == "/followed":
             open(os.path.join(STATE, "followed"), "w").close()
             return self.reply(200, "{}")
@@ -254,8 +396,10 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", "0")
             self.end_headers()
             return None
-        if control("any-key") is None and (self.headers.get("X-DevStride-Api-Key"), self.headers.get("X-DevStride-Api-Secret"),
-                                           self.headers.get("X-DevStride-Organization-Id")) != (KEY, SECRET, ORG):
+        sent = (self.headers.get("X-DevStride-Api-Key"), self.headers.get("X-DevStride-Api-Secret"),
+                self.headers.get("X-DevStride-Organization-Id"))
+        mine = machine_key(*sent)
+        if control("any-key") is None and sent != (KEY, SECRET, ORG) and not mine:
             return self.reply(401, '{"message":"bad credentials"}')
         if os.path.exists(os.path.join(STATE, "fail-once")):
             os.remove(os.path.join(STATE, "fail-once"))
@@ -295,10 +439,14 @@ class Handler(BaseHTTPRequestHandler):
             return self.text("Forbidden: missing permission MANAGE_AGENT_CLAIMS", is_error=True)
         if isinstance(args.get("payload"), dict) and "session" in args["payload"]:  # the real server's refusal
             return self.text("The payload key `session` is reserved: report the session with `session`", is_error=True)
+        if mine and tool not in ("report_session_presence", "sync_session_stop"):
+            return self.text("Forbidden \u2014 this session sends every request to acme.", is_error=True)
         if tool == "report_session_presence":
             problem = presence_problem(args)
             if problem:
                 return self.text("Invalid arguments: %s" % problem, is_error=True)
+            if mine and args.get("machineUid") != mine.get("machineUid"):
+                return self.text(json.dumps({"data": {"outcome": "wrong-machine"}}))
             with open(os.path.join(STATE, "presence.jsonl"), "a") as handle:
                 handle.write(json.dumps(dict(args, _keyDigest=digest(self.headers.get("X-DevStride-Api-Key") or ""))) + "\n")
             outcome = control("presence-outcome") or ("ended" if args["event"] == "end" else "recorded")

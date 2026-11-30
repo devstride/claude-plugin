@@ -26,7 +26,12 @@ the release review points at what per-story review could not see: the cross-stor
 surface and the develop-merge conflict resolutions.
 
 A command the pull-request workflows run exactly is not repeated locally: the draft-held CI run
-is its one run.
+is its one run. The same holds for a command the release train's pull request into the base
+branch runs exactly, when the train is the release target: the train carries every unit and
+one-off of the release, so its one cloud run tests the combined tree, and a full local run on one
+unit's tree first would test most of the same code twice. The cost is that a red cloud run then
+surfaces on a pull request already marked ready; `review` step 7 lets its repair be pushed
+without another review cycle (`ci-settle.md`).
 
 ## Why the epic release pull request is merge-only
 

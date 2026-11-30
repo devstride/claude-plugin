@@ -44,6 +44,8 @@ check_in_flight() {
   git -C "$R" add -A; git -C "$R" commit -qm head
   OUT="$(cd "$WORK" && bash "$CHECK" --plugin-dir "$P" --base "$BASE" "$@" 2>&1)"; RC=$?
 }
+# recheck ARG... — the same head checked again, with other arguments
+recheck() { OUT="$(cd "$WORK" && bash "$CHECK" --plugin-dir "$P" --base "$BASE" "$@" 2>&1)"; RC=$?; }
 # in_flight_case NAME — the base at 1.0.0, then a release on its way at 1.1.0 (a shipped change, a
 # complete bump) that origin/next and origin/release/01-01 point at; the head starts from it
 in_flight_case() {
@@ -205,6 +207,43 @@ expect "(33) a bump with every release step's reference written → ok" 0 "bumpe
 
 new_case steps-unwritten-no-bump; release_steps train-claim tower-claim; check
 expect "(34) the same gap without a bump is the ordinary rule's business, not this one's" 1 "without a version bump"
+
+# --- --allow-unreleased: a change on its way to a release leaves the version to the release ---
+# unreleased_entry TEXT — one entry under ## [Unreleased]
+unreleased_entry() {
+  python3 - "$P/CHANGELOG.md" "$1" <<'PY'
+import sys; p, line = sys.argv[1], sys.argv[2]; s = open(p).read()
+open(p, "w").write(s.replace("## [Unreleased]\n", "## [Unreleased]\n\n### Changed\n\n- %s\n" % line, 1))
+PY
+}
+new_case unreleased-waits; echo two > "$P/skills/a/SKILL.md"; unreleased_entry "A clearer skill."; check_in_flight --allow-unreleased
+expect "(35) a shipped change with an Unreleased entry and no bump → ok, versioned at the release" 0 "versioned at the release"
+expect "(35b) … and it says the version waits for the release" 0 "^unreleased: 1 shipped file(s) changed at 1.0.0"
+recheck
+expect "(35c) … the same change without the flag still needs the bump (the release's own check)" 1 "without a version bump"
+
+new_case unreleased-empty; echo two > "$P/skills/a/SKILL.md"; check_in_flight --allow-unreleased
+expect "(36) a shipped change with nothing under Unreleased → refused, asking for the entries" 1 "no CHANGELOG entry under .## \[Unreleased\].*skills/a/SKILL.md"
+
+new_case unreleased-heading-only; echo two > "$P/skills/a/SKILL.md"
+python3 - "$P/CHANGELOG.md" <<'PY'
+import sys; p = sys.argv[1]; s = open(p).read(); open(p, "w").write(s.replace("## [Unreleased]\n", "## [Unreleased]\n\n### Changed\n", 1))
+PY
+check_in_flight --allow-unreleased
+expect "(36b) a subheading with no entry under it is not an entry" 1 "no CHANGELOG entry under"
+
+in_flight_case unreleased-in-flight; echo three > "$P/skills/a/SKILL.md"; unreleased_entry "More."; check_in_flight --allow-unreleased --in-flight origin/next
+expect "(37) at a version an in-flight branch carries, with an Unreleased entry → ok: the release prepares the version above" 0 "^in flight: origin/next at 1.1.0; the release prepares the version above it"
+recheck --in-flight origin/next
+expect "(37b) … without the flag the in-flight rule still refuses it" 1 "origin/next already carries 1.1.0"
+
+new_case unreleased-bad-bump; echo two > "$P/skills/a/SKILL.md"; unreleased_entry "Two."; set_version 1.1.0; check_in_flight --allow-unreleased
+expect "(38) a version that did change still needs its CHANGELOG heading" 1 "CHANGELOG.md has no"
+
+new_case unreleased-above-base; echo two > "$P/skills/a/SKILL.md"; set_version 1.1.0; changelog_heading 1.1.0; unreleased_entry "Still waiting."; check
+expect "(39) a version above the base with an entry still under Unreleased → refused without the flag" 1 "1 CHANGELOG entry still waits under .## \[Unreleased\]. at 1.1.0: the release must run prepare"
+recheck --allow-unreleased
+expect "(39b) … the same head passes with the flag" 0 "bumped from 1.0.0"
 }
 
 run_set

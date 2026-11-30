@@ -24,10 +24,9 @@ Decided per session by `skills/build-item/scripts/presence_settings.py`, in this
 3. **Otherwise the built-in reporter**, `hooks/presence-report.py`: no block, an empty block, a
    block with only `intervalMinutes`, a repository with no config file, or a session outside any
    repository. It sends each report to DevStride (the tool `report_session_presence`) with the API
-   key the machine's DevStride connection carries, else the session reporter credential (The one
-   key). **With neither nothing runs and no record is written**: every session start shows the
-   person one line saying the session is not on the Fleet yet, and a prompt that runs a DevStride
-   skill asks the model to set up the session reporter first. Nothing else is ever printed.
+   key the machine's DevStride connection carries, or the machine's own credential for the
+   session's organization (The one key). **With neither nothing runs and no record is written**:
+   every session start shows the person one line saying why the session is not on the Fleet.
 
 `intervalMinutes` (an integer, 1 to 60) is the keeper's beat: default 5 with a command, 1 for the
 built-in reporter; one out of range reads as that default, and doctor warns.
@@ -35,7 +34,7 @@ built-in reporter; one out of range reads as that default, and doctor warns.
 ## The one key
 
 An agentic machine reports with one DevStride credential: the API key its DevStride connection
-carries, else its session reporter credential (below). The built-in reporter and the DevStride release clearance provider find it in one place,
+carries, or the credential of the organization the machine is enrolled in (below). The built-in reporter and the DevStride release clearance provider find it in one place,
 `skills/build-item/scripts/devstride_connection.py`, in one order: the environment
 (`DEVSTRIDE_API_KEY`, `DEVSTRIDE_API_SECRET`, `DEVSTRIDE_ORG_ID`); for the clearance provider only,
 the file `release.clearance.credentialsFile` names; then the server named `devstride` in Claude
@@ -52,27 +51,40 @@ every call is bounded, and no hook prints or logs a secret, puts one on a comman
 to a child's environment. The plugin never asks for a key in the chat. A project `.mcp.json` is not
 read, nor a `devstride` server kept under another name, nor Claude Code's own sign-in token.
 
-**The session reporter credential.** A connection that only signs in through the browser carries no
-key. On such a machine, the first prompt that runs a DevStride skill tells the model to run
-`skills/build-item/scripts/reporter_credential.py prepare` (a secret made and kept on the machine;
-only its SHA-256 fingerprint is printed), call `register_session_reporter` over the signed-in
-connection with the machine's name and that fingerprint, run `finish` with the answer, and tell the
-person in one line what was set up and that it is revoked under Profile Settings, API Keys (which
-also shows when it last reported). The session that registers shows on the Fleet at its next tool
-call, not its next prompt. The credential (`session-reporter.json` in
-`$XDG_CONFIG_HOME/devstride-plugin/`, else `~/.config/devstride-plugin/`, or
-`%APPDATA%\devstride-plugin\` on Windows; owner-only, and on macOS and Linux never read from a
-folder others may write to, which `prepare` tightens to 0700) is the built-in reporter's last
-source, after every full key. When DevStride no longer knows it (revoked under Profile Settings, or replaced by
-another registration of the same machine name), the first report DevStride refuses for that reason
-moves it aside to `session-reporter.json.refused`: the machine reads as keyless again, the
-session-start line returns and the next DevStride skill registers a new one. DevStride refuses it on
-every route but the session presence report and the stop check, so the release clearance provider
-never reads it and the skills keep using the signed-in connection.
+**An enrolled machine.** A person types `/devstride:machine enroll` once per organization. In a
+session a person is at, the presence hook makes the machine's id and a 32-byte secret (owner-only
+files) and shows the approval link (the API host with `api` made `app`, `/oauth/enroll-machine`;
+only the secret's SHA-256 is in it) and a six-character check code. A detached process opens the
+browser, asks DevStride every 5 seconds for 10 minutes, keeps the credential (its secret is the
+machine's own) and leaves the line the next hook event shows. The agent calls no tool and holds no
+secret. `status` says where it is enrolled; `unenroll`, or Agents → Machines, removes it. Files, 0600
+in 0700 folders, in `$XDG_CONFIG_HOME/devstride-plugin/` (else `~/.config/…`, `%APPDATA%\…` on
+Windows): `machine.json`, `machines/<organization id>.json`, `enroll.pending.json` while one waits;
+an older `session-reporter.json` is copied once and removed at the next enroll or unenroll.
+
+**Which organization a session reports to:** a supervisor's `DEVSTRIDE_SUPERVISED_ORG_ID`, only
+when enrolled there; a key's own organization, with the machine's credential there in its place;
+a single enrollment whose owner is in no other organization; else what the session's own `whoami`
+named (the first DevStride skill asks once; kept in `session-org/`). A
+machine not enrolled there, or another person's session, is told to enroll. A credential answered `wrong-machine`, or no longer known, moves to `<file>.refused`: at once on a 401, after 15 minutes of the gateway's bare refusal (outages
+give it too). DevStride refuses a machine key on every route but the report, the stop check and
+its own record, so the release clearance provider never reads it.
+
+**The supervisor** keeps an enrolled computer connected with no session open:
+`/devstride:machine supervisor install` (typed; the hook starts it) writes a per-user LaunchAgent
+(macOS) or systemd user unit (Linux; not Windows in this version) that runs
+`skills/machine/scripts/supervisor.py` through a launcher kept in the configuration folder, which
+starts the copy the machine's sessions last loaded. Per enrollment it checks in with the machine's
+key (`POST …/agent-machines/<id>/check-in`, every minute) and, where the organization switched
+machine commands on, holds a WebSocket to the address the check-in hands out, with a one-time
+ticket and a ping every 10 seconds. A refused key closes the socket, retried every 30 minutes. `supervisor status` reads
+`${XDG_CACHE_HOME:-~/.cache}/devstride-plugin/supervisor/status.json` (owner-only, no ticket or key,
+like its 1 MB log); `supervisor remove` undoes the install.
 
 ## What the built-in reporter sends
 
-`event`, `sessionId`, `state`, `machine`, `label` (the session's own name), `branch`, `checkout`
+`event`, `sessionId`, `state`, `machine`, `machineUid` (the machine's own id), `machineId` (its record,
+only with a machine credential), `label` (the session's own name), `branch`, `checkout`
 (the folder's base name, never a path; none outside a repository), `item`, `pluginVersion`,
 `intervalMinutes`, `reportedAt`, `activeAt`, `busySince`, `renameApplied` and, on an end, `endReason`:
 the values of the variables below, cleaned (control characters become spaces; cut to 500 characters for the
@@ -86,8 +98,8 @@ The server answers `recorded`, `ended`, `stale` (an older report than the one st
 quietly:** one attempt, 15 seconds at most, never on a turn's clock, never a word printed. A server
 with no such tool, or one that refuses the key (HTTP 401 or 403), quiets the session's reports for
 30 minutes; an unreachable or failing server (a timeout, HTTP 429 or 5xx), or a refusal that sets
-the session reporter credential aside, for 2 minutes, so a session shows again soon after the next
-skill registers a new one; the next good answer clears it. An end that falls inside a quiet window
+a machine credential aside, for 2 minutes, so a session shows again soon after the machine is
+enrolled again; the next good answer clears it. An end that falls inside a quiet window
 is not sent: the row lapses by silence.
 
 **A rename asked for on the Agent Fleet** comes back on a `recorded` answer as `rename`. The
@@ -99,16 +111,14 @@ reports send its time as `renameApplied`; a `recorded` answer without one, or an
 ## Connecting this machine
 
 The body of `/devstride:setup connect`: the one step, done once per machine, that makes the
-DevStride connection key-based, for a person who wants a full key rather than the session reporter
-a browser sign-in sets up by itself. It serves the agent's DevStride tools and live status alike.
+DevStride connection key-based, for a person who wants a full key rather than an enrolled machine.
 
 It needs no repository: run it from any directory, with none of setup's repository checks.
 
 1. Run `python3 "${CLAUDE_PLUGIN_ROOT}/hooks/presence-report.py" check` and read its first line
    (and the `Fix:` line under a `NOT READY`).
-2. `AGENT CONNECTION: READY (session reporter, …)` → say the machine reports through its session
-   reporter, and go on to step 3's full-key step; once the full key is connected, the reporter key
-   can be revoked under Profile Settings, API Keys. Any other
+2. `AGENT CONNECTION: READY (enrolled machine, …)` → say the machine reports as an enrolled
+   machine, and go on to step 3's full-key step only if the person still wants a key. Any other
    `AGENT CONNECTION: READY (…)` → say where the key was found, in those fixed words only, and
    stop, offering the proof (step 4). One exception: `READY (key from the environment)` while
    `claude mcp list` shows no connected `devstride` server means live status works but the skills
@@ -118,10 +128,10 @@ It needs no repository: run it from any directory, with none of setup's reposito
    wrong: give the `Fix:` line it printed, then run `check` again. Never the key-creation step.
 3. `AGENT CONNECTION: NOT READY (Claude Code's configuration file cannot be read safely: …)` →
    the key may already be there: give that file's fix (`chmod 600` for `mode too open`; a link
-   replaced by the file itself), then run `check` again. `NOT READY (the session reporter credential
-   …)` → give the `Fix:` line it printed. Any other `NOT READY (…)` → say in plain words that this machine is connected by browser
-   sign-in only (or not at all), and that its next DevStride skill run sets up a session reporter
-   by itself. For a full key, give the
+   replaced by the file itself), then run `check` again. `NOT READY (this machine's DevStride files
+   …)` or `NOT READY (this machine is enrolled …)` → give the `Fix:` line it printed. Any other
+   `NOT READY (…)` → say in plain words that this machine is connected by browser sign-in only (or
+   not at all), and that typing `/devstride:machine enroll` puts it on the Fleet. For a full key, give the
    one step, for the person to do **in their own terminal**: create a key in DevStride under
    Profile Settings, API Keys (a role that cannot is told to ask an administrator for the
    permission to create API keys); with the key, the secret and the organization id held in the
@@ -182,11 +192,11 @@ keeper asks DevStride whether its session was stopped (the tool `sync_session_st
 seconds while the session starts or works and every 60 while it waits (every 15 while a stop is
 kept). It asks with
 either reporter, wherever the machine's DevStride connection carries a key or the machine has a
-session reporter credential (a browser sign-in); with neither, or with presence switched off (no
+credential for the session's organization; with neither, or with presence switched off (no
 keeper runs), a stop cannot reach the session. A server with no such
 tool, or an HTTP 401 or 403 from the address, is left alone for 30 minutes; a refusal that comes
-back as the tool's own error is asked again at the next check. No refusal of a stop check sets the
-session reporter credential aside: the presence report decides that.
+back as the tool's own error is asked again at the next check. No refusal of a stop check sets a
+machine credential aside: the presence report decides that.
 
 - **What is kept.** A stop the server names is kept in
   `${XDG_CACHE_HOME:-~/.cache}/devstride-plugin/stop/<session>.json` (owner-only: the stop's id,
@@ -217,6 +227,9 @@ session reporter credential aside: the presence report decides that.
   while the stop is open. A session the stop ended has no keeper, so when started again its start
   runs the check at once, waiting at most 3 seconds, before its first prompt reaches the gate; a slower
   answer still lands, for the start after.
+- **Faster on a connected machine.** Where the supervisor runs and machine commands are on, a stop
+  or rename also arrives as a command signed for that machine alone and is kept in about a second;
+  the checks above still hear a stop that never arrives that way.
 
 ## What a repository's command receives
 
@@ -231,7 +244,7 @@ segment, such as `I20100` in `jane/03-14-26/I20100-attachment-storage`; else emp
 older one can be dropped), `PRESENCE_ACTIVE_AT` (the last hook event or interrupt, epoch milliseconds, but never
 `end`, a turn ended on an API error or an idle prompt the state ignores; may be empty), `PRESENCE_BUSY_SINCE` (epoch milliseconds, digits only:
 the earliest start of a tool call still open, or when a finished turn left background work running;
-empty when neither, and on `end`), and `CLAUDE_CODE_SESSION_ID` and `CLAUDE_PID`, so the repository can resolve the session's own
+empty when neither, and on `end`), `PRESENCE_MACHINE_UID`, `PRESENCE_MACHINE_ID`, and `CLAUDE_CODE_SESSION_ID` and `CLAUDE_PID`, so the repository can resolve the session's own
 name. Its exit code is kept in the session's local record; nothing reads it as a verdict.
 
 ## Rules a repository's implementation should keep

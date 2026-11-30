@@ -894,10 +894,23 @@ def section_proofs():
     answer = run.done()
     check("a re-run of the build voids the risk check", is_run(answer, "risk-check", 2), answer)
     answer = run.done()
-    check("... and the local checks", is_run(answer, "local-checks", 2), answer)
+    # The risk check answered as before, on the same story: nothing after it is thrown away.
+    check("... which, answering the same again, keeps the local checks and the review: the merge is issued", is_run(answer, "merge"), answer)
+    steps = run.state()["steps"]
+    check("... with the risk check's place in the order kept, and when it last answered recorded",
+          steps["risk-check"]["checkedSeq"] > steps["risk-check"]["doneSeq"] and steps["local-checks"]["attempt"] == 1
+          and steps["review"]["attempt"] == 1, steps["risk-check"])
+
+    # a different answer from the risk check still throws away what relied on it
+    run = Driver()
+    run.until("merge")
+    reissue(run, "build")
     answer = run.done()
-    check("... and the review", is_run(answer, "review", 2), answer)
-    check("... and then the merge is issued", is_run(run.done(), "merge"), run.answer)
+    answer = run.done(canned("risk-check@1", run.repo).replace("RISK CHECK: CLEAR", "RISK CHECK: FIXED", 1))
+    check("a risk check that answers differently after a re-run voids the local checks", is_run(answer, "local-checks", 2), answer)
+    answer = run.done()
+    check("... and the review, which relies on the risk check too, though the local checks answered the same", is_run(answer, "review", 2), answer)
+    check("... and then the merge", is_run(run.done(), "merge"), run.answer)
 
     # the risk check's own rule
     run = Driver()
@@ -2394,8 +2407,9 @@ def section_additions():
     run.until("merge")
     answer = run.done("MERGE: REFRESHED\n")
     check("a rewind verdict runs the earlier step again first", is_run(answer, "local-checks", 2) and answer["recorded"]["class"] == "rewind:local-checks@1", answer)
-    check("... then every step after it, in order (the review), then the step that rewound",
-          is_run(run.done(), "review", 2) and is_run(run.done(), "merge", 2), run.answer)
+    check("... then the step that rewound: the review, whose patch proof still holds, is checked and kept",
+          is_run(run.done(), "merge", 2) and run.state()["steps"]["review"]["attempt"] == 1
+          and "recheck" not in run.state()["steps"]["review"], run.answer)
     check("... where a passing answer carries the run on, with nothing counted against the earlier step",
           is_run(run.done(), "complete", 1) and run.state()["steps"]["local-checks"]["autoRedo"] == 0, run.answer)
 

@@ -8,6 +8,229 @@ for what each version component means here and how a release is cut.
 
 ## [Unreleased]
 
+## [5.4.0] — 2026-11-30
+
+### Changed
+
+- **A step that answers the same again throws away nothing after it.** When a workflow step whose
+  answer is tied to the code (the risk check, the local checks, the review) is recorded again with
+  the same verdict, on code its earlier answer still holds for, the steps after it keep their
+  results. Going back to an earlier step now runs again only that step and the ones whose own proof
+  no longer holds. Before, any repeat answer and any rewind ran every later step again, even when
+  nothing they had checked had changed. A step with no proof tied to the code, which includes every
+  release step, still runs again as before.
+- **A rebase that changes nothing is not new review work.** When the reviewed change was rebased
+  but its patch is the same, a follow-up review cycle finds nothing to read. Generated files, and
+  files that arrived through a merge of the base, no longer count as new files or lines, so they no
+  longer force a full re-review; a follow-up that touches only generated files is still read, as a
+  short delta, and a rebase that changed one is read in full. The size limit counts written lines
+  only. If git cannot compare the two patches, the review starts again in full rather than calling
+  them the same. Before, any rebase sent the review back to the start.
+- **A release cannot publish entries still waiting under Unreleased.** The release's own version
+  check now fails when CHANGELOG entries still sit under `## [Unreleased]`, even when the version is
+  already above the published one, and says the release must prepare its version to move them
+  under it. Before, a release whose version had already been raised passed with those entries left
+  under no version heading. Checks run with `--allow-unreleased` are unchanged.
+- **The plugin version can be left to the release.** The version rule takes `--allow-unreleased`
+  (through `scripts/check-source.sh` too): a change that alters shipped files passes at the version
+  it has while its CHANGELOG entries wait under `## [Unreleased]`, and fails if it wrote none, so a
+  source that batches many changes per release prepares the version once, at the release, which is
+  checked without the flag.
+- **The full test suite runs once per release, in CI, not first on the build machine as well.**
+  When an epic's release pull request goes to the release train, the agent no longer runs the
+  whole test suite locally before it: the train's own pull request into the base branch runs it in
+  CI over the combined tree of everything in the release, and that is the suite's one run. Before,
+  the agent ran it locally at every epic release (often half an hour, holding the machine's test
+  databases), and CI then ran it again on the train's pull request. A suite no pull request on the
+  way to the base branch runs in CI still runs once locally.
+- **A fix for a failed CI run can be pushed without another review cycle.** When CI fails for a
+  real reason after a pull request is marked ready, a repair that only makes the failing check
+  pass, and touches no sign-in, permission, migration, irreversible-state, deployed-contract,
+  mandatory-lens or release-excluded file, is pushed straight away, and the review's report names
+  it. Before, every such repair went back through a full review cycle first. A repair that changes
+  behaviour beyond the failure, or touches one of those areas, is still reviewed, and so is every
+  fix on a release pull request into the production branch.
+- **A failed health check the owner accepts no longer holds the next release.** When a release's
+  after-deploy health check fails and the owner keeps the release without a rollback, replying
+  `accept: <reason>`, the release now records their words and reason on its pull request and posts
+  its after-deploy status as success, naming the acceptance, so the next release merges on its
+  standing yes (under the clearance scopes that gate the next release on that status). Before,
+  the status stayed failed, and the next release needed a written override
+  and an explicit yes. A failure nobody has accepted, and a check that did not run, still hold the
+  next release, and rolling back stays the owner's decision.
+- **A failed side step after a healthy deploy no longer holds the next release.** A post-deploy
+  check that also does work production's health does not depend on can now report that work's
+  failure on its own line under a passing verdict; the release retries or files it, names it in a
+  success status and lists it in the recap as left to do. Before, the only way to report it was a
+  failed health check, which held the next release until someone repaired it.
+- **A release whose code is exactly what was already reviewed can go to production with no second
+  review.** With `release.productionReview` set, a production pull request whose files match the
+  reviewed tree now runs no review at all unless the repository also names a
+  `release.productionReview.highRiskEngine`; only then does that engine make its one pass over the
+  high-risk files. Before, the release instructions always called for that pass. A release whose
+  files differ from the reviewed tree (a fix or a hotfix catch-up on the release branch) still gets
+  a review of just the difference.
+
+### Cost
+
+<!-- scripts/measure-cost.sh --table --since 992eed32a9 @ 992eed32a9, method: tokens = ceil(utf8_bytes / 3); bytes as `wc -c` -->
+| File | bytes@992eed32a9 | tokens@992eed32a9 | bytes now | tokens now | Δ tokens | budget |
+|---|---:|---:|---:|---:|---:|---:|
+| skills/setup/SKILL.md | 32,097 | 10,699 | 32,097 | 10,699 | +0 | 10,700 |
+| skills/review/SKILL.md | 23,983 | 7,995 | 23,983 | 7,995 | +0 | 7,999 |
+| skills/doctor/SKILL.md | 23,958 | 7,986 | 23,958 | 7,986 | +0 | 8,000 |
+| skills/build-item/SKILL.md | 23,923 | 7,975 | 23,923 | 7,975 | +0 | 8,000 |
+| skills/rationalize-gantt/SKILL.md | 12,332 | 4,111 | 12,332 | 4,111 | +0 | 4,200 |
+| skills/release/SKILL.md | 11,949 | 3,983 | 11,949 | 3,983 | +0 | 4,000 |
+| skills/pr/SKILL.md | 11,557 | 3,853 | 11,557 | 3,853 | +0 | 3,853 |
+| skills/ultracode-build/SKILL.md | 10,327 | 3,443 | 10,327 | 3,443 | +0 | 3,443 |
+| skills/rebalance/SKILL.md | 8,469 | 2,823 | 8,469 | 2,823 | +0 | 2,828 |
+| skills/plan/SKILL.md | 8,316 | 2,772 | 8,316 | 2,772 | +0 | 2,795 |
+| skills/ci-audit/SKILL.md | 7,570 | 2,524 | 7,570 | 2,524 | +0 | 2,600 |
+| skills/create-defect/SKILL.md | 6,730 | 2,244 | 6,730 | 2,244 | +0 | 2,500 |
+| skills/create-story/SKILL.md | 6,321 | 2,107 | 6,321 | 2,107 | +0 | 2,108 |
+| skills/comprehend-plan/SKILL.md | 6,073 | 2,025 | 6,073 | 2,025 | +0 | 2,100 |
+| skills/insert-defect/SKILL.md | 5,605 | 1,869 | 5,605 | 1,869 | +0 | 1,869 |
+| skills/insert-story/SKILL.md | 4,928 | 1,643 | 4,928 | 1,643 | +0 | 1,643 |
+| skills/branch-hotfix/SKILL.md | 4,882 | 1,628 | 4,882 | 1,628 | +0 | 1,636 |
+| skills/branch-feature/SKILL.md | 4,413 | 1,471 | 4,413 | 1,471 | +0 | 1,471 |
+| skills/pre-ship/SKILL.md | 3,599 | 1,200 | 3,599 | 1,200 | +0 | 1,200 |
+| skills/risk-check/SKILL.md | 3,598 | 1,200 | 3,598 | 1,200 | +0 | 1,200 |
+| skills/hotfix-steps/SKILL.md | 3,596 | 1,199 | 3,596 | 1,199 | +0 | 1,200 |
+| skills/plan-steps/SKILL.md | 3,578 | 1,193 | 3,578 | 1,193 | +0 | 1,200 |
+| skills/local-checks/SKILL.md | 3,523 | 1,175 | 3,523 | 1,175 | +0 | 1,200 |
+| skills/run-workflow/SKILL.md | 3,390 | 1,130 | 3,390 | 1,130 | +0 | 1,200 |
+| skills/release-steps/SKILL.md | 3,288 | 1,096 | 3,288 | 1,096 | +0 | 1,200 |
+| skills/merge-story/SKILL.md | 3,266 | 1,089 | 3,266 | 1,089 | +0 | 1,090 |
+| skills/review-story/SKILL.md | 3,020 | 1,007 | 3,020 | 1,007 | +0 | 1,007 |
+| skills/push/SKILL.md | 3,005 | 1,002 | 3,005 | 1,002 | +0 | 1,100 |
+| skills/claim-story/SKILL.md | 2,875 | 959 | 2,875 | 959 | +0 | 1,000 |
+| skills/machine/SKILL.md | 2,831 | 944 | 2,831 | 944 | +0 | 950 |
+| skills/update/SKILL.md | 2,799 | 933 | 2,799 | 933 | +0 | 1,000 |
+| skills/story-lifecycle/SKILL.md | 2,743 | 915 | 2,743 | 915 | +0 | 915 |
+| skills/capture-findings/SKILL.md | 2,696 | 899 | 2,696 | 899 | +0 | 900 |
+| skills/update-docs/SKILL.md | 2,614 | 872 | 2,614 | 872 | +0 | 900 |
+| skills/sync-knowledge-base/SKILL.md | 2,425 | 809 | 2,425 | 809 | +0 | 900 |
+| skills/post-deploy/SKILL.md | 2,203 | 735 | 2,203 | 735 | +0 | 735 |
+| skills/local-environment/SKILL.md | 2,083 | 695 | 2,083 | 695 | +0 | 700 |
+| skills/lease-checkout/SKILL.md | 1,892 | 631 | 1,892 | 631 | +0 | 700 |
+| skills/return-checkout/SKILL.md | 1,716 | 572 | 1,716 | 572 | +0 | 600 |
+| skills/sync-base/SKILL.md | 1,652 | 551 | 1,652 | 551 | +0 | 551 |
+| skills/pre-merge-check/SKILL.md | 1,589 | 530 | 1,589 | 530 | +0 | 600 |
+| skills/write-release-notes/SKILL.md | 1,563 | 521 | 1,563 | 521 | +0 | 600 |
+| skills/classify-release/SKILL.md | 1,423 | 475 | 1,423 | 475 | +0 | 500 |
+| alwaysOn.context (skill listing) | 6,573 | 2,191 | 6,573 | 2,191 | +0 | 2,200 |
+| **total (bodies)** | 280,400 | 93,483 | 280,400 | 93,483 | +0 | |
+
+## [5.3.0] — 2026-11-29
+
+### Added
+
+- **A computer can stay connected to DevStride with no session open.** Type
+  `/devstride:machine supervisor install` once on an enrolled Mac or Linux computer: a small
+  background program starts with the computer and keeps it connected, so Agents → Machines and the
+  Fleet show Connected, Checking in or Offline beside it, and the word changes within seconds when
+  the computer sleeps, loses its network or is switched off. It holds a live connection only where
+  the organization has switched machine commands on (on the Machines page); elsewhere it checks in
+  once a minute. It picks up installed plugin updates by itself (never a copy loaded with
+  `--plugin-dir`, unless it was installed from one), and it keeps going through a long outage or a
+  refused key, asking again every half hour. `/devstride:machine supervisor status` says
+  how it is doing, `supervisor remove` takes it away, and doctor reports it. It sends no session
+  content and keeps no ticket or key in its status file or log. Not available on Windows yet.
+- **A stop or rename asked for on the Fleet reaches a connected computer in about a second.** On a
+  computer running the background program, in an organization with machine commands on, DevStride
+  now sends the stop or the new name straight to the computer. The computer acts only on a command
+  signed for it alone, not yet expired, newer than the last one it acted on and of a kind it knows,
+  acts on each at most once, and tells DevStride what it did; the Fleet and the Agent log show it.
+  The session's own stop check still hears a stop when the computer is not connected.
+- **A computer is enrolled once and shows as one machine, under the right person and
+  organization.** Type `/devstride:machine enroll`: the plugin shows a link and a six-character
+  check code at once, you approve it in your browser within 10 minutes, and the next thing the
+  session shows is that the machine is now enrolled, in which organization, under which name and
+  for whom. From then on every session on that computer reports as that one machine, and you can
+  remove it any time on Agents → Machines or with `/devstride:machine unenroll`. A machine removed
+  on Agents → Machines stops reporting at once, and its sessions say it is not enrolled within 15
+  minutes (at the next report after that, where a repository reports less often): DevStride's front
+  door refuses an unknown key and its own passing failures alike, so a short outage never makes a
+  computer enroll again.
+  `/devstride:machine status` says where the computer is enrolled and whether an enrollment is
+  still waiting; `status --check` also asks DevStride whether it still knows the machine. The
+  agent never calls a tool or sees a secret for any of this: the plugin's own hook starts it the
+  moment the line is typed, so no permission mode can stop a step. In a session nobody is at
+  (`claude -p`), nothing starts and the session says so.
+- **A computer enrolled in several organizations reports each session to the one the session works
+  in.** A key names its organization. A computer enrolled in one organization, by a person who
+  belongs to no other, reports every session there. Otherwise the first DevStride skill asks once
+  for the session's own organization, and once a session has said who it is signed in as, a
+  session signed in as another person than the machine's owner is not reported under the owner's
+  name.
+- **Every report names the computer it came from** (an id the computer makes for itself once, and
+  its machine record when it is enrolled), so DevStride refuses a machine key sent from another
+  computer and the plugin then sets that credential aside.
+
+### Changed
+
+- **A machine that is not enrolled is told how to fix it at every session start**: "this machine
+  is not enrolled. Type /devstride:machine enroll to add it." Doctor's and setup's checks say the
+  same.
+
+### Removed
+
+- **The plugin no longer has the model register a reporting key at the first DevStride skill.** An
+  older plugin's reporting key keeps working: it is taken over as this machine's enrollment in its
+  organization the first time the new plugin runs, and replaced at the next enroll or unenroll.
+
+### Cost
+
+<!-- scripts/measure-cost.sh --table --since 964c117430 @ a772bb3420, method: tokens = ceil(utf8_bytes / 3); bytes as `wc -c` -->
+| File | bytes@964c117430 | tokens@964c117430 | bytes now | tokens now | Δ tokens | budget |
+|---|---:|---:|---:|---:|---:|---:|
+| skills/setup/SKILL.md | 32,097 | 10,699 | 32,097 | 10,699 | +0 | 10,700 |
+| skills/review/SKILL.md | 23,994 | 7,998 | 23,994 | 7,998 | +0 | 7,999 |
+| skills/doctor/SKILL.md | 23,958 | 7,986 | 23,958 | 7,986 | +0 | 8,000 |
+| skills/build-item/SKILL.md | 23,887 | 7,963 | 23,887 | 7,963 | +0 | 8,000 |
+| skills/rationalize-gantt/SKILL.md | 12,332 | 4,111 | 12,332 | 4,111 | +0 | 4,200 |
+| skills/release/SKILL.md | 11,949 | 3,983 | 11,949 | 3,983 | +0 | 4,000 |
+| skills/pr/SKILL.md | 11,538 | 3,846 | 11,538 | 3,846 | +0 | 3,846 |
+| skills/ultracode-build/SKILL.md | 10,327 | 3,443 | 10,327 | 3,443 | +0 | 3,443 |
+| skills/rebalance/SKILL.md | 8,469 | 2,823 | 8,469 | 2,823 | +0 | 2,828 |
+| skills/plan/SKILL.md | 8,316 | 2,772 | 8,316 | 2,772 | +0 | 2,795 |
+| skills/ci-audit/SKILL.md | 7,570 | 2,524 | 7,570 | 2,524 | +0 | 2,600 |
+| skills/create-defect/SKILL.md | 6,730 | 2,244 | 6,730 | 2,244 | +0 | 2,500 |
+| skills/create-story/SKILL.md | 6,321 | 2,107 | 6,321 | 2,107 | +0 | 2,108 |
+| skills/comprehend-plan/SKILL.md | 6,073 | 2,025 | 6,073 | 2,025 | +0 | 2,100 |
+| skills/insert-defect/SKILL.md | 5,605 | 1,869 | 5,605 | 1,869 | +0 | 1,869 |
+| skills/insert-story/SKILL.md | 4,928 | 1,643 | 4,928 | 1,643 | +0 | 1,643 |
+| skills/branch-hotfix/SKILL.md | 4,882 | 1,628 | 4,882 | 1,628 | +0 | 1,636 |
+| skills/branch-feature/SKILL.md | 4,413 | 1,471 | 4,413 | 1,471 | +0 | 1,471 |
+| skills/pre-ship/SKILL.md | 3,599 | 1,200 | 3,599 | 1,200 | +0 | 1,200 |
+| skills/risk-check/SKILL.md | 3,598 | 1,200 | 3,598 | 1,200 | +0 | 1,200 |
+| skills/hotfix-steps/SKILL.md | 3,596 | 1,199 | 3,596 | 1,199 | +0 | 1,200 |
+| skills/plan-steps/SKILL.md | 3,578 | 1,193 | 3,578 | 1,193 | +0 | 1,200 |
+| skills/local-checks/SKILL.md | 3,523 | 1,175 | 3,523 | 1,175 | +0 | 1,200 |
+| skills/run-workflow/SKILL.md | 3,390 | 1,130 | 3,390 | 1,130 | +0 | 1,200 |
+| skills/release-steps/SKILL.md | 3,288 | 1,096 | 3,288 | 1,096 | +0 | 1,200 |
+| skills/merge-story/SKILL.md | 3,266 | 1,089 | 3,266 | 1,089 | +0 | 1,090 |
+| skills/review-story/SKILL.md | 3,020 | 1,007 | 3,020 | 1,007 | +0 | 1,007 |
+| skills/push/SKILL.md | 3,005 | 1,002 | 3,005 | 1,002 | +0 | 1,100 |
+| skills/claim-story/SKILL.md | 2,875 | 959 | 2,875 | 959 | +0 | 1,000 |
+| skills/machine/SKILL.md (added) | — | — | 2,831 | 944 | +944 | 950 |
+| skills/update/SKILL.md | 2,799 | 933 | 2,799 | 933 | +0 | 1,000 |
+| skills/story-lifecycle/SKILL.md | 2,743 | 915 | 2,743 | 915 | +0 | 915 |
+| skills/capture-findings/SKILL.md | 2,696 | 899 | 2,696 | 899 | +0 | 900 |
+| skills/update-docs/SKILL.md | 2,614 | 872 | 2,614 | 872 | +0 | 900 |
+| skills/sync-knowledge-base/SKILL.md | 2,425 | 809 | 2,425 | 809 | +0 | 900 |
+| skills/post-deploy/SKILL.md | 2,095 | 699 | 2,095 | 699 | +0 | 700 |
+| skills/local-environment/SKILL.md | 2,083 | 695 | 2,083 | 695 | +0 | 700 |
+| skills/lease-checkout/SKILL.md | 1,892 | 631 | 1,892 | 631 | +0 | 700 |
+| skills/return-checkout/SKILL.md | 1,716 | 572 | 1,716 | 572 | +0 | 600 |
+| skills/sync-base/SKILL.md | 1,652 | 551 | 1,652 | 551 | +0 | 551 |
+| skills/pre-merge-check/SKILL.md | 1,589 | 530 | 1,589 | 530 | +0 | 600 |
+| skills/write-release-notes/SKILL.md | 1,563 | 521 | 1,563 | 521 | +0 | 600 |
+| skills/classify-release/SKILL.md | 1,423 | 475 | 1,423 | 475 | +0 | 500 |
+| alwaysOn.context (skill listing) | 6,573 | 2,191 | 6,573 | 2,191 | +0 | 2,200 |
+| **total (bodies)** | 277,417 | 92,487 | 280,248 | 93,431 | +944 | |
+
 ## [5.2.0] — 2026-11-29
 
 ### Changed
@@ -8052,7 +8275,9 @@ holes found while fixing them.
 - Initial scaffold: plugin manifest, marketplace entry, MIT license, and repository conventions.
   Installed an empty plugin — no skills yet.
 
-[unreleased]: https://github.com/devstride/claude-plugin/compare/devstride--v5.2.0...HEAD
+[unreleased]: https://github.com/devstride/claude-plugin/compare/devstride--v5.4.0...HEAD
+[5.4.0]: https://github.com/devstride/claude-plugin/compare/devstride--v5.3.0...devstride--v5.4.0
+[5.3.0]: https://github.com/devstride/claude-plugin/compare/devstride--v5.2.0...devstride--v5.3.0
 [5.2.0]: https://github.com/devstride/claude-plugin/compare/devstride--v5.1.0...devstride--v5.2.0
 [5.1.0]: https://github.com/devstride/claude-plugin/compare/devstride--v5.0.1...devstride--v5.1.0
 [5.0.1]: https://github.com/devstride/claude-plugin/compare/devstride--v5.0.0...devstride--v5.0.1

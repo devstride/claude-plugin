@@ -21,7 +21,8 @@ release deserves one.
    Absent or `false` → `NOT REQUESTED`, with the evidence line "release notes: not requested".
 3. **What must hold first**, from this run's recorded verdicts (the runner's `status`, never
    memory): the deploy confirmation answered `CONFIRMED` or `NOT CONFIGURED`, and the health
-   check, when this run has one, did not answer `FAIL`. Otherwise no verdict line, naming it: a
+   check, when this run has one, did not answer `FAIL`, or the status step then recorded the
+   owner's acceptance without a rollback (`post-deploy-status` state `accepted`). Otherwise no verdict line, naming it: a
    note is public, and is never written about a release whose deploy or health is in question.
 4. **The payload**: the `production-release` payload of `docs-hooks.md` "The delta payload" over
    the range the merge brought (`<merge>^1..<merge>`; the merge commit is `production-merge`'s

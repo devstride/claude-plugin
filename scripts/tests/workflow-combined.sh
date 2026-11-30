@@ -317,13 +317,12 @@ check("the merge's rewind goes back to the local checks, as a second attempt",
       answer["action"] == "run" and answer["step"] == dict(answer["step"], id="local-checks", attempt=2)
       and answer["recorded"]["class"] == "rewind:local-checks@1", answer)
 state = run.state()
-check("everything in between is pending again, except the checkpoint the run never waited for",
+check("everything in between is pending again, except the review, kept while its own proof holds, and the checkpoint the run never waited for",
       [state["steps"][s]["status"] for s in ("review", "maybe", "may-fail", "approve", "by-hand", "fyi")]
-      == ["pending"] * 5 + ["open"] and "gate" not in state["steps"]["approve"] and state["steps"]["fyi"]["gate"]["id"] == "cp-open"
+      == ["done"] + ["pending"] * 4 + ["open"] and state["steps"]["review"].get("recheck") is True and "gate" not in state["steps"]["approve"] and state["steps"]["fyi"]["gate"]["id"] == "cp-open"
       and "continued" not in state["steps"]["may-fail"], dict((k, v["status"]) for k, v in state["steps"].items()))
-run.done()            # the local checks, again
-answer = run.done()   # the review, again: no facts passed with it
-check("a conditional step in the range is decided again: the run asks for its fact once more",
+answer = run.done()   # the local checks, again, with the same answer: the review is kept
+check("a conditional step in the range is decided again: the run asks for its fact once more (the review kept)",
       answer["action"] == "need-facts" and answer["step"]["id"] == "maybe" and answer["needs"] == ["itemTags"], answer)
 answer = run.next(**UNTAGGED)
 check("... and this time its condition is false, so it is skipped although it ran before",
