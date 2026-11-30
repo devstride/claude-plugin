@@ -286,6 +286,27 @@ SECRET = re.compile(
 # db.password=… is one, password_reset.py: … is not.
 ASSIGNED = re.compile(r"(?<![A-Za-z0-9_./\\-])(?=([A-Za-z0-9_.-]+))\1[\"']?\s*[:=]\s*[\"']?" + CREDENTIAL_VALUE, re.I)
 KEY = re.compile(r"^[A-Za-z0-9_.-]+$", re.I)
+# A name:secret pair given to curl's user option (`-u`, `--user`, `--user=`, or the proxy's `-U`,
+# `--proxy-user`), short flags combined or not (`-su alice:...`): only the part after the colon is a
+# credential, and only when the command is curl, so `git push -u origin`, `sort -u` and
+# `docker run -u 1000:1000` are ordinary text. A variable (`alice:$TOKEN`, outside single quotes) is
+# kept as written; a quoted pair is covered to its closing quote. Curl must come earlier in the same
+# command, at most CURL_LOOKBACK characters back (any of the CURL_TRIES nearest, since a word "curl"
+# inside a quoted argument is not where the command starts): no line break (one a backslash
+# continues does not count), `;`, `|`, `&&` or a free-standing `&` between them outside quotes and
+# `$(...)`, so a header's `; charset=utf-8` or a query's `&` does not part them. An option inside an
+# open quote (an apostrophe inside a word, as in "didn't", is not one, but `-d'...` opens one), `$(`
+# or backtick
+# (`-d "ts=$(date -u ...)"`) belongs to another command. A secret already withheld is left alone,
+# and a JSON-escaped quote (`alice:\"...\"`) reads as a quote, so text holding a command written
+# as JSON is read as the command.
+CURL_USER = re.compile(r"(?<!\S)(?:-[0-9A-TV-Za-tv-z]*[Uu]\s*|--(?:proxy-)?user(?:\s+|=))(\\\"|[\"']?)[^\s\"':]*:(\\\"|[\"']?)(?=[^\s\"'`\\]|\\(?!\"))")
+CURL = re.compile(r"(?<![A-Za-z0-9_.-])curl(?:\.exe)?(?![A-Za-z0-9_.-])")
+COMMAND_PART = re.compile(r"""'[^']*'|"(?:[^"\\]|\\.)*"|(?P<brk>[\n;|]|&&|(?<=\s)&(?!>)|&(?=\s|$))|\\.|(?P<open>"|(?<![A-Za-z])'|'(?![A-Za-z])|(?<=\s-[A-Za-z])')|(?P<sub>\$\()|(?P<close>\))|(?P<tick>`)""", re.S)
+QUOTED_REST = {"'": re.compile(r"[^']*'"), '"': re.compile(r'(?:[^"\\]|\\.)*"', re.S), '\\"': re.compile(r'(?:(?!\\").)*\\"', re.S)}
+CURL_LOOKBACK = 500
+CURL_TRIES = 8  # the curls before an option tried, nearest first: a word "curl" inside an argument is not the command
+ALREADY_HIDDEN = ("[withheld]", "[redacted]")  # a secret a scrub already covered
 CREDENTIAL_STRING = re.compile(r"^\s*(?![0-9]+\s*$)\S{7,}\s*$")
 # Text is scanned in overlapping windows, so the scan's cost is linear in the text's length
 # whatever the rules are; a credential up to the overlap long is always whole in one window.
@@ -295,6 +316,61 @@ SCAN_WINDOW, SCAN_OVERLAP = 2048, 512
 def credential_key(key):
     """True when a key's last dotted part names a credential."""
     return bool(KEY.match(key)) and bool(CREDENTIAL_WORD.search(key.rsplit(".", 1)[-1]))
+
+
+def same_command(text, begin, cut):
+    """True when text[begin:cut] stays in one command: no break outside quotes and `$(...)`, and
+    no quote, `$(` or backtick left open at `cut`."""
+    depth, tick = 0, False
+    for part in COMMAND_PART.finditer(text, begin, cut):
+        kind = part.lastgroup
+        if kind == "open":
+            return False
+        if kind == "sub":
+            depth += 1
+        elif kind == "close" and depth:
+            depth -= 1
+        elif kind == "tick":
+            tick = not tick
+        elif kind == "brk" and not depth and not tick:
+            return False
+    return not depth and not tick
+
+
+def curl_end(text, command):
+    """Where a curl command's arguments begin: after its name, or after the closing quote of a
+    quoted path to it (`"$TOOLS/bin/curl" -u ...`, `--entrypoint="curl"`)."""
+    end = command.end()
+    if text[end:end + 1] in ("\"", "'"):
+        opened = text.rfind(text[end], 0, command.start())
+        path = re.sub(r"\$\([^()]*\)", "", text[opened + 1:command.start()])  # `"$(brew --prefix)/bin/curl"`
+        if opened >= 0 and not re.search(r"\s", path):
+            return end + 1
+    return end
+
+
+def curl_user_secrets(text, start, stop):
+    """Where each secret given to curl's user option in text[start:stop] begins and ends, with
+    the option's own start: (option, begin, end)."""
+    if "curl" not in text:
+        return
+    for match in CURL_USER.finditer(text, start, stop):
+        cut, begin = match.start(), match.end()
+        quote = match.group(2) or match.group(1)
+        if text[begin] == "$" and quote != "'":
+            continue  # a variable, kept as written
+        closed = QUOTED_REST[quote].match(text, begin) if quote else None
+        end = closed.end() - len(quote) if closed else CREDENTIAL_REST.match(text, begin).end()
+        if any(text.startswith(hidden, begin) and text[begin + len(hidden):end][:1] in ("", "\\") for hidden in ALREADY_HIDDEN):
+            continue  # already withheld whole (an escape after it is JSON's)
+        lo = max(0, cut - CURL_LOOKBACK)
+        if text.find("curl", lo, cut) < 0:
+            continue
+        found = [curl_end(text, command) for command in CURL.finditer(text, lo, cut)]
+        if any(same_command(text, at, cut) for at in found[:-CURL_TRIES - 1:-1]):
+            yield cut, begin, end
+
+
 WITHHELD = "[withheld]"
 NOT_SHOWN = "the message names a value that looks like a credential, so it is not shown"
 
@@ -1603,7 +1679,7 @@ def has_secret(text):
         window = text[at:at + SCAN_WINDOW]
         if SECRET.search(window) or any(credential_key(m.group(1)) for m in ASSIGNED.finditer(window)):
             return True
-    return False
+    return next(curl_user_secrets(text, 0, len(text)), None) is not None
 
 
 def parse_verdict(entry, output):
@@ -2521,39 +2597,46 @@ PEM_END = re.compile(r"-----END[^\n]{0,80}?-----")
 CREDENTIAL_REST = re.compile(r"[^\s\"'`]*")  # the rest of a credential's value, up to a space or a quote
 
 
-def credential_span(text, start):
+def credential_span(text, start, curl=True):
     """Where the first credential at or after `start` begins and ends, or None: read window by
-    window as has_secret reads, by the same rules. A key assigned a credential keeps its key; only
-    the value is covered. A match counts in a window only when it starts before the next window
-    does, so the earliest one is always found first."""
+    window as has_secret reads, by the same rules (curl's user option only with `curl`). A key
+    assigned a credential keeps its key, and a name given to curl's user option its name; only the
+    value is covered, and a curl secret it overlaps is covered whole with it. A window answers only
+    when a match in it starts before the next window does, and then with the one whose covered part
+    begins first, so the earliest one is always found first (curl's option may start in this window
+    and its secret begin in the next)."""
     step = SCAN_WINDOW - SCAN_OVERLAP
     for at in range(start, max(len(text) - SCAN_OVERLAP, start + 1), step):
         stop, last = min(len(text), at + SCAN_WINDOW), at + step
         found = []
         match = SECRET.search(text, at, stop)
         if match:
-            found.append((match.start(), match.start(), match.end(), match.group(0).startswith("-----BEGIN")))
+            found.append((match.start(), match.start(), match.end(), match.group(0).startswith("-----BEGIN"), match.start()))
         for match in ASSIGNED.finditer(text, at, stop):
             if found and match.start() >= found[0][0]:
                 break
             if credential_key(match.group(1)):
-                found.append((match.start(), match.end(), match.end(), False))
+                found.append((match.start(), match.end(), match.end(), False, match.start()))
                 break
-        found = [one for one in found if one[0] < last or stop == len(text)]
-        if found:
-            _, begin, end, block = min(found)
+        for option, begin, end in curl_user_secrets(text, at, stop) if curl else ():
+            found.append((begin, begin, end, False, option, True))  # curl's user option: only the secret
+            break
+        if any(one[4] < last for one in found) or (found and stop == len(text)):
+            _, begin, end, block, _, final = min(one + (False,) * (6 - len(one)) for one in found)
             if block:
                 closing = PEM_END.search(text, end)
                 return begin, closing.end() if closing else len(text)
-            return begin, CREDENTIAL_REST.match(text, end).end()
+            end = end if final else CREDENTIAL_REST.match(text, end).end()
+            return begin, max([end] + [one[2] for one in found if len(one) == 6 and one[1] < end])
     return None
 
 
-def withhold(text):
-    """The text with every credential-shaped stretch written as [withheld]; the rest is kept."""
+def withhold(text, curl=True):
+    """The text with every credential-shaped stretch written as [withheld]; the rest is kept
+    (curl's user option read only with `curl`)."""
     out, at = [], 0
     while at < len(text):
-        span = credential_span(text, at)
+        span = credential_span(text, at, curl)
         if span is None:
             break
         out += [text[at:span[0]], WITHHELD]
@@ -2562,12 +2645,13 @@ def withhold(text):
     return "".join(out)
 
 
-def conversation_text(text, limit):
+def conversation_text(text, limit, curl=True):
     """Text as a conversation entry carries it: credentials and e-mail addresses withheld, home
     folders written as ~, cut to `limit` characters ending in " [cut]". Scrubbed before it is cut,
-    with room to spare, so a credential the cut would split is withheld whole."""
+    with room to spare, so a credential the cut would split is withheld whole. Curl's user option
+    is read only with `curl`."""
     long = len(text) > limit + SCAN_WINDOW
-    text = EMAIL.sub(WITHHELD, HOME_FOLDER.sub("~", withhold(text[:limit + SCAN_WINDOW])))
+    text = EMAIL.sub(WITHHELD, HOME_FOLDER.sub("~", withhold(text[:limit + SCAN_WINDOW], curl)))
     text = text.encode("utf-8", "replace").decode("utf-8")  # no half-characters
     if long or len(text) > limit:
         text = text[:limit - len(CONVERSATION_CUT)] + CONVERSATION_CUT
@@ -2584,7 +2668,8 @@ def masked_input(value, depth=0):
     if isinstance(value, list):
         return [masked_input(item, depth + 1) for item in value]
     if isinstance(value, dict):
-        return dict((key, WITHHELD if isinstance(key, str) and credential_key(key) and isinstance(item, str)
+        return dict((masked_input(key, depth) if isinstance(key, str) else key,
+                     WITHHELD if isinstance(key, str) and credential_key(key) and isinstance(item, str)
                      and CREDENTIAL_STRING.match(item) else masked_input(item, depth + 1)) for key, item in value.items())
     if isinstance(value, str):
         return EMAIL.sub(WITHHELD, HOME_FOLDER.sub("~", withhold(value[:CONVERSATION_TEXT_MAX + SCAN_WINDOW])))
@@ -2599,7 +2684,8 @@ def conversation_entry(raw):
         text = json.dumps(masked_input(raw.get("input")), ensure_ascii=False, separators=(",", ":"), default=str)
     else:
         text = raw["text"]
-    entry["text"] = conversation_text(text, CONVERSATION_TEXT_MAX)
+    # A tool call's strings had curl's rule as they stood; JSON's escapes would only mislead it.
+    entry["text"] = conversation_text(text, CONVERSATION_TEXT_MAX, raw["kind"] != "tool")
     return entry
 
 

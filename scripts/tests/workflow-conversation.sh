@@ -275,6 +275,46 @@ def section_reader():
         "nested": [{"body": '{"password": "' + secret + '"}'}]}})
     check("a credential inside a tool's input is withheld when quoted or on a later line, and a home folder after a newline shortened",
           secret not in tool["text"] and "/someone" not in tool["text"], tool["text"])
+    curl = [RUNNER.conversation_entry({"kind": "tool", "at": AT, "tool": "Bash", "input": {"command": command % secret}})["text"]
+            for command in ("curl --user alice:%s https://api.example.com/v1", "curl -u alice:%s https://api.example.com/v1",
+                            "curl --user=alice:%s https://api.example.com/v1", "curl -su 'alice:%s' https://api.example.com/v1")]
+    check("a password given to curl's user option is withheld, and the name and the rest of the command kept",
+          curl == ['{"command":"curl --user alice:[withheld] https://api.example.com/v1"}', '{"command":"curl -u alice:[withheld] https://api.example.com/v1"}',
+                   '{"command":"curl --user=alice:[withheld] https://api.example.com/v1"}', '{"command":"curl -su \'alice:[withheld]\' https://api.example.com/v1"}'], curl)
+    ordinary = ["git push -u origin main", "sort -u names:list.txt", "docker run -u 1000:1000 node:22", "curl -u alice:$TOKEN https://api.example.com/v1",
+                "curl -s https://example.com/list | sort -u a:b"]
+    shown = [RUNNER.conversation_text(text, 1000) for text in ordinary]
+    check("... while another command's -u, and a variable given to curl, are kept as written", shown == ordinary, shown)
+    texts = ['curl -H "Content-Type: application/json; charset=utf-8" -u alice:%s https://api.example.com/v1' % secret,
+             "curl -s \\\n  -u alice:%s \\\n  https://api.example.com/v1" % secret, "curl -u $API_USER:%s https://api.example.com/v1" % secret]
+    shown = [RUNNER.conversation_text(text, 1000) for text in texts]
+    check("... a header's ; or a line a backslash continues does not part curl from its user option, nor does a variable name hide the secret",
+          shown == [text.replace(secret, "[withheld]") for text in texts], shown)
+    step = RUNNER.SCAN_WINDOW - RUNNER.SCAN_OVERLAP
+    kept = [n for n in range(step - 40, step + 40)
+            if secret in RUNNER.conversation_text("x" * n + " curl -u alice:" + secret + " https://x " + "y" * 5000, RUNNER.CONVERSATION_TEXT_MAX)]
+    check("... and a user option that starts in one scan window with its secret in the next is withheld at every offset", not kept, kept[:5])
+    texts = ['curl -A "curl/8.4.0" -H "Accept: text/html; q=0.9" -u alice:%s https://api.example.com/v1' % secret,
+             'curl -u "alice:%s and more words" https://api.example.com/v1' % secret]
+    shown = [RUNNER.conversation_text(text, 1000) for text in texts]
+    check("... a word curl inside a quoted argument does not hide the command's start, and a quoted pair is withheld to its closing quote",
+          shown == [texts[0].replace(secret, "[withheld]"), 'curl -u "alice:[withheld]" https://api.example.com/v1'], shown)
+    stamp = 'curl -d "ts=$(date -u +%Y-%m-%dT%H:%M:%SZ)" https://api.example.com/v1'
+    check("... and another command's -u inside a curl argument is kept", RUNNER.conversation_text(stamp, 1000) == stamp)
+    entries = [RUNNER.conversation_entry({"kind": "tool", "tool": "Bash", "input": {"command": command % secret}})["text"]
+               for command in ('curl -u alice:"%s" https://api.example.com/v1', "curl -u alice:%s\nmake test",
+                               'curl -s https://example.com\ndocker run -u "1000:1000" node:22 %s',
+                               'curl --data "cmd=docker run -u 1000:1000" https://example.com %s')]
+    check("... and a tool call's saved input stays whole JSON, its quotes and later lines kept",
+          [json.loads(text)["command"] for text in entries] == ['curl -u alice:"[withheld]" https://api.example.com/v1', "curl -u alice:[withheld]\nmake test",
+                                                                'curl -s https://example.com\ndocker run -u "1000:1000" node:22 %s' % secret,
+                                                                'curl --data "cmd=docker run -u 1000:1000" https://example.com %s' % secret], entries)
+    shown = RUNNER.conversation_text("I tried curl but it didn't like -u alice:%s" % secret, 1000)
+    check("... and an apostrophe in a word is not an open quote", shown == "I tried curl but it didn't like -u alice:[withheld]", shown)
+    shown = RUNNER.conversation_text('curl -u "$TOKEN_USER:%s horse battery staple" https://x' % secret, 1000)
+    check("... and a curl secret another rule overlaps is withheld whole", shown == 'curl -u "$TOKEN_USER:[withheld]" https://x', shown)
+    keyed = RUNNER.conversation_entry({"kind": "tool", "tool": "Bash", "input": {"commands": {"curl -u alice:%s https://x" % secret: True}}})["text"]
+    check("... and a tool call's input keys are scrubbed too", secret not in keyed and "alice:[withheld]" in keyed, keyed)
     batches = reader.batches([{"kind": "prompt", "at": AT, "text": "x"}] * 450, 3)
     check("entries go in numbered batches of at most 200", [(b["batch"], len(b["entries"])) for b in batches] == [(3, 200), (4, 200), (5, 50)])
     big = reader.batches([{"kind": "reply", "at": AT, "text": "y" * 16000}] * 40, 1)

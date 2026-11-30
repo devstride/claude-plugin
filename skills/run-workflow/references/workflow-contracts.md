@@ -62,7 +62,8 @@ and the definition. What is shaped like a credential (any Authorization value, B
 value of 16 characters or more, an `x-api-key` header, a two-part web token, a URL with a
 password, a known token prefix, a private key, a claim holder, or a key whose last dotted part names
 a secret, token, password or API, access or private key, assigned, or a `--password`/`--token`/
-`client_secret` flag, followed by 7 or more characters, not all digits; read in overlapping
+`client_secret` flag, followed by 7 or more characters, not all digits; or the secret of a
+`name:secret` given to curl's `-u`/`--user`/`-U`/`--proxy-user` (a `$VARIABLE` outside single quotes stays); read in overlapping
 windows) is never reported: the evidence line or link is dropped, the verdict detail becomes
 `[withheld]`, the definition is refused (also a key holding such a string), and a refusal
 line says it is not shown. **Not scrubbed:** the result and the proof, kept as given in the

@@ -1276,9 +1276,9 @@ def section_evidence():
     # a line holding a provider's token prefix is stored as parts cut inside the prefix, joined here
     corpus = dict((key, ["".join(line) if isinstance(line, list) else line for line in FIX["credentials"][key]]) for key in ("caught", "kept"))
     missed = [line for line in corpus["caught"] if not module.has_secret(line)]
-    check("every line of the credential corpus that must be caught is (%d)" % len(corpus["caught"]), not missed and len(corpus["caught"]) == 125, missed)
+    check("every line of the credential corpus that must be caught is (%d)" % len(corpus["caught"]), not missed and len(corpus["caught"]) == 158, missed)
     shown = [line for line in corpus["kept"] if module.has_secret(line)]
-    check("... and every ordinary line in it is kept (%d)" % len(corpus["kept"]), not shown and len(corpus["kept"]) == 64, shown)
+    check("... and every ordinary line in it is kept (%d)" % len(corpus["kept"]), not shown and len(corpus["kept"]) == 81, shown)
     step = module.SCAN_WINDOW - module.SCAN_OVERLAP
     for secret in ("password=huntertwo", RS256, "https://owner:huntertwo@example.com/db"):
         lost = [at for at in range(step - len(secret) - 8, module.SCAN_WINDOW + 8)
@@ -1292,7 +1292,9 @@ def section_evidence():
                 "bearer": lambda n: "bearer " * (n // 7), "a scheme run": lambda n: "a" * n + "://",
                 "a://": lambda n: "a://" * (n // 4), "a long key": lambda n: ("k" * 70 + "_password=") * (n // 80),
                 "dots then a key": lambda n: "x." * (n // 2) + "password=huntertwo", "a=": lambda n: "a=" * (n // 2),
-                "a:b:": lambda n: "a:b:" * (n // 4), "authorization: and spaces": lambda n: "authorization:" + " " * n}
+                "a:b:": lambda n: "a:b:" * (n // 4), "authorization: and spaces": lambda n: "authorization:" + " " * n,
+                "-u a:b, curl last": lambda n: " -u a:b" * (n // 7) + " curl", "curlx -u a:b": lambda n: "curlx -u a:b " * (n // 13),
+                "curl; -u a:b": lambda n: "curl;" + " -u a:b" * (n // 7), "curl -uuu": lambda n: "curl -" + "u" * n}
     for name, build in families.items():
         for size in (100000, 400000):
             line = build(size)
