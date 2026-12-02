@@ -54,6 +54,11 @@ after a failure (`onFail` `continue`). DevStride takes a definition's lowest plu
 (`when-condition`, `when-manual`, `on-fail-continue`) it uses, so an older plugin refuses a
 definition with these rather than ignoring them.
 
+A definition may also carry a top-level `unattended` block, which `start` neither reads nor checks
+and which raises no plugin version: the tools a session with nobody at the terminal may use
+without asking, and its turn, spend and time limits. The launcher reads it, and its rule
+(`check_block`) is in `${CLAUDE_PLUGIN_ROOT}/skills/run-workflow/references/unattended.md`.
+
 ## What is reported
 
 The verdict line (200 characters), the evidence (the reporting helper's caps), https

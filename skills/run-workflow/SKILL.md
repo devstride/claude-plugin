@@ -17,7 +17,8 @@ first command, and again after a compaction**: commands, answers, stop kinds and
 `${CLAUDE_PLUGIN_ROOT}/skills/run-workflow/references/workflow-contracts.md` in full before writing
 or changing a definition**: what `start` refuses, payloads and proofs. A `fetch-skill` answer, or a
 step run from the organization's skill library:
-`${CLAUDE_PLUGIN_ROOT}/skills/run-workflow/references/library-skills.md`.
+`${CLAUDE_PLUGIN_ROOT}/skills/run-workflow/references/library-skills.md`. Running one with nobody at
+the terminal: `${CLAUDE_PLUGIN_ROOT}/skills/run-workflow/references/unattended.md`.
 
 ## The loop
 

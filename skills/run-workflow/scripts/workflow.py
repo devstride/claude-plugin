@@ -29,6 +29,9 @@ the same answers every time, also after a restart or a cleared conversation. The
   status  {"runId"?, "item"?, "evidence"?} | {"all": true, "others"?, "cwd"?, "unsent"?}
   resume  {"runId"?, "item"?, "workflow"?, "answer"?, "session"?, "beside"?}
   wait    {"runId"?, "item"?, "stepId", "attempt", "reason"?}   the issued step is waiting inside itself
+  hand-back {"runId"?, "item"?, "stepId", "attempt", "reason"}  the issued step now waits on a person: the run
+          stops for one exactly as when a step asks a question (a launcher whose session met what it may
+          not do, or ended with the step still open); `resume` issues the step again
   judge   {"item", "answer"}               whether the newest tracked run of an item did every required step
   repository                               (no stdin) {"repository": "host/owner/name" | null} for this checkout
 
@@ -50,7 +53,7 @@ on stdout for a refusal; 1 (also one `workflow:` line) for anything else. Never 
 
 A session a person stopped from DevStride gets no step: while this machine keeps a stop for the
 session the request names, or for the calling agent's own (skills/build-item/scripts/session_stop.py),
-`start`, `next`, `done`, `wait` and `resume` are refused with `stopped-by-director` and the line that
+`start`, `next`, `done`, `wait`, `hand-back` and `resume` are refused with `stopped-by-director` and the line that
 says who stopped it, when and why, and nothing changes; `status`, `judge` and `repository` still
 answer. Once a person allows the session to continue, `resume` carries the run on.
 
@@ -80,8 +83,8 @@ sys.dont_write_bytecode = True  # loading the helpers below must never write int
 HERE = os.path.dirname(os.path.abspath(__file__))
 PLUGIN_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
 CATALOG_PATH = os.path.join(PLUGIN_ROOT, "schemas", "step-contracts.json")
-COMMANDS = ("start", "next", "done", "wait", "status", "resume", "judge", "repository")
-MOVING = ("start", "next", "done", "wait", "resume")  # the commands that move a run on: a stopped session gets none
+COMMANDS = ("start", "next", "done", "wait", "hand-back", "status", "resume", "judge", "repository")
+MOVING = ("start", "next", "done", "wait", "hand-back", "resume")  # the commands that move a run on: a stopped session gets none
 
 KEEP_SECONDS = 7 * 24 * 3600
 STATE_MAX_BYTES = 1048576
@@ -1560,7 +1563,7 @@ LIBRARY_WRAPPER = (
 LIBRARY_THEN = (
     "Call get_agent_skill on the DevStride connection with these arguments; its answer nests the published text under version, "
     "so take version (the number inside it), implements, hash and body from that version object, never from the answer's top "
-    "level, and name from the arguments. Then run the put command with a here-document whose delimiter is quoted, writing first one JSON line (this request "
+    "level, and name from the arguments. Then run the put command with its input from a file written with the Write tool (with a person at the terminal, a here-document whose delimiter is quoted may stand in), writing first one JSON line (this request "
     "plus those name, version, implements and hash as an answer object) and then that body exactly as it came. Then call next "
     "again; if the tool fails, call next again without the put.")
 
@@ -4461,6 +4464,37 @@ def command_wait(world, request, contracts):
     return answer
 
 
+def command_hand_back(world, request, contracts):
+    """The issued step now waits on a person: recorded exactly as a step that answered with a
+    question, by something outside the session that ran it (a launcher whose session met what it
+    may not do, or ended with the step open). The run stops for a person; `resume` issues the step again."""
+    folder, state = find_run(world, request, session_of(request, world))
+    run = Run(state, contracts, world, "hand-back")
+    step_id, attempt, reason = request.get("stepId"), request.get("attempt"), request.get("reason")
+    if isinstance(attempt, bool) or not isinstance(attempt, int) or not isinstance(step_id, str):
+        raise Refuse("bad-request", "hand-back names the step (stepId) and its attempt (a whole number)")
+    if not isinstance(reason, str) or not REPORT.clean_verdict(reason):
+        raise Refuse("bad-request", "reason is one line saying why the step now waits on a person")
+    if state["current"] != {"stepId": step_id, "attempt": attempt}:
+        raise Refuse("not-current-step", "the run has not issued attempt %s of step %s" % (attempt, step_id))
+    index = run.index_of(step_id)
+    if run.asks_person(index):
+        raise Refuse("wait-not-a-step", "step %s is answered by a person in the tracker, so it parks the run once requested; "
+                     "hand-back is for a step a session was running" % step_id)
+    reason = WITHHELD if has_secret(reason) else REPORT.clean_verdict(reason)
+    record = run.record(index)
+    record.update(endedAt=world.now(), answer=None, evidence=[], links={}, redo=None, waiting=None,
+                  verdict=reason, result=None, proof=None, status="waiting")
+    record["class"] = "ask"
+    state["current"] = None
+    run.answered(index, actor="script")
+    run.stop("needs-person", reason, index)
+    run.may_have_landed(index)  # a merge handed back may have landed first: resume answers with the stop until told
+    answer = run.stopped_answer()
+    commit(world, folder, run, answer)
+    return answer
+
+
 def parked_step(state):
     """The id of the step an unfinished run is parked at (a gate, or a checkpoint the run waits for), or None."""
     if state["outcome"]:
@@ -4818,7 +4852,7 @@ def command_repository(world, request, contracts):
 
 
 HANDLERS = {"repository": command_repository, "start": command_start, "next": command_next, "done": command_done,
-            "wait": command_wait, "status": command_status, "resume": command_resume, "judge": command_judge}
+            "wait": command_wait, "hand-back": command_hand_back, "status": command_status, "resume": command_resume, "judge": command_judge}
 
 
 def refuse_stopped(request, world):

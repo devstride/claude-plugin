@@ -42,8 +42,8 @@ def check(label, good, detail=""):
 ENDED_OTHERWISE = ["verdict-skipped-and-held", "gate-withdrawn", "close-on-resume", "confirm-no"]
 END_TO_END = ["plan-end-to-end", "rebalance-end-to-end", "hotfix-end-to-end", "release-end-to-end",
               "release-cut-to-deploy-end-to-end", "release-merge-and-deploy-end-to-end"]
-check("the scenarios hold a Build run to the end, a stop and resume, a rewind, and each built-in workflow end to end",
-      all(name in scenarios for name in ["build-to-the-end", "rewind", "stop-and-resume"] + END_TO_END), sorted(scenarios))
+check("the scenarios hold a Build run to the end, a stop and resume, a hand-back and resume, a rewind, and each built-in workflow end to end",
+      all(name in scenarios for name in ["build-to-the-end", "hand-back-and-resume", "rewind", "stop-and-resume"] + END_TO_END), sorted(scenarios))
 # Every scenario the file holds is printed, once: none is dropped on the way.
 written = [scenario["name"] for scenario in driver.read_json(driver.SCENARIOS)["scenarios"]]
 check("the driver prints every scenario the file holds, in its order",
@@ -122,6 +122,18 @@ check("a stop and resume: the failed answer, the stop, the resume, then the same
       and stopped[at]["payload"]["trackerOutcome"] == "failed" and stopped[at + 2]["stepId"] == "build" and stopped[at + 2]["attempt"] == 2,
       kinds[at - 1:at + 3])
 check("... and while it is stopped, the events alone say the run ended failed", driver.run_ending(stopped[:at + 1]) == "failed")
+handed = scenarios["hand-back-and-resume"]["events"]
+kinds = [event["type"] for event in handed]
+at = kinds.index("run-stopped")
+check("a hand-back and resume: the step answered waiting by the script, the open stop for a person, the resume, then the step's second attempt",
+      kinds[at - 1:at + 3] == ["step-answered", "run-stopped", "run-resumed", "step-issued"]
+      and handed[at - 1]["payload"]["status"] == "waiting" and handed[at - 1]["actor"] == "script"
+      and handed[at - 1]["payload"]["command"]["name"] == "hand-back" and handed[at]["payload"]["command"]["name"] == "hand-back"
+      and handed[at]["payload"]["kind"] == "needs-person" and handed[at]["payload"]["trackerOutcome"] is None
+      and handed[at]["payload"]["reason"] == "Refused with nobody to ask: Bash: npm publish"
+      and handed[at + 2]["stepId"] == "build" and handed[at + 2]["attempt"] == 2, kinds[at - 1:at + 3])
+check("... and while it is handed back, the events alone leave the run open", driver.run_ending(handed[:at + 1]) is None,
+      driver.run_ending(handed[:at + 1]))
 rewound = scenarios["rewind"]["events"]
 back = next(event for event in rewound if event["type"] == "run-rewound")
 check("a rewind names the step that asked for it, the step it goes back to and the steps run again",

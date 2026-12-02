@@ -5,8 +5,10 @@ load: contract
 
 `review` keeps one cumulative uncommitted ledger per review run under
 `.git/devstride/reviews/<owner>-<repo>-pr-<number>.md` (LOCAL-ONLY uses the current head SHA in
-place of a pull-request number). It is uncommitted runtime state. On settlement persist the
-sanitized PR marker below, then delete the scratch file.
+place of a pull-request number), stored like a verification receipt, with
+`python3 "${CLAUDE_PLUGIN_ROOT}/skills/build-item/scripts/git_store.py" write reviews/<name>.md < <file>`
+(`${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/verification-receipts.md`). It is uncommitted runtime state. On settlement persist the
+sanitized PR marker below, then delete it (the script's `delete reviews/<name>.md`).
 
 ## What the orchestrator records
 

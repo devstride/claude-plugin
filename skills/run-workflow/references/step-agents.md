@@ -22,7 +22,7 @@ a stop with `mayHaveLanded`, a refusal the entry skill does not name), and befor
 step here because no agent is available.
 
 **Commands.** Every command is `python3 -B "${CLAUDE_PLUGIN_ROOT}/skills/run-workflow/scripts/workflow.py" <command>`
-with one JSON object on stdin (a file or a here-document, never inside quotes), run in the
+with one JSON object on stdin (a file, never inside quotes), run in the
 checkout. Exit 0 is an answer. Exit 2 is a refusal, one line `workflow: <code>: <message>`: act on
 it as the entry skill says, else say it and stop. Exit 1: say its line and stop, never retrying.
 `start`, `resume` and `status` as the entry skill says; every other command carries the `runId`:

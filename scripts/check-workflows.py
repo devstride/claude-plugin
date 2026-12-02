@@ -53,6 +53,15 @@ def load_helper(root):
     return module
 
 
+def load_block_rule(root):
+    """The launcher's script, which owns the one rule for a definition's `unattended` block."""
+    path = os.path.join(root, "skills", "run-workflow", "scripts", "unattended.py")
+    spec = importlib.util.spec_from_file_location("devstride_unattended", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def version_tuple(text):
     return tuple(int(part) for part in text.split("."))
 
@@ -65,7 +74,7 @@ def whole(value):
     return isinstance(value, int) and not isinstance(value, bool)
 
 
-def check_definition(name, document, plugin_version, helper):
+def check_definition(name, document, plugin_version, helper, block_rule=None):
     faults = []
 
     def fault(path, reason):
@@ -106,6 +115,8 @@ def check_definition(name, document, plugin_version, helper):
         fault("minPluginVersion", "must be x.y.z")
     elif plugin_version and version_tuple(minimum) > version_tuple(plugin_version):
         fault("minPluginVersion", "%s is newer than this plugin (%s)" % (minimum, plugin_version))
+    if "unattended" in document and block_rule is not None:
+        faults.extend(block_rule.check_block(document["unattended"]))
     phases = document.get("phases")
     if not isinstance(phases, list) or not phases:
         fault("phases", "must be a list of at least one phase")
@@ -211,7 +222,7 @@ def gate_faults(step):
     return faults
 
 
-def check_schema(root):
+def check_schema(root, block_rule=None):
     """The lists in the published schema must equal this script's, so the two cannot drift."""
     path = os.path.join(root, "schemas", "workflow.schema.json")
     with open(path, encoding="utf-8") as handle:
@@ -230,6 +241,16 @@ def check_schema(root):
         ("answerers.kind", [one["properties"]["kind"]["const"] for one in step["answerers"]["items"]["oneOf"]], ANSWERER_KINDS),
         ("answerers.maxItems", step["answerers"]["maxItems"], MAX_ANSWERERS),
     ]
+    if block_rule is not None:
+        block = props["unattended"]
+        tools = block["properties"]["allowedTools"]
+        pairs += [
+            ("unattended.required", sorted(block["required"]), sorted(["allowedTools"] + list(block_rule.BLOCK_LIMITS))),
+            ("unattended.allowedTools.maxItems", tools["maxItems"], block_rule.MAX_TOOLS),
+            ("unattended.allowedTools.items.maxLength", tools["items"]["maxLength"], block_rule.TOOL_MAX),
+            ("unattended.effort", block["properties"]["effort"]["enum"], list(block_rule.efforts())),
+            ("unattended.model.pattern", block["properties"]["model"]["pattern"], block_rule._runtime().MODEL_ID.pattern),
+        ] + [("unattended.%s.minimum" % key, block["properties"][key]["minimum"], 1) for key in block_rule.BLOCK_LIMITS]
     faults = [(name, "the schema lists %s; check-workflows.py lists %s" % (json.dumps(have), json.dumps(want)))
               for name, have, want in pairs if have != want]
     pattern = re.compile(step["when"]["properties"]["condition"]["pattern"])
@@ -253,9 +274,10 @@ def main(argv):
         return 2
     try:
         helper = load_helper(root)
+        block_rule = load_block_rule(root)
         with open(os.path.join(root, ".claude-plugin", "plugin.json"), encoding="utf-8") as handle:
             plugin_version = json.load(handle).get("version")
-        lines = ["INVALID schemas/workflow.schema.json: %s: %s" % fault for fault in check_schema(root)]
+        lines = ["INVALID schemas/workflow.schema.json: %s: %s" % fault for fault in check_schema(root, block_rule)]
         # workflows/registry.json is the version record of these definitions, not one of them.
         files = sorted(p for p in glob.glob(os.path.join(root, "workflows", "*.json")) if os.path.basename(p) != "registry.json")
         if not files:
@@ -265,7 +287,7 @@ def main(argv):
             name = os.path.basename(path)
             with open(path, encoding="utf-8") as handle:
                 document = json.load(handle)
-            faults, count = check_definition(name, document, plugin_version, helper)
+            faults, count = check_definition(name, document, plugin_version, helper, block_rule)
             steps += count
             lines += ["INVALID workflows/%s: %s: %s" % (name, where, reason) for where, reason in faults]
     except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError) as error:

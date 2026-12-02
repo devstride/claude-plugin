@@ -47,6 +47,27 @@
           "sync": "sync@1"
         },
         "note": "The Build loop now runs from this list: eleven steps, each its own step skill, and a stopped run resumes at the exact step it stopped on."
+      },
+      {
+        "version": 3,
+        "pluginVersion": "5.6.0",
+        "releasedAt": "2026-12-01",
+        "sha256": "189f0065a96253e9ada4672e46dd8793d853208e8b65067a602d68147a35c240",
+        "minPluginVersion": "4.8.0",
+        "steps": {
+          "branch": "branch@1",
+          "build": "build@1",
+          "capture": "capture@1",
+          "claim": "claim@1",
+          "complete": "complete@1",
+          "local-checks": "local-checks@1",
+          "merge": "merge@1",
+          "review": "review@1",
+          "risk-check": "risk-check@1",
+          "start": "start@1",
+          "sync": "sync@1"
+        },
+        "note": "A workflow definition may carry an `unattended` block."
       }
     ],
     "hotfix": [

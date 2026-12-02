@@ -42,7 +42,8 @@ whichever reporter it has (skills/setup/references/session-presence.md).
 What is sent, and nothing else: event, sessionId, state, machine, machineUid (the id the computer
 made for itself), machineId (the machine record, only with a machine credential), label (the
 session's own name), branch, checkout (the folder's base name, never a path), item, pluginVersion,
-intervalMinutes, reportedAt, activeAt, busySince, endReason, renameApplied. Never session text, a prompt, a file's
+intervalMinutes, reportedAt, activeAt, busySince, unattended (true on a start or beat of a session nobody
+is at, else absent), endReason, renameApplied. Never session text, a prompt, a file's
 content, a path or the machine's address.
 
 A rename someone asked for on the Agent Fleet comes back on a recorded answer as `rename` (the name
@@ -139,6 +140,8 @@ def body_from(environ):
         value = (environ.get(variable) or "").strip()
         if STAMP.match(value):
             body[name] = int(value)
+    if event != "end" and (environ.get("PRESENCE_UNATTENDED") or "").strip() == "1":
+        body["unattended"] = True  # nobody is at the session; sent only when true, never on an end
     return body
 
 

@@ -1,0 +1,316 @@
+#!/bin/bash
+# scripts/tests/unattended.sh — skills/run-workflow/scripts/unattended.py run, end to end, against a
+# fake `claude` (scripts/tests/fixtures/fake-claude.py, which starts real step-runner runs as its own
+# session) and a fake DevStride (scripts/tests/fixtures/clearance/fake-devstride.py). A throwaway
+# HOME and cache: a maintainer's real key, sessions and runs are never read.
+#
+#   bash scripts/tests/unattended.sh
+set -u
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+WORK="$(mktemp -d)"
+cleanup() { [ -f "$WORK/pids" ] && while read -r p; do kill "$p" 2>/dev/null; done < "$WORK/pids"; rm -rf "$WORK"; }
+trap cleanup EXIT
+export HOME="$WORK/home" XDG_CACHE_HOME="$WORK/cache" XDG_CONFIG_HOME="$WORK/config" CLAUDE_CONFIG_DIR="$WORK/claude"
+export APPDATA="$XDG_CONFIG_HOME" PYTHONDONTWRITEBYTECODE=1
+export GIT_CONFIG_GLOBAL="$WORK/gitconfig" GIT_CONFIG_NOSYSTEM=1
+mkdir -p "$HOME" "$CLAUDE_CONFIG_DIR" "$WORK/bin" "$WORK/ds"
+printf '[user]\n\tname = t\n\temail = t@t\n' > "$GIT_CONFIG_GLOBAL"
+unset DEVSTRIDE_API_KEY DEVSTRIDE_API_SECRET DEVSTRIDE_ORG_ID DEVSTRIDE_ORG_SLUG DEVSTRIDE_BASE_URL DEVSTRIDE_PRESENCE \
+      DEVSTRIDE_SESSION CLAUDE_PID DEVSTRIDE_WORKFLOWS DEVSTRIDE_UNATTENDED CLAUDE_PLUGIN_ROOT CLAUDECODE
+FAKE_DS_KEY=test-key FAKE_DS_SECRET=test-secret FAKE_DS_ORG=org-1 python3 "$ROOT/scripts/tests/fixtures/clearance/fake-devstride.py" "$WORK/ds" >/dev/null 2>&1 &
+echo "$!" >> "$WORK/pids"; disown
+n=0; until [ -s "$WORK/ds/port" ] || [ $n -gt 100 ]; do sleep 0.05; n=$((n + 1)); done
+printf '#!/bin/sh\nexec python3 "%s" "$@"\n' "$ROOT/scripts/tests/fixtures/fake-claude.py" > "$WORK/bin/claude"
+chmod +x "$WORK/bin/claude"
+
+python3 - "$ROOT" "$WORK" <<'PY'
+import hashlib, json, os, signal, subprocess, sys, time
+
+ROOT, WORK = sys.argv[1], sys.argv[2]
+LAUNCHER = os.path.join(ROOT, "skills/run-workflow/scripts/unattended.py")
+DS = os.path.join(WORK, "ds")
+URL = "http://127.0.0.1:%s" % open(os.path.join(DS, "port")).read().strip()
+FAIL = []
+made = [0]
+
+
+def check(label, good, detail=""):
+    print(("ok   " if good else "FAIL ") + label + ("" if good else " -> %s" % (detail,)))
+    if not good:
+        FAIL.append(label)
+
+
+def checkout():
+    made[0] += 1
+    path = os.path.join(WORK, "repo-%d" % made[0])
+    os.makedirs(path)
+    subprocess.run(["git", "init", "-q", path], check=True)
+    return os.path.realpath(path)
+
+
+def env(**change):
+    base = dict(os.environ, PATH=os.path.join(WORK, "bin") + os.pathsep + os.environ["PATH"],
+                DEVSTRIDE_API_KEY="test-key", DEVSTRIDE_API_SECRET="test-secret", DEVSTRIDE_ORG_ID="org-1",
+                DEVSTRIDE_PLUGIN_TEST_URL=URL, FAKE_CLAUDE_LOG=os.path.join(WORK, "claude.log"),
+                CLAUDE_CODE_SESSION_ID="outer-session", CLAUDE_PLUGIN_ROOT="/elsewhere", CLAUDECODE="1",
+                DEVSTRIDE_SUPERVISED_ORG_ID="org-supervised")
+    for key, value in change.items():
+        if value is None:
+            base.pop(key, None)
+        else:
+            base[key] = value
+    return base
+
+
+def script(document):
+    made[0] += 1
+    path = os.path.join(WORK, "script-%d.json" % made[0])
+    json.dump(document, open(path, "w"))
+    return path
+
+
+def control(name, value):
+    path = os.path.join(DS, name)
+    if value is None:
+        if os.path.exists(path):
+            os.unlink(path)
+    else:
+        open(path, "w").write(value)
+
+
+def launch(turns=None, args=None, launcher=LAUNCHER, cwd=None, document=None, **change):
+    cwd = cwd or checkout()
+    if os.path.exists(os.path.join(WORK, "claude.log")):
+        os.unlink(os.path.join(WORK, "claude.log"))
+    e = env(FAKE_CLAUDE_SCRIPT=script(document or {"turns": turns or []}), **change)
+    argv = [sys.executable, "-B", launcher, "run", "--workflow", "build", "--item", "I123", "--cwd", cwd] + (args or [])
+    done = subprocess.run(argv, capture_output=True, text=True, env=e, cwd=cwd, timeout=180)
+    lines = [json.loads(line) for line in done.stdout.splitlines() if line.strip()]
+    return done.returncode, lines, done.stderr, cwd
+
+
+def claude_log():
+    path = os.path.join(WORK, "claude.log")
+    return [json.loads(line) for line in open(path)] if os.path.exists(path) else []
+
+
+def by(lines, event):
+    return [line for line in lines if line.get("event") == event]
+
+
+def refused(result, code):
+    rc, lines, err, _ = result
+    return rc == 2 and lines == [] and len(err.strip().splitlines()) == 1 and err.startswith("unattended: %s: " % code)
+
+
+# --- refusals: exit 2, one line on standard error, nothing on standard output --------------------
+done = subprocess.run([sys.executable, "-B", LAUNCHER], capture_output=True, text=True)
+check("no command prints usage and exits 2", done.returncode == 2 and "usage" in done.stderr and done.stdout == "", done)
+for label, args, code in (("an item that is not an item number", ["--item", "123"], "bad-request"),
+                          ("an unknown flag", ["--nope", "x"], "bad-request"),
+                          ("a session id that is not a UUID", ["--session-id", "abc"], "bad-request"),
+                          ("a working folder that does not exist", ["--cwd", os.path.join(WORK, "nowhere")], "bad-request")):
+    result = launch(args=args)
+    check("refused %s: %s" % (code, label), refused(result, code), result)
+rc_lines = subprocess.run([sys.executable, "-B", LAUNCHER, "run", "--workflow", "release", "--item", "I123"],
+                          capture_output=True, text=True, env=env())
+check("refused no-workflow: a workflow with no entry", rc_lines.returncode == 2 and rc_lines.stderr.startswith("unattended: no-workflow: "), rc_lines)
+check("refused no-claude: claude is not on the search path",
+      refused(launch(PATH=os.path.dirname(sys.executable) + os.pathsep + "/usr/bin" + os.pathsep + "/bin"), "no-claude"))
+check("refused claude-too-old: before the first version that refuses every prompt",
+      refused(launch(FAKE_CLAUDE_VERSION="2.1.258"), "claude-too-old"))
+result = launch(DEVSTRIDE_API_KEY=None, DEVSTRIDE_API_SECRET=None, DEVSTRIDE_ORG_ID=None)
+check("refused cannot-report: no key, so nothing would show on the Fleet", refused(result, "cannot-report"), result)
+result = launch(DEVSTRIDE_WORKFLOWS="0")
+check("refused cannot-report: the run's history is switched off", refused(result, "cannot-report") and "history-off" in result[2], result)
+check("nothing started for any refusal", claude_log() == [] or all("--version" in entry["argv"] for entry in claude_log()), claude_log())
+
+# The organization's workflow: governs when it is whole and sound, and must carry its own block.
+build = json.load(open(os.path.join(ROOT, "workflows/build.json")))
+canon = lambda d: hashlib.sha256(json.dumps(d, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()).hexdigest()
+
+
+def org_match(definition, **change):
+    match = {"workflowId": "wf-ours", "name": "Our build", "version": 4, "startsWhen": "item-picked-up",
+             "hash": canon(definition), "definition": definition}
+    match.update(change)
+    return json.dumps({"match": match})
+
+
+ours = dict(build, unattended={"allowedTools": ["Edit", "Bash(npm test *)"], "maxTurns": 50, "maxBudgetUsd": 5, "maxMinutes": 60})
+control("workflow-for-item", org_match({k: v for k, v in ours.items() if k != "unattended"}))
+check("refused no-unattended-block: the organization's workflow has none, so the built-in's tools are never used",
+      refused(launch(), "no-unattended-block"))
+control("workflow-for-item", org_match(dict(ours, unattended=dict(ours["unattended"], allowedTools=["Edit", "-x"]))))
+result = launch()
+check("refused bad-unattended-block, naming the first faulty path", refused(result, "bad-unattended-block")
+      and "unattended.allowedTools[1]" in result[2], result)
+
+control("workflow-for-item", org_match(ours))
+rc, lines, err, cwd = launch([[{"start": True}, {"finish": True}, {"result": {}}]])
+started = (by(lines, "started") or [{}])[0]
+check("the organization's sound workflow governs: its name, version and tools",
+      started.get("workflow") == {"id": "wf-ours", "name": "Our build", "version": 4, "source": "organization", "fallback": None}
+      and started.get("allowedTools") == ["Edit", "Bash(npm test *)"] and started.get("limits") == {"maxTurns": 50, "maxBudgetUsd": 5, "maxMinutes": 60}, started)
+asked = [json.loads(line) for line in open(os.path.join(DS, "workflow-for-item.jsonl"))][-1]
+check("the workflow is asked for as a session asks: the item, its trigger, the definition included, no repository when there is none",
+      asked == {"itemNumber": "I123", "trigger": "item-picked-up", "includeDefinition": True}, asked)
+control("workflow-for-item", org_match(ours, hash="0" * 64))
+rc, lines, err, cwd = launch([[{"start": True}, {"finish": True}, {"result": {}}]])
+started = (by(lines, "started") or [{}])[0]
+check("a workflow that fails its integrity check falls back to the built-in's block, saying why",
+      (started.get("workflow") or {}).get("fallback") == "integrity" and (started.get("workflow") or {}).get("source") == "builtin", started)
+control("workflow-for-item", None)
+
+# --- a run that finishes ------------------------------------------------------------------------
+rc, lines, err, cwd = launch([[{"start": True}, {"finish": True}, {"result": {"num_turns": 7, "total_cost_usd": 1.5}}]])
+events = [line["event"] for line in lines]
+check("a finished run: started, then ended finished, exit 0", rc == 0 and events == ["started", "ended"]
+      and lines[-1]["outcome"] == "finished" and lines[-1]["reason"] is None, (rc, lines, err))
+started, ended = lines[0], lines[-1]
+check("started names the session, the built-in workflow and why its block was used",
+      started["name"] == "I123 Build" and started["workflow"]["source"] == "builtin" and started["workflow"]["fallback"] == "no-match"
+      and started["workflow"]["version"] == build["version"] and started["signIn"] == "none" and started["cwd"] == cwd, started)
+check("the plugin folder is put into every rule, and none still names it as a variable",
+      not any("CLAUDE_PLUGIN_ROOT" in rule for rule in started["allowedTools"])
+      and any(ROOT in rule for rule in started["allowedTools"]), started["allowedTools"][-5:])
+check("ended carries the turns and cost seen, the minutes and the takeover command",
+      ended["turns"] == 7 and ended["costUsd"] == 1.5 and ended["minutes"] == 0
+      and ended["takeover"] == {"cwd": cwd, "command": "claude --resume %s" % started["sessionId"]}, ended)
+check("every line has an event and a UTC time", all(line["at"].endswith("Z") for line in lines), lines)
+log = claude_log()[-1]
+argv = log["argv"]
+check("Claude Code is started headless with every prompt refused",
+      argv[:7] == ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--permission-prompts"]
+      and "--permission-mode" in argv and argv[argv.index("--permission-mode") + 1] == "manual", argv[:12])
+check("each value is --flag=value, and the allow rules come last",
+      "--session-id=%s" % started["sessionId"] in argv and "--name=I123 Build" in argv and "--max-turns=%d" % build["unattended"]["maxTurns"] in argv
+      and argv[argv.index("--allowedTools") + 1:] == started["allowedTools"], argv)
+check("the appended rules say nobody is at the terminal and to start nothing else",
+      any(a.startswith("--append-system-prompt=Nobody is at this terminal") and "do not pick another item" in a for a in argv), argv)
+check("... and end with every allow rule the session was given, one a line, so it can keep to them",
+      any(a.startswith("--append-system-prompt=") and a.endswith("Allowed without asking:\n" + "\n".join(started["allowedTools"]))
+          for a in argv), argv)
+scratch = next((a.split("=", 1)[1] for a in argv if a.startswith("--add-dir=")), "")
+check("the session gets a folder of its own for the files it hands a script, named in its rules and removed at the end",
+      os.path.basename(scratch).startswith("devstride-unattended-") and not os.path.exists(scratch)
+      and any(a.startswith("--append-system-prompt=") and "< %s/" % scratch in a for a in argv), argv)
+check("... and, in a plain checkout, no other folder", [a for a in argv if a.startswith("--add-dir=")] == ["--add-dir=" + scratch], argv)
+main = checkout()
+subprocess.run(["git", "-C", main, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q",
+                "--allow-empty", "-m", "init"], check=True)
+linked = os.path.join(WORK, "linked-%d" % made[0])
+subprocess.run(["git", "-C", main, "worktree", "add", "-q", linked, "-b", "linked"], check=True, capture_output=True)
+launch([{"text": "Done."}], cwd=os.path.realpath(linked))
+linked_argv = claude_log()[-1]["argv"]
+check("a linked checkout's session may also read the repository's shared git folder, where receipts and ledgers live",
+      "--add-dir=%s" % os.path.realpath(os.path.join(main, ".git")) in linked_argv, linked_argv)
+check("the child's environment: names the session, marks it unattended, drops the outer session's markers, keeps the supervisor's",
+      log["env"] == {"DEVSTRIDE_SESSION": "I123 Build", "DEVSTRIDE_UNATTENDED": "1", "CLAUDE_CODE_SESSION_ID": None,
+                     "CLAUDE_PLUGIN_ROOT": None, "CLAUDECODE": None, "DEVSTRIDE_SUPERVISED_ORG_ID": "org-supervised"}, log["env"])
+
+# --- a refusal ends the step and hands it back ------------------------------------------------
+def handed(turns, label, reason, denied=None, **extra):
+    rc, lines, err, cwd = launch(turns, **extra)
+    events = [line["event"] for line in lines]
+    ended = lines[-1] if lines else {}
+    want = ["started"] + (["denied"] if denied else []) + ["handed-back", "ended"]
+    check(label, rc == 0 and events == want and ended.get("outcome") == "waiting" and ended.get("reason") == reason
+          and ended.get("step") == "claim" and by(lines, "handed-back")[0]["reason"] == reason, (rc, lines, err))
+    if denied:
+        check("... the denied line names the tool only, never its input",
+              by(lines, "denied")[0] == dict(by(lines, "denied")[0], tool="Bash", subagent=denied == "subagent")
+              and "npm" not in json.dumps(by(lines, "denied")), by(lines, "denied"))
+    return lines
+
+
+lines = handed([[{"start": True}, {"deny": "npm publish\nand more"}]],
+               "a refused call ends the session now and hands the step back with the command's first line",
+               "Refused with nobody to ask: Bash: npm publish", denied="session")
+check("... the session was ended with a terminate signal", any(entry.get("terminated") for entry in claude_log()), claude_log())
+handed([[{"start": True}, {"deny": "git push --force", "subagent": True}]],
+       "a subagent's refused call ends the step the same way", "Refused with nobody to ask: Bash: git push --force", denied="subagent")
+handed([[{"start": True}, {"deny-result": "rm -rf build"}]],
+       "a refusal seen only in the result's list ends the step the same way", "Refused with nobody to ask: Bash: rm -rf build", denied="session")
+handed([[{"start": True}, {"result": {"subtype": "error_max_turns", "is_error": True}}]],
+       "the turn limit hands the step back", "Reached the turn limit (%d turns) with nobody to ask" % build["unattended"]["maxTurns"])
+handed([[{"start": True}, {"result": {"subtype": "error_max_budget_usd", "is_error": True}}]],
+       "the spend limit hands the step back", "Reached the spend limit ($%d) with nobody to ask" % build["unattended"]["maxBudgetUsd"])
+handed([[{"start": True}, {"result": {"subtype": "error_during_execution", "is_error": True, "result": "Overloaded\nretry later"}}]],
+       "an error result hands the step back with its first line", "The session ended on an error: Overloaded")
+handed([[{"start": True}, {"text": "I could not find the spec.\nDetails follow."}, {"result": {}}]],
+       "a turn that ends with the step still open hands it back with the first line of the last message",
+       "The session ended its turn with this step still open: I could not find the spec.")
+handed([[{"start": True}, {"exit": 3}]],
+       "a process that ends by itself with the step open hands it back with its exit code",
+       "The session's process ended (exit code 3) with this step still open")
+
+rc, lines, err, cwd = launch([[{"start": True}, {"background": True}, {"result": {"total_cost_usd": 0.5}},
+                               {"sleep": 1}, {"finish": True}, {"result": {"total_cost_usd": 0.75}}]])
+check("a turn that left work running in the background keeps the session open until its next result",
+      [line["event"] for line in lines] == ["started", "ended"] and lines[-1]["outcome"] == "finished"
+      and lines[-1]["costUsd"] == 1.25, (lines, err))
+rc, lines, err, cwd = launch([[{"result": {}}]])
+check("a session that never opened its run ends as failed, with the fixed reason",
+      lines[-1]["outcome"] == "failed" and lines[-1]["reason"] == "The session ended without its run reaching an end or a person"
+      and not by(lines, "handed-back"), lines)
+
+# --- the start checks on the session itself ---------------------------------------------------
+rc, lines, err, cwd = launch(document={"plugins": [{"name": "devstride", "path": "/somewhere/else"}], "turns": []})
+check("a session that loaded another copy of the plugin ends as failed before any message, saying so",
+      rc == 0 and [line["event"] for line in lines] == ["ended"] and lines[0]["outcome"] == "failed"
+      and "did not load this copy" in lines[0]["reason"] and len([e for e in claude_log() if "-p" in e.get("argv", [])]) == 1, (lines, err))
+rc, lines, err, cwd = launch(document={"init": False})
+check("a session that ends before it starts is failed, with its error line",
+      [line["event"] for line in lines] == ["ended"] and lines[0]["outcome"] == "failed"
+      and lines[0]["reason"] == "The session ended before it started: boom: no sign-in", (lines, err))
+rc, lines, err, cwd = launch(document={"record": False, "turns": []})
+check("a session that writes no live-status record is failed, saying so",
+      [line["event"] for line in lines] == ["ended"] and lines[0]["reason"] == "The session wrote no live-status record", (lines, err))
+
+# --- a person's stop on record leaves the session as the stop left it -----------------------------
+sid = "3f8e1c52-6a0b-4d6e-9f43-0c1a2b3c4d5e"
+sys.path.insert(0, os.path.join(ROOT, "skills/build-item/scripts"))
+import session_stop  # noqa: E402
+session_stop.write(sid, {"id": "stop-1", "by": "A person", "at": "2026-11-28T15:00:00Z", "reason": "Enough", "scope": "session"})
+rc, lines, err, cwd = launch([[{"start": True}, {"deny": "npm publish"}]], args=["--session-id", sid])
+check("a session a person stopped is recorded as stopped and nothing is handed back",
+      lines[-1]["outcome"] == "stopped" and not by(lines, "handed-back") and lines[0]["sessionId"] == sid, lines)
+
+# --- a signal to the launcher ------------------------------------------------------------------
+cwd = checkout()
+process = subprocess.Popen([sys.executable, "-B", LAUNCHER, "run", "--workflow", "build", "--item", "I123", "--cwd", cwd],
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                           env=env(FAKE_CLAUDE_SCRIPT=script({"turns": [[{"start": True}, {"hang": True}]]})))
+first = process.stdout.readline()
+time.sleep(2)
+process.send_signal(signal.SIGTERM)
+rest, err = process.communicate(timeout=60)
+lines = [json.loads(first)] + [json.loads(line) for line in rest.splitlines() if line.strip()]
+check("a terminate signal ends the child, hands the step back and ends waiting",
+      process.returncode == 0 and lines[-1]["outcome"] == "waiting"
+      and lines[-1]["reason"] == "The launcher was stopped on this machine with this step still open", (lines, err))
+
+# --- the time limit, and both spellings of a linked plugin folder ----------------------------
+link = os.path.join(WORK, "plugin-link")
+os.symlink(ROOT, link)
+rc, lines, err, cwd = launch([[{"start": True}, {"finish": True}, {"result": {}}]],
+                             launcher=os.path.join(link, "skills/run-workflow/scripts/unattended.py"))
+rules = (by(lines, "started") or [{}])[0].get("allowedTools") or []
+check("a linked plugin folder gives each rule naming it twice: as given and resolved",
+      any(link in rule for rule in rules) and any(ROOT in rule and link not in rule for rule in rules), rules[-6:])
+sys.path.insert(0, os.path.join(ROOT, "skills/run-workflow/scripts"))
+import unattended  # noqa: E402
+import headless_session  # noqa: E402
+os.environ.update(env(FAKE_CLAUDE_SCRIPT=script({"turns": [[{"start": True}, {"sleep": 1}, {"result": {}}]]})))
+session = headless_session.HeadlessSession(checkout(), claude=os.path.join(WORK, "bin", "claude")).start()
+session.send("/devstride:build-item I123")
+block = dict(build["unattended"], maxMinutes=1)
+reason = unattended.watch_session(session, unattended.Watch(), block, time.monotonic() - 61, session.session_id, "I123",
+                                  os.environ, session.cwd)
+check("the time limit ends the session with its reason", reason == "Reached the time limit (1 minutes) with nobody to ask"
+      and session.returncode is not None, reason)
+
+print("unattended: %s" % ("FAIL" if FAIL else "ok"))
+sys.exit(1 if FAIL else 0)
+PY

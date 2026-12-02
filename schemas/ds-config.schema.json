@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/devstride/claude-plugin/devstride--v5.5.0/schemas/ds-config.schema.json",
+  "$id": "https://raw.githubusercontent.com/devstride/claude-plugin/devstride--v5.6.0/schemas/ds-config.schema.json",
   "title": "DevStride delivery-loop repository config (.claude/ds-config.json)",
   "type": "object",
   "properties": {
@@ -1481,7 +1481,7 @@
       "properties": {
         "command": {
           "type": "string",
-          "description": "command hook — PRESENCE_EVENT (start, beat or end), PRESENCE_STATE, PRESENCE_SESSION_ID, PRESENCE_MACHINE, PRESENCE_CHECKOUT, PRESENCE_BRANCH, PRESENCE_ITEM, PRESENCE_PLUGIN_VERSION, PRESENCE_INTERVAL_MINUTES, PRESENCE_END_REASON, PRESENCE_AT (epoch milliseconds the report was queued), PRESENCE_ACTIVE_AT (epoch milliseconds of the session's last activity), PRESENCE_BUSY_SINCE (epoch milliseconds since the session has been inside one tool call or waiting on its own background work; empty when neither), PRESENCE_MACHINE_UID (this computer's own id) and PRESENCE_MACHINE_ID (its enrolled machine record in the session's organization; empty when not enrolled there), CLAUDE_CODE_SESSION_ID and CLAUDE_PID exported; run from the repository root through the shell. A command named here always wins over the built-in reporter"
+          "description": "command hook — PRESENCE_EVENT (start, beat or end), PRESENCE_STATE, PRESENCE_SESSION_ID, PRESENCE_MACHINE, PRESENCE_CHECKOUT, PRESENCE_BRANCH, PRESENCE_ITEM, PRESENCE_PLUGIN_VERSION, PRESENCE_INTERVAL_MINUTES, PRESENCE_END_REASON, PRESENCE_AT (epoch milliseconds the report was queued), PRESENCE_ACTIVE_AT (epoch milliseconds of the session's last activity), PRESENCE_BUSY_SINCE (epoch milliseconds since the session has been inside one tool call or waiting on its own background work; empty when neither), PRESENCE_MACHINE_UID (this computer's own id) and PRESENCE_MACHINE_ID (its enrolled machine record in the session's organization; empty when not enrolled there), PRESENCE_UNATTENDED (1 when nobody is at the session, else empty), CLAUDE_CODE_SESSION_ID and CLAUDE_PID exported; run from the repository root through the shell. A command named here always wins over the built-in reporter"
         },
         "intervalMinutes": {
           "type": "integer",

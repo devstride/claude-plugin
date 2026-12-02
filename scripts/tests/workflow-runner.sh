@@ -2395,6 +2395,53 @@ def section_additions():
     check("a stopped run takes no wait", refused(run.call("wait", {"item": "I123", "stepId": "build", "attempt": 1}), "not-current-step"))
     check("wait is a command the runner names", "wait" in module.COMMANDS)
 
+    # --- hand-back: something outside the session records that the issued step now waits on a person ---
+    run = Driver()
+    run.until("build")
+    reason = "Refused with nobody to ask: Bash: npm publish"
+    rc, answer, _, err = run.call("hand-back", {"item": "I123", "stepId": "build", "attempt": 1, "reason": reason})
+    check("hand-back stops the run for a person, with the reason, exactly as a step that asked a question",
+          rc == 0 and is_stopped(answer, "needs-person", "build") and answer["reason"] == reason and "mayHaveLanded" not in answer, (answer, err))
+    record = run.state()["steps"]["build"]
+    check("... the step is recorded waiting, class ask, its verdict the reason, and nothing is issued",
+          (record["status"], record["class"], record["verdict"], run.state()["current"]) == ("waiting", "ask", reason, None), record)
+    events = history(run.cache, run.state()["runId"])
+    tail = [(e["type"], e.get("stepId"), (e["payload"].get("status") if e["type"] == "step-answered" else e["payload"].get("kind")), e["actor"],
+             e["payload"]["command"]["name"]) for e in events[-2:]]
+    check("... it writes a step-answered (waiting, by the script) and a run-stopped (needs-person), each stamped hand-back",
+          tail == [("step-answered", "build", "waiting", "script", "hand-back"), ("run-stopped", None, "needs-person", "agent", "hand-back")]
+          and events[-1]["payload"].get("trackerOutcome") is None, tail)
+    rc, status, _, _ = run.call("status", {"item": "I123"})
+    check("... status shows the run stopped for a person with the reason",
+          rc == 0 and status["state"] == "stopped" and [r["status"] for r in status["rows"] if r["stepId"] == "build"] == ["waiting"], status)
+    rc, answer, _, _ = run.call("resume", {"item": "I123", "answer": "allowed it; go on"})
+    check("... and resume issues the step again, with the person's reply", rc == 0 and is_run(answer, "build", 2)
+          and answer["payload"].get("answer") == "allowed it; go on", answer)
+    check("hand-back of a step the run has already moved past is refused",
+          refused(run.call("hand-back", {"item": "I123", "stepId": "build", "attempt": 1, "reason": reason}), "not-current-step"))
+    for label, request in (("no reason", {"stepId": "build", "attempt": 2}), ("a blank reason", {"stepId": "build", "attempt": 2, "reason": "  "}),
+                           ("an attempt that is not a whole number", {"stepId": "build", "attempt": "2", "reason": reason}),
+                           ("no step", {"attempt": 2, "reason": reason})):
+        check("hand-back with %s is refused" % label, refused(run.call("hand-back", dict(request, item="I123")), "bad-request"))
+    check("hand-back for an item with no run is refused", refused(run.call("hand-back", {"item": "I999", "stepId": "build", "attempt": 1, "reason": reason}), "no-run"))
+    run = Driver()
+    run.until("build")
+    rc, answer, _, _ = run.call("hand-back", {"item": "I123", "stepId": "build", "attempt": 1,
+                                              "reason": "The session ended on an error: token ghp_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"})
+    check("a reason that looks like a credential is withheld", is_stopped(answer, "needs-person", "build") and answer["reason"] == "[withheld]"
+          and run.state()["steps"]["build"]["verdict"] == "[withheld]", answer)
+    run = Driver()
+    run.until("merge")
+    issued = run.state()["steps"]["merge"]["issuedHead"]
+    rc, answer, _, _ = run.call("hand-back", {"item": "I123", "stepId": "merge", "attempt": 1, "reason": "The session's process ended (exit code 1) with this step still open"})
+    check("a handed-back merge may have landed first: the stop says so, naming the commit it was handed",
+          is_stopped(answer, "needs-person", "merge") and answer.get("mayHaveLanded") is True and answer.get("commit") == issued, answer)
+    rc, answer, _, _ = run.call("resume", {"item": "I123"})
+    check("... resume answers with that stop until told it did not land", is_stopped(answer, "needs-person", "merge") and answer.get("mayHaveLanded") is True, answer)
+    rc, answer, _, _ = run.call("resume", {"item": "I123", "landed": False})
+    check("... then issues it again", rc == 0 and answer["action"] == "run", answer)
+    check("hand-back is a command the runner names", "hand-back" in module.COMMANDS)
+
     # --- rewind:<contract>: back to an earlier step, and through every step after it ---
     for label, target in (("a contract the catalog does not hold", "rewind:no-such@1"), ("its own contract", "rewind:merge@1")):
         faults = module.check_catalog(merge_catalog(refreshed=target))
@@ -2505,9 +2552,10 @@ def section_stopped():
         "next": {"item": "I123"},
         "done": {"item": "I123", "stepId": issued["id"], "attempt": issued["attempt"], "output": canned(issued["contract"], run.repo)},
         "wait": {"item": "I123", "stepId": issued["id"], "attempt": issued["attempt"], "reason": "the queue"},
+        "hand-back": {"item": "I123", "stepId": issued["id"], "attempt": issued["attempt"], "reason": "Refused with nobody to ask: Bash"},
         "resume": {"item": "I123"},
     }
-    check("the commands that move a run on are exactly the five", module.MOVING == tuple(moving), module.MOVING)
+    check("the commands that move a run on are exactly the six", module.MOVING == tuple(moving), module.MOVING)
     stops.write("s1", stops.stop_of(asked), False, kept)
     line = stops.line(stops.read("s1", kept))
     check("the line names who stopped the session, when and why, and how it may go on",

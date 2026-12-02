@@ -275,6 +275,8 @@ answer = run.until("approve")
 check("the gate is handed out as a request, never as a step to run", answer["action"] == "request-gate" and answer["step"]["id"] == "approve", answer)
 check("wait on a requested gate is refused: a gate parks the run, it does not wait inside itself",
       refused(run.call("wait", {"item": "I123", "stepId": "approve", "attempt": 1, "reason": "the owner"}), "wait-not-a-step"), run.result[3])
+check("hand-back on a requested gate is refused the same way: only a step a session runs is handed back",
+      refused(run.call("hand-back", {"item": "I123", "stepId": "approve", "attempt": 1, "reason": "the owner"}), "wait-not-a-step"), run.result[3])
 answer = run.done(requested("APPROVAL", "gate-1"))
 status, listing = run.call("status", {"item": "I123"})[1], run.call("status", {"all": True})[1]["runs"]
 at = {"id": "gate-1", "since": SINCE, "stepId": "approve"}

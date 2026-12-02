@@ -1,16 +1,20 @@
 #!/usr/bin/env python3
-"""A fake DevStride MCP server for scripts/tests/clearance-devstride.sh, presence.sh and
-presence-report.sh: the six claim tools, `report_session_presence` and `sync_session_stop` over HTTP
+"""A fake DevStride MCP server for scripts/tests/clearance-devstride.sh, presence.sh,
+presence-report.sh and unattended.sh: the six claim tools, `report_session_presence`,
+`get_workflow_for_item` and `sync_session_stop` over HTTP
 on 127.0.0.1, with the claims kept in <state dir>/claims.json. Usage: fake-devstride.py <state dir>; it writes its
 port to <state dir>/port once it listens and serves until killed.
 
 `report_session_presence` refuses what the real operation refuses (an unknown key, a bad event,
 state or session id, a control character, an over-long text, an interval outside 1 to 60, a stamp
-that is not a whole number) and appends each accepted call's arguments to <state dir>/presence.jsonl
+that is not a whole number, an `unattended` that is not true or false) and appends each accepted call's arguments to <state dir>/presence.jsonl
 with `_keyDigest`, the digest of the API key header it arrived with (never the key). It answers
 {outcome: recorded}, or `ended` for an end, or the word in the control file `presence-outcome`; a
 recorded answer also carries `rename`, the JSON object in the control file `presence-rename`, as
 the real server does, until a report sends that object's `at` back as `renameApplied`.
+
+`get_workflow_for_item` appends its arguments to <state dir>/workflow-for-item.jsonl and answers
+the JSON object in the control file `workflow-for-item`, else {match: null}.
 
 `sync_session_stop` takes {sessionId, acknowledged?} and nothing else, and answers {stop: null}, or
 {stop: <the JSON object in the control file `stop`>} while that file is there (a stop a person asked
@@ -136,7 +140,7 @@ PRESENCE_TEXT = {"machine": 200, "label": 200, "branch": 500, "checkout": 500, "
                  "renameApplied": 64}
 PRESENCE_STAMPS = ("reportedAt", "activeAt", "busySince")
 PRESENCE_KEYS = set(PRESENCE_TEXT) | set(PRESENCE_STAMPS) | {"event", "sessionId", "state", "intervalMinutes", "machineUid",
-                                                              "machineId"}
+                                                              "machineId", "unattended"}
 UID_RULE = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
 SECRET_RULE = re.compile(r"^[0-9a-f]{64}$")
 
@@ -181,6 +185,8 @@ def presence_problem(a):
         return "unknown keys: %s" % ", ".join(sorted(set(a) - PRESENCE_KEYS))
     if a.get("event") not in ("start", "beat", "end"):
         return "event"
+    if "unattended" in a and not isinstance(a["unattended"], bool):
+        return "unattended"
     if not isinstance(a.get("sessionId"), str) or not re.match(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$", a["sessionId"]):
         return "sessionId"
     if "state" in a and a["state"] not in ("starting", "working", "waiting"):
@@ -471,6 +477,10 @@ class Handler(BaseHTTPRequestHandler):
             if control("stop-delay"):
                 time.sleep(float(control("stop-delay")))
             return self.text(json.dumps({"data": {"stop": stop}}))
+        if tool == "get_workflow_for_item":  # the workflow a run would use: the control file's answer, else none
+            with open(os.path.join(STATE, "workflow-for-item.jsonl"), "a") as handle:
+                handle.write(json.dumps(args) + "\n")
+            return self.text(json.dumps({"data": json.loads(control("workflow-for-item") or '{"match": null}')}))
         if tool == "whoami":  # the one identity a key's own call answers with
             return self.text(json.dumps({"data": {"identity": {"username": control("username") or "keyholder"}}}))
         try:

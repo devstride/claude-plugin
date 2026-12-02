@@ -244,7 +244,10 @@ segment, such as `I20100` in `jane/03-14-26/I20100-attachment-storage`; else emp
 older one can be dropped), `PRESENCE_ACTIVE_AT` (the last hook event or interrupt, epoch milliseconds, but never
 `end`, a turn ended on an API error or an idle prompt the state ignores; may be empty), `PRESENCE_BUSY_SINCE` (epoch milliseconds, digits only:
 the earliest start of a tool call still open, or when a finished turn left background work running;
-empty when neither, and on `end`), `PRESENCE_MACHINE_UID`, `PRESENCE_MACHINE_ID`, and `CLAUDE_CODE_SESSION_ID` and `CLAUDE_PID`, so the repository can resolve the session's own
+empty when neither, and on `end`), `PRESENCE_MACHINE_UID`, `PRESENCE_MACHINE_ID`, `PRESENCE_UNATTENDED` (`1` when nobody is at the session: started with `-p`, by an SDK,
+or with `DEVSTRIDE_UNATTENDED=1`, read again at each start, so a session reopened at a terminal sends it empty; a
+repository's reporter sends it as `unattended: true`, else null, so the Agent Fleet tags the row Unattended), and
+`CLAUDE_CODE_SESSION_ID` and `CLAUDE_PID`, so the repository can resolve the session's own
 name. Its exit code is kept in the session's local record; nothing reads it as a verdict.
 
 ## Rules a repository's implementation should keep

@@ -1310,6 +1310,20 @@ during sp9 "$K60" "$OP6" 0.4 "$DEVSTRIDE_PLUGIN_TEST_URL" SessionEnd logout; lef
 if [ "$P1" = "True True True True" ] && [ "$P2" = "False False False False" ] && [ "$P3" = "True False True True False" ]; then
   ok "(S1) a session is recorded as unattended at its start when DEVSTRIDE_UNATTENDED=1, the entry point is an SDK's, or its process was given -p or --print; a prompt that mentions -p, one after --, another entry point and a plain start are a person's; the next start reads it again, and another process taking the session over clears it"
 else bad "(S1) unattended=$P1 attended=$P2 later=$P3"; fi
+# (S1b) the reporter is told: PRESENCE_UNATTENDED is 1 for a session recorded unattended, empty for any other
+S1B="$(python3 -B - "$ROOT" <<'PYS1B'
+import importlib.util, os, sys
+spec = importlib.util.spec_from_file_location("presence_under_test", os.path.join(sys.argv[1], "hooks", "presence.py"))
+presence = importlib.util.module_from_spec(spec); spec.loader.exec_module(presence)
+presence.settings = lambda top, place: {"mode": "command", "command": "true", "intervalMinutes": 1}
+def told(record, event="beat"):
+    return presence.report_job("s-1b", dict(record), event, "working", 1700000000000)[3].get("PRESENCE_UNATTENDED")
+print(told({"unattended": True}), told({"unattended": True}, "start"), repr(told({"unattended": False})), repr(told({})), repr(told({"unattended": "true"})))
+PYS1B
+)"
+if [ "$S1B" = "1 1 '' '' ''" ]; then
+  ok "(S1b) the reporter's environment carries PRESENCE_UNATTENDED=1 for a session recorded unattended, and empty for an attended one, one never read, or a value that is not exactly true"
+else bad "(S1b) $S1B"; fi
 
 # (S2) the keeper asks the server every 15 s while the session starts or works and every 60 s while it
 #      waits on its person (a keeper minute is 2 s here: 0.5 s and 2 s), and keeps nothing while no stop is open

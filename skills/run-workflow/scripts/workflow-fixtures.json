@@ -1,5 +1,5 @@
 {
- "_readme": "Canonical cases for skills/run-workflow/scripts/workflow.py, run by scripts/tests/workflow-runner.sh. definitions: the Build definition the tests drive, and a one-step variant. context and outputs: the start context and one passing answer per contract ({head}, {tree} and {patchId} are filled from the test's repository). catalogs: standIn is added to a copy of the real catalog (contracts are added, satisfiedBy is set); faults and sound are edited copies and the fault code each must, or must not, raise. validation: each case edits a definition (set a step's or a top-level field, drop a field, remove, move or add a step, repeat a list's first item until the list holds count items, each copy's id suffixed -2, -3 and so on, or replace it whole) and names the refusal code start must give, or ok (rehearsal true: the start says it is a rehearsal, which a gate or a checkpoint needs while it is not switched on); root says which plugin copy runs it (fixture: every step skill present; real: the plugin as released; standIn: the fixture copy with the standIn catalog); git says whether the working directory is a repository. verdicts: an answer, its contract and what its first line parses to (class null: no verdict). proofs: a proof (with the verdict value it came with, where that matters), the git answers given and whether it holds, is stale, is refused or cannot be read. repository: a remote address and the name reports carry for it. outcomes: starts are children-complete start cases (the definition's edits, the context added, and the refusal code start must give or ok); ends are Build runs answered to the end with the canned answers, a contract's verdict line replaced where answer names one, the tracker's runOutcomes (absent: the tracker named none), and the outcome finished gives, the one the step recorded and the one the last report closes the run with.",
+ "_readme": "Canonical cases for skills/run-workflow/scripts/workflow.py, run by scripts/tests/workflow-runner.sh. definitions: the Build definition the tests drive, and a one-step variant. context and outputs: the start context and one passing answer per contract ({head}, {tree} and {patchId} are filled from the test's repository). catalogs: standIn is added to a copy of the real catalog (contracts are added, satisfiedBy is set); faults and sound are edited copies and the fault code each must, or must not, raise. validation: each case edits a definition (set a step's or a top-level field, drop a field, remove, move or add a step, repeat a list's first item until the list holds count items, each copy's id suffixed -2, -3 and so on, or replace it whole) and names the refusal code start must give, or ok (rehearsal true: the start says it is a rehearsal, which a gate or a checkpoint needs while it is not switched on); root says which plugin copy runs it (fixture: every step skill present; real: the plugin as released; standIn: the fixture copy with the standIn catalog); git says whether the working directory is a repository. verdicts: an answer, its contract and what its first line parses to (class null: no verdict). proofs: a proof (with the verdict value it came with, where that matters), the git answers given and whether it holds, is stale, is refused or cannot be read. repository: a remote address and the name reports carry for it. outcomes: starts are children-complete start cases (the definition's edits, the context added, and the refusal code start must give or ok); ends are Build runs answered to the end with the canned answers, a contract's verdict line replaced where answer names one, the tracker's runOutcomes (absent: the tracker named none), and the outcome finished gives, the one the step recorded and the one the last report closes the run with. unattended: each case is one `unattended` block and the path of its first fault, or ok; the launcher's check_block, check-workflows.py and the server's UnattendedBlockSchema each replay the list.",
  "definitions": {
   "build": {
    "schema": 1,
@@ -8459,5 +8459,796 @@
     "reported": "completed"
    }
   ]
- }
+ },
+ "unattended": [
+  {
+   "name": "a block with every required key",
+   "block": {
+    "allowedTools": [
+     "Edit",
+     "Bash(git status *)",
+     "mcp__plugin_devstride_devstride__get_item"
+    ],
+    "maxTurns": 1000,
+    "maxBudgetUsd": 100,
+    "maxMinutes": 480
+   },
+   "expect": "ok"
+  },
+  {
+   "name": "a model alias and an effort",
+   "block": {
+    "allowedTools": [
+     "Edit",
+     "Bash(git status *)",
+     "mcp__plugin_devstride_devstride__get_item"
+    ],
+    "maxTurns": 1000,
+    "maxBudgetUsd": 100,
+    "maxMinutes": 480,
+    "model": "opus",
+    "effort": "high"
+   },
+   "expect": "ok"
+  },
+  {
+   "name": "a full model id",
+   "block": {
+    "allowedTools": [
+     "Edit",
+     "Bash(git status *)",
+     "mcp__plugin_devstride_devstride__get_item"
+    ],
+    "maxTurns": 1000,
+    "maxBudgetUsd": 100,
+    "maxMinutes": 480,
+    "model": "claude-opus-5-5[1m]"
+   },
+   "expect": "ok"
+  },
+  {
+   "name": "a rule naming the plugin folder",
+   "block": {
+    "allowedTools": [
+     "Bash(python3 -B \"${CLAUDE_PLUGIN_ROOT}/*)"
+    ],
+    "maxTurns": 1000,
+    "maxBudgetUsd": 100,
+    "maxMinutes": 480
+   },
+   "expect": "ok"
+  },
+  {
+   "name": "an unknown key inside is kept",
+   "block": {
+    "allowedTools": [
+     "Edit",
+     "Bash(git status *)",
+     "mcp__plugin_devstride_devstride__get_item"
+    ],
+    "maxTurns": 1000,
+    "maxBudgetUsd": 100,
+    "maxMinutes": 480,
+    "note": "kept"
+   },
+   "expect": "ok"
+  },
+  {
+   "name": "200 rules",
+   "block": {
+    "allowedTools": [
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read"
+    ],
+    "maxTurns": 1000,
+    "maxBudgetUsd": 100,
+    "maxMinutes": 480
+   },
+   "expect": "ok"
+  },
+  {
+   "name": "a rule of 300 characters",
+   "block": {
+    "allowedTools": [
+     "RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR"
+    ],
+    "maxTurns": 1000,
+    "maxBudgetUsd": 100,
+    "maxMinutes": 480
+   },
+   "expect": "ok"
+  },
+  {
+   "name": "not an object",
+   "block": [],
+   "expect": "unattended"
+  },
+  {
+   "name": "no rules",
+   "block": {
+    "maxTurns": 1000,
+    "maxBudgetUsd": 100,
+    "maxMinutes": 480
+   },
+   "expect": "unattended.allowedTools"
+  },
+  {
+   "name": "an empty rule list",
+   "block": {
+    "allowedTools": [],
+    "maxTurns": 1000,
+    "maxBudgetUsd": 100,
+    "maxMinutes": 480
+   },
+   "expect": "unattended.allowedTools"
+  },
+  {
+   "name": "201 rules",
+   "block": {
+    "allowedTools": [
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read",
+     "Read"
+    ],
+    "maxTurns": 1000,
+    "maxBudgetUsd": 100,
+    "maxMinutes": 480
+   },
+   "expect": "unattended.allowedTools"
+  },
+  {
+   "name": "a rule that is not text",
+   "block": {
+    "allowedTools": [
+     "Edit",
+     7
+    ],
+    "maxTurns": 1000,
+    "maxBudgetUsd": 100,
+    "maxMinutes": 480
+   },
+   "expect": "unattended.allowedTools[1]"
+  },
+  {
+   "name": "an empty rule",
+   "block": {
+    "allowedTools": [
+     ""
+    ],
+    "maxTurns": 1000,
+    "maxBudgetUsd": 100,
+    "maxMinutes": 480
+   },
+   "expect": "unattended.allowedTools[0]"
+  },
+  {
+   "name": "a rule of 301 characters",
+   "block": {
+    "allowedTools": [
+     "RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR"
+    ],
+    "maxTurns": 1000,
+    "maxBudgetUsd": 100,
+    "maxMinutes": 480
+   },
+   "expect": "unattended.allowedTools[0]"
+  },
+  {
+   "name": "a rule that starts with a hyphen",
+   "block": {
+    "allowedTools": [
+     "Edit",
+     "Write",
+     "--dangerously-skip-permissions"
+    ],
+    "maxTurns": 1000,
+    "maxBudgetUsd": 100,
+    "maxMinutes": 480
+   },
+   "expect": "unattended.allowedTools[2]"
+  },
+  {
+   "name": "a rule with a line break",
+   "block": {
+    "allowedTools": [
+     "Bash(ls)\nBash(rm *)"
+    ],
+    "maxTurns": 1000,
+    "maxBudgetUsd": 100,
+    "maxMinutes": 480
+   },
+   "expect": "unattended.allowedTools[0]"
+  },
+  {
+   "name": "a rule with a delete character",
+   "block": {
+    "allowedTools": [
+     "Edit"
+    ],
+    "maxTurns": 1000,
+    "maxBudgetUsd": 100,
+    "maxMinutes": 480
+   },
+   "expect": "unattended.allowedTools[0]"
+  },
+  {
+   "name": "no turn limit",
+   "block": {
+    "allowedTools": [
+     "Edit",
+     "Bash(git status *)",
+     "mcp__plugin_devstride_devstride__get_item"
+    ],
+    "maxBudgetUsd": 100,
+    "maxMinutes": 480
+   },
+   "expect": "unattended.maxTurns"
+  },
+  {
+   "name": "a turn limit of 0",
+   "block": {
+    "allowedTools": [
+     "Edit",
+     "Bash(git status *)",
+     "mcp__plugin_devstride_devstride__get_item"
+    ],
+    "maxTurns": 0,
+    "maxBudgetUsd": 100,
+    "maxMinutes": 480
+   },
+   "expect": "unattended.maxTurns"
+  },
+  {
+   "name": "a turn limit that is not whole",
+   "block": {
+    "allowedTools": [
+     "Edit",
+     "Bash(git status *)",
+     "mcp__plugin_devstride_devstride__get_item"
+    ],
+    "maxTurns": 1.5,
+    "maxBudgetUsd": 100,
+    "maxMinutes": 480
+   },
+   "expect": "unattended.maxTurns"
+  },
+  {
+   "name": "a turn limit that is text",
+   "block": {
+    "allowedTools": [
+     "Edit",
+     "Bash(git status *)",
+     "mcp__plugin_devstride_devstride__get_item"
+    ],
+    "maxTurns": "10",
+    "maxBudgetUsd": 100,
+    "maxMinutes": 480
+   },
+   "expect": "unattended.maxTurns"
+  },
+  {
+   "name": "a turn limit that is true",
+   "block": {
+    "allowedTools": [
+     "Edit",
+     "Bash(git status *)",
+     "mcp__plugin_devstride_devstride__get_item"
+    ],
+    "maxTurns": true,
+    "maxBudgetUsd": 100,
+    "maxMinutes": 480
+   },
+   "expect": "unattended.maxTurns"
+  },
+  {
+   "name": "no spend limit",
+   "block": {
+    "allowedTools": [
+     "Edit",
+     "Bash(git status *)",
+     "mcp__plugin_devstride_devstride__get_item"
+    ],
+    "maxTurns": 1000,
+    "maxMinutes": 480
+   },
+   "expect": "unattended.maxBudgetUsd"
+  },
+  {
+   "name": "a spend limit in cents",
+   "block": {
+    "allowedTools": [
+     "Edit",
+     "Bash(git status *)",
+     "mcp__plugin_devstride_devstride__get_item"
+    ],
+    "maxTurns": 1000,
+    "maxBudgetUsd": 0.5,
+    "maxMinutes": 480
+   },
+   "expect": "unattended.maxBudgetUsd"
+  },
+  {
+   "name": "no time limit",
+   "block": {
+    "allowedTools": [
+     "Edit",
+     "Bash(git status *)",
+     "mcp__plugin_devstride_devstride__get_item"
+    ],
+    "maxTurns": 1000,
+    "maxBudgetUsd": 100
+   },
+   "expect": "unattended.maxMinutes"
+  },
+  {
+   "name": "a negative time limit",
+   "block": {
+    "allowedTools": [
+     "Edit",
+     "Bash(git status *)",
+     "mcp__plugin_devstride_devstride__get_item"
+    ],
+    "maxTurns": 1000,
+    "maxBudgetUsd": 100,
+    "maxMinutes": -5
+   },
+   "expect": "unattended.maxMinutes"
+  },
+  {
+   "name": "a model that starts with a hyphen",
+   "block": {
+    "allowedTools": [
+     "Edit",
+     "Bash(git status *)",
+     "mcp__plugin_devstride_devstride__get_item"
+    ],
+    "maxTurns": 1000,
+    "maxBudgetUsd": 100,
+    "maxMinutes": 480,
+    "model": "-x"
+   },
+   "expect": "unattended.model"
+  },
+  {
+   "name": "a model with a space",
+   "block": {
+    "allowedTools": [
+     "Edit",
+     "Bash(git status *)",
+     "mcp__plugin_devstride_devstride__get_item"
+    ],
+    "maxTurns": 1000,
+    "maxBudgetUsd": 100,
+    "maxMinutes": 480,
+    "model": "opus high"
+   },
+   "expect": "unattended.model"
+  },
+  {
+   "name": "a model that is not text",
+   "block": {
+    "allowedTools": [
+     "Edit",
+     "Bash(git status *)",
+     "mcp__plugin_devstride_devstride__get_item"
+    ],
+    "maxTurns": 1000,
+    "maxBudgetUsd": 100,
+    "maxMinutes": 480,
+    "model": 5
+   },
+   "expect": "unattended.model"
+  },
+  {
+   "name": "an effort the plugin does not know",
+   "block": {
+    "allowedTools": [
+     "Edit",
+     "Bash(git status *)",
+     "mcp__plugin_devstride_devstride__get_item"
+    ],
+    "maxTurns": 1000,
+    "maxBudgetUsd": 100,
+    "maxMinutes": 480,
+    "effort": "extreme"
+   },
+   "expect": "unattended.effort"
+  }
+ ]
 }

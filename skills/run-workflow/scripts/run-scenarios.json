@@ -3137,6 +3137,93 @@
      "expect": "stopped"
     }
    ]
+  },
+  {
+   "name": "hand-back-and-resume",
+   "readme": "A step handed back from outside the session waits on a person, exactly as a step that asked a question; resume issues it again.",
+   "workflow": "build.json",
+   "context": {
+    "item": "I123",
+    "goal": "Add the export button",
+    "profile": {
+     "name": "extended",
+     "source": "config"
+    },
+    "workingBase": "main",
+    "oneOff": false,
+    "route": "epic-release",
+    "releaseUnit": "I120",
+    "reviewMoment": "release-deferred",
+    "branchSlug": "export-button",
+    "mode": "named"
+   },
+   "commands": [
+    {
+     "command": "start",
+     "expect": "run"
+    },
+    {
+     "command": "done",
+     "step": "claim"
+    },
+    {
+     "command": "done",
+     "step": "start"
+    },
+    {
+     "command": "done",
+     "step": "branch"
+    },
+    {
+     "command": "hand-back",
+     "request": {
+      "stepId": "build",
+      "attempt": 1,
+      "reason": "Refused with nobody to ask: Bash: npm publish"
+     },
+     "expect": "stopped"
+    },
+    {
+     "command": "resume",
+     "request": {
+      "answer": "Allowed it; carry on."
+     },
+     "expect": "run"
+    },
+    {
+     "command": "done",
+     "step": "build"
+    },
+    {
+     "command": "done",
+     "step": "risk-check"
+    },
+    {
+     "command": "done",
+     "step": "local-checks"
+    },
+    {
+     "command": "done",
+     "step": "review"
+    },
+    {
+     "command": "done",
+     "step": "merge"
+    },
+    {
+     "command": "done",
+     "step": "complete"
+    },
+    {
+     "command": "done",
+     "step": "capture"
+    },
+    {
+     "command": "done",
+     "step": "sync",
+     "expect": "finished"
+    }
+   ]
   }
  ]
 }

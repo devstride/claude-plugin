@@ -84,6 +84,36 @@ for name, d in defs.items():
     check("%s: recorded at its version, unchanged since, every shipped step id kept" % name, mine(d["id"]) == [], mine(d["id"]))
 others = [f for f in faults if not any(f.startswith(d["id"] + ":") for d in defs.values())]
 check("every recorded workflow still ships and every contract is recorded", others == [], others)
+
+# The `unattended` block: one rule (the launcher's check_block), held by the checker, the schema and
+# the shared cases the server replays too.
+def load(name, path):
+    spec = importlib.util.spec_from_file_location(name, os.path.join(ROOT, path))
+    module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module); return module
+rule = load("devstride_unattended", "skills/run-workflow/scripts/unattended.py")
+checker = load("check_workflows", "scripts/check-workflows.py")
+helper = checker.load_helper(ROOT)
+build = defs["build.json"]
+check("build.json is version 3 and carries an unattended block the rule accepts",
+      (build["version"], rule.check_block(build.get("unattended"))) == (3, []), (build["version"], build.get("unattended")))
+names = set(build["unattended"]["allowedTools"])
+check("Build's block allows the read-only whoami call under both names the DevStride tools go by",
+      {"mcp__plugin_devstride_devstride__whoami", "mcp__devstride__whoami"} <= names, sorted(n for n in names if "whoami" in n))
+check("Build's block names no whole server, no bare git and no bypass",
+      not [n for n in names if n.endswith("__*") or n in ("Bash(git *)", "Bash(git)", "Bash", "Bash(*)")], sorted(names))
+cases = json.load(open(os.path.join(ROOT, "skills/run-workflow/scripts/workflow-fixtures.json"), encoding="utf-8"))["unattended"]
+check("there are shared unattended cases, good and faulty", len(cases) >= 20 and {"ok"} < {c["expect"] for c in cases}, len(cases))
+for case in cases:
+    faults = rule.check_block(case["block"])
+    first = "ok" if not faults else faults[0][0]
+    check("unattended case: %s -> %s" % (case["name"], case["expect"]), first == case["expect"], faults)
+    document = dict(build, unattended=case["block"])
+    found, _ = checker.check_definition("build.json", document, None, helper, rule)
+    paths = [where for where, _ in found if where != "$"]  # a fraction is also refused for the whole definition
+    check("check-workflows reports it at the same path: %s" % case["name"],
+          paths == ([] if case["expect"] == "ok" else [case["expect"]]), found)
+check("check-workflows ignores a definition with no block", checker.check_definition("build.json", {k: v for k, v in build.items() if k != "unattended"}, None, helper, rule)[0] == [])
+check("the schema and the rule agree", checker.check_schema(ROOT, rule) == [], checker.check_schema(ROOT, rule))
 PY
 
 if [ "$MODE" = "--record" ]; then

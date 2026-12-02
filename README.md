@@ -253,7 +253,7 @@ the session runs a DevStride skill.
   it within about 15 seconds while the session works (a minute while it waits on its person); the
   session then refuses every further tool call and prompt and says who stopped it, when and why,
   and a session with nobody at it (`claude -p`, the SDK) is ended. **Allow to continue** lets it
-  go on.
+  go on. A session with nobody at it is tagged **Unattended** on its row.
 - **Turning it off.** `"presence": null` in a repository's `.claude/ds-config.json` switches that
   repository off; `DEVSTRIDE_PRESENCE=0` in the environment switches a whole machine off. Either
   switches the stop check off with it.
@@ -700,6 +700,16 @@ from the commit the checkout is on, never from an uncommitted edit, capped at 64
 executed. The same switch that turns the run history off turns this off. The procedure is
 `skills/run-workflow/references/fetching-the-workflow.md`.
 
+**Running one with nobody at the terminal.** `skills/run-workflow/scripts/unattended.py run
+--workflow build --item <item>` starts one headless session for the item and opens its workflow
+there. What the session may do without asking, and its turn, spend and time limits, come from the
+workflow's `unattended` block (Build has one); anything else is refused at once and the step is
+handed back to a person with the reason, so the run never waits at a prompt nobody can see. The
+session shows on the Fleet tagged Unattended, and the launcher prints one line a person or a job
+can read, ending with the command that picks the session up (`claude --resume <id>`). It refuses to
+start a run DevStride could not see. `unattended.py probe` checks each headless control on this
+machine's Claude Code. The contract is `skills/run-workflow/references/unattended.md`.
+
 ### Agents that do not run these skills
 
 Codex, a script or a person can follow the same routing without Claude. `skills/build-item/scripts/routing.py`
@@ -738,7 +748,7 @@ jq -n --slurpfile c .claude/ds-config.json '{config: $c[0], heads: ["develop"], 
 under a committed token budget, with rationale moved to per-skill references loaded only at
 the step that needs them; the full before/after table is in the CHANGELOG.
 
-Current version: **5.5.0** — see [CHANGELOG.md](CHANGELOG.md) for what changed, and
+Current version: **5.6.0** — see [CHANGELOG.md](CHANGELOG.md) for what changed, and
 [RELEASING.md](RELEASING.md) for how releases are cut.
 
 The public repository, `devstride/claude-plugin`, is a published copy written only by the release

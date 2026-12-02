@@ -26,6 +26,26 @@
       }
     },
     "minPluginVersion": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$" },
+    "unattended": {
+      "description": "How the workflow runs with nobody at the terminal (skills/run-workflow/references/unattended.md). Optional; the step runner ignores it and the launcher reads it. Unknown keys inside it are kept.",
+      "type": "object",
+      "required": ["allowedTools", "maxTurns", "maxBudgetUsd", "maxMinutes"],
+      "additionalProperties": true,
+      "properties": {
+        "allowedTools": {
+          "description": "Claude Code permission rules, passed to --allowedTools as written; ${CLAUDE_PLUGIN_ROOT} stands for the plugin's folder. None starts with - or holds a control character.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 200,
+          "items": { "type": "string", "minLength": 1, "maxLength": 300, "pattern": "^[^\\-\\u0000-\\u001f\\u007f][^\\u0000-\\u001f\\u007f]*$" }
+        },
+        "maxTurns": { "description": "Passed to --max-turns.", "type": "integer", "minimum": 1 },
+        "maxBudgetUsd": { "description": "Whole dollars, passed to --max-budget-usd.", "type": "integer", "minimum": 1 },
+        "maxMinutes": { "description": "The launcher's own clock, from the session's start.", "type": "integer", "minimum": 1 },
+        "model": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/@\\[\\]-]{0,127}$" },
+        "effort": { "enum": ["low", "medium", "high", "xhigh", "max"] }
+      }
+    },
     "phases": {
       "type": "array",
       "minItems": 1,

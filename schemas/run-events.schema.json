@@ -34,7 +34,7 @@
     "line": { "type": "string", "minLength": 1, "maxLength": 200 },
     "nullableLine": { "type": ["string", "null"], "maxLength": 200 },
     "command": {
-      "description": "Which runner command made the event: n counts the run's commands from 1, name is the command (start, next, done, wait, resume).",
+      "description": "Which runner command made the event: n counts the run's commands from 1, name is the command (start, next, done, wait, hand-back, resume).",
       "type": "object",
       "required": ["n", "name"],
       "properties": { "n": { "type": "integer", "minimum": 1 }, "name": { "type": "string", "minLength": 1, "maxLength": 32 } }

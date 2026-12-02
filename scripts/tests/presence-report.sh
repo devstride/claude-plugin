@@ -77,6 +77,12 @@ assert body(dict(full, PRESENCE_EVENT="bogus")) is None and body(dict(full, PRES
 assert body(dict(full, PRESENCE_SESSION_ID="has space")) is None
 bare = body({"PRESENCE_EVENT": "start", "PRESENCE_SESSION_ID": "s-2", "HOME": "/nonexistent"})
 assert bare == {"event": "start", "sessionId": "s-2"}, bare
+for event in ("start", "beat"):
+    assert body(dict(full, PRESENCE_EVENT=event, PRESENCE_UNATTENDED="1")).get("unattended") is True, event
+for value in ("", "0", "true", "yes", None):
+    tagged = body(dict(full, PRESENCE_UNATTENDED=value) if value is not None else full)
+    assert "unattended" not in tagged, (value, tagged)
+assert "unattended" not in body(dict(full, PRESENCE_EVENT="end", PRESENCE_STATE="ended", PRESENCE_UNATTENDED="1"))
 for name, value in (("PRESENCE_AT", "1" * 17), ("PRESENCE_ACTIVE_AT", "12x"), ("PRESENCE_BUSY_SINCE", "-5"),
                     ("PRESENCE_INTERVAL_MINUTES", "0"), ("PRESENCE_INTERVAL_MINUTES", "61"), ("PRESENCE_INTERVAL_MINUTES", "x")):
     key = {"PRESENCE_AT": "reportedAt", "PRESENCE_ACTIVE_AT": "activeAt", "PRESENCE_BUSY_SINCE": "busySince",

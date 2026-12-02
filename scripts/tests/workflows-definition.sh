@@ -46,15 +46,19 @@ check("(7a) each step runs its step skill", [s["run"]["ref"] for s in steps], SK
 check("(7b) each step's skill exists", [r for r in SKILLS if not os.path.isfile(os.path.join(root, "skills", r, "SKILL.md"))], [])
 # At most this plugin's version, never equal by rule: a later release that leaves the workflow alone
 # keeps the version that workflow first needed (check-workflows.py holds the same rule).
-check("(7c) version 2, minPluginVersion this plugin's version or an earlier one",
-      (build["version"], as_tuple(build["minPluginVersion"]) <= as_tuple(plugin)), (2, True))
+check("(7c) version 3, minPluginVersion this plugin's version or an earlier one",
+      (build["version"], as_tuple(build["minPluginVersion"]) <= as_tuple(plugin)), (3, True))
 check("(7d) step 8, the epic release, is not a step of this workflow", [s for s in ids if "release" in s], [])
 
 # (8) each rule fails a scratch copy with the right reason
 def scratch(name, change=None, rename=None, schema=None):
     folder = os.path.join(tmp, name)
-    for sub in (".claude-plugin", "schemas", "workflows", os.path.join("skills", "build-item", "scripts")):
+    for sub in (".claude-plugin", "schemas", "workflows", "hooks", os.path.join("skills", "build-item", "scripts"),
+                os.path.join("skills", "run-workflow", "scripts")):
         os.makedirs(os.path.join(folder, sub))
+    # the unattended block's rule (the launcher) and the model and effort rules it reads
+    shutil.copy(os.path.join(root, "skills", "run-workflow", "scripts", "unattended.py"), os.path.join(folder, "skills", "run-workflow", "scripts"))
+    shutil.copy(os.path.join(root, "hooks", "session-runtime.py"), os.path.join(folder, "hooks"))
     shutil.copy(os.path.join(root, ".claude-plugin", "plugin.json"), os.path.join(folder, ".claude-plugin"))
     shutil.copy(os.path.join(root, "skills", "build-item", "scripts", "workflow_report.py"), os.path.join(folder, "skills", "build-item", "scripts"))
     shutil.copy(os.path.join(root, "schemas", "when-condition-fixtures.json"), os.path.join(folder, "schemas"))

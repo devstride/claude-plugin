@@ -186,7 +186,9 @@ The contract: skills/setup/references/session-presence.md.
            than the session's previous report, so a repository can drop one older than it stored),
            PRESENCE_ACTIVE_AT (the session's last activity, epoch milliseconds; empty when unknown),
            PRESENCE_BUSY_SINCE (epoch milliseconds, digits only: the earliest start of a call still
-           open, or the background mark when earlier or alone; empty when neither, and on `end`), and
+           open, or the background mark when earlier or alone; empty when neither, and on `end`),
+           PRESENCE_UNATTENDED (`1` when nobody is at the session: started with -p, by an SDK, or with
+           DEVSTRIDE_UNATTENDED=1, read again at each start; else empty), and
            CLAUDE_CODE_SESSION_ID and CLAUDE_PID so the repository can resolve the session's name.
            The keeper also starts machine.py refresh, detached, at its first wake and every hour after,
            when an enrollment's stored answer is a day old.
@@ -1016,6 +1018,7 @@ def report_job(sid, record, event, state, at):
         "PRESENCE_END_REASON": str(record.get("reason") or "") if event == "end" else "",
         "PRESENCE_AT": str(at), "PRESENCE_ACTIVE_AT": active_at(record),
         "PRESENCE_BUSY_SINCE": busy_since(record) if event != "end" else "", "CLAUDE_CODE_SESSION_ID": sid,
+        "PRESENCE_UNATTENDED": "1" if record.get("unattended") is True else "",
     })
     if record.get("owner"):
         env["CLAUDE_PID"] = str(record["owner"])

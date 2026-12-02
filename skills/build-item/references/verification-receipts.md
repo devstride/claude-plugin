@@ -5,7 +5,10 @@ load: contract
 
 Repeated checks add no evidence when neither code nor command changed. A skill that completes a
 verification gate writes an uncommitted receipt under
-`.git/devstride/verification/<tree-sha>.json` and hands its path to the caller:
+`.git/devstride/verification/<tree-sha>.json` and hands its path to the caller. It stores it with
+`python3 "${CLAUDE_PLUGIN_ROOT}/skills/build-item/scripts/git_store.py" write verification/<tree-sha>.json < <file>`
+from a file written outside the repository, never with the Write tool (Claude Code asks before any
+write inside `.git`):
 
 ```json
 {
@@ -27,15 +30,14 @@ proof. `head` still names where it was observed. The receipt is valid only when 
 4. the hash of the config fields that selected those commands is identical;
 5. every required result is `pass` and the requested gate is no wider than the receipt's set.
 
-Otherwise delete/ignore it and run the gate. A rebase, merge, generated artifact, review fix,
+Otherwise ignore it and run the gate. A rebase, merge, generated artifact, review fix,
 config edit or widened command set normally invalidates it. Never reuse a touched-suite receipt
 as proof of a full suite, or a local command as proof that cloud CI ran.
 
 The Build workflow's `local-checks` step writes the final story receipt, and its proof hands it on:
 the review and the merge read it instead of asking for the same gate again at an unchanged tree. `push` may consume it only when it creates no commit
 or one rule 2 exempts; else checks run at the new tree. Review and release update receipts after their own
-fixes. Delete obsolete receipt files opportunistically; they live in `.git`, never
-committed.
+fixes. Delete obsolete receipts with the script's `delete`; they are never committed.
 
 ## Cited by
 
