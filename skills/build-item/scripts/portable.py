@@ -211,18 +211,22 @@ def started(pid):
         return 0
 
 
-_DETACHED, _NEW_GROUP, _BREAKAWAY, _NO_WINDOW = 0x8, 0x200, 0x1000000, 0x8000000
+_NEW_GROUP, _BREAKAWAY, _NO_WINDOW = 0x200, 0x1000000, 0x8000000
 
 
 def spawn_detached(argv, **kwargs):
-    """Start a process that outlives this one, in its own session (its own process group, with no
-    console, on Windows), and return its Popen."""
+    """Start a process that outlives this one, in its own session (its own process group, with a
+    hidden console, on Windows), and return its Popen.
+
+    On Windows the process gets a console of its own that is never shown, not none: a process with
+    no console hands every console program it starts (git, bash) a new, visible window, which
+    flashed on screen at every background report."""
     if not IS_WINDOWS:
         return subprocess.Popen(argv, start_new_session=True, **kwargs)
     try:
-        return subprocess.Popen(argv, creationflags=_DETACHED | _NEW_GROUP | _BREAKAWAY, **kwargs)
+        return subprocess.Popen(argv, creationflags=_NO_WINDOW | _NEW_GROUP | _BREAKAWAY, **kwargs)
     except OSError:  # the job Claude Code runs in may refuse a breakaway
-        return subprocess.Popen(argv, creationflags=_DETACHED | _NEW_GROUP, **kwargs)
+        return subprocess.Popen(argv, creationflags=_NO_WINDOW | _NEW_GROUP, **kwargs)
 
 
 def group():

@@ -116,4 +116,32 @@ PY
 )
 if [ -z "$out" ]; then ok "(6) the supervisor and its launcher import without what Windows lacks, and on Windows supervisor install says it is not available and exits 0"
 else bad "(6) $out"; fi
+out=$(python3 - "$ROOT" <<'PY' 2>&1
+import os, subprocess, sys
+sys.path.insert(0, os.path.join(sys.argv[1], "skills/build-item/scripts"))
+import portable
+real_popen, started = subprocess.Popen, []
+try:
+    def popen(argv, **options):
+        started.append(options.get("creationflags"))
+        if options.get("creationflags", 0) & 0x1000000 and refuse_breakaway:
+            raise OSError("breakaway refused")
+        return "started"
+    subprocess.Popen, portable.IS_WINDOWS = popen, True
+    refuse_breakaway = False
+    assert portable.spawn_detached(["git"]) == "started"
+    refuse_breakaway = True
+    assert portable.spawn_detached(["git"]) == "started"
+    # allowed: one start with the breakaway; refused: the breakaway, then the same start without it
+    assert started == [0x8000000 | 0x200 | 0x1000000, 0x8000000 | 0x200 | 0x1000000, 0x8000000 | 0x200], started
+    for flags in started:
+        assert flags & 0x8000000, "a detached process has a hidden console, so nothing it starts opens a window"
+        assert not flags & 0x8, "never no console at all: each console program it started would get a visible window"
+        assert flags & 0x200, "it keeps its own process group"
+finally:
+    subprocess.Popen, portable.IS_WINDOWS = real_popen, os.name == "nt"
+PY
+)
+if [ -z "$out" ]; then ok "(7) on Windows a detached process starts with a hidden console of its own in its own process group, breaking away from the job when allowed, so the console programs it starts open no window"
+else bad "(7) $out"; fi
 exit "$FAIL"
