@@ -1,11 +1,14 @@
 #!/bin/bash
 # Tests for skills/setup/scripts/check-review-engine.sh — no network, no codex binary needed:
-# the checker parses the command string, it never runs the engine.
+# the checker parses the command string, it never runs the engine. The one call it makes,
+# `codex features list` (its switch-off probe), goes to a fake codex below (or to none: CRE_CODEX
+# names no binary).
 set -u
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"; SC="$ROOT/skills/setup/scripts/check-review-engine.sh"
 FAIL=0; ok() { echo "  ok   $1"; }; bad() { echo "  FAIL $1"; FAIL=1; }
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 export CODEX_HOME="$TMP/codex"; mkdir -p "$CODEX_HOME"   # no config.toml unless a case writes one
+export CRE_CODEX="no-such-codex-binary"   # no server lookup unless a case points it at the fake
 chk() { /bin/bash "$SC" "$@" 2>&1; }
 
 # (1) the catalogued context-mode Codex template passes
@@ -74,4 +77,38 @@ for m in re.finditer(r'"local(?:Assist)?Command"\s*:\s*("(?:[^"\\]|\\.)*")', tex
 PY
 )
 [ "$N" -ge 3 ] && ok "(9) $N catalogue templates found" || bad "(9) expected at least 3 catalogue templates, found $N"
+# (10) a switched-off setting Codex refuses (the probe fails with it, passes without it) is noted,
+#      never failed; one it accepts, a probe that fails either way, or no binary adds nothing
+cat > "$TMP/fake-codex" <<'SH'
+#!/bin/bash
+# refuses to start on `mcp_servers.other.enabled=false` unless the same call defines `other`
+[ "${*: -2}" = "features list" ] || exit 3   # only the config-only probe is ever run
+case " $* " in *" mcp_servers.other.url="*) exit 0 ;; *" mcp_servers.other.enabled=false "*) exit 1 ;; esac
+case " $* " in *" mcp_servers.broken."*) exit 1 ;; esac
+case " $* " in *" mcp_servers.third.enabled=false "*) exit 1 ;; esac
+exit 0
+SH
+chmod +x "$TMP/fake-codex"
+OUT="$(CRE_CODEX="$TMP/fake-codex" chk --command 'codex exec --sandbox read-only -c mcp_servers.devstride.enabled=false -c mcp_servers.other.enabled=false <context>')"; RC=$?
+if [ $RC -eq 0 ] && printf '%s' "$OUT" | grep -q '^PASS .*refuses `mcp_servers.other.enabled=false`' \
+   && ! printf '%s' "$OUT" | grep -q 'mcp_servers.devstride.enabled=false` (its'; then
+  ok "(10) the refused setting is noted, the accepted one is not, and the verdict stays PASS"; else bad "(10) rc=$RC $OUT"; fi
+OUT="$(CRE_CODEX="$TMP/fake-codex" chk --command '/opt/bin/codex exec --sandbox read-only --config=mcp_servers.other.enabled=false <context>')"; RC=$?
+if [ $RC -eq 0 ] && printf '%s' "$OUT" | grep -q 'refuses `mcp_servers.other.enabled=false`'; then ok "(10a) a codex called by its path, with --config=, is noted too"; else bad "(10a) rc=$RC $OUT"; fi
+OUT="$(CRE_CODEX="$TMP/fake-codex" chk --command "codex exec --sandbox read-only -c=mcp_servers.other.enabled=false -c 'mcp_servers.x.enabled = false' <context>")"; RC=$?
+if [ $RC -eq 0 ] && printf '%s' "$OUT" | grep -q 'refuses `mcp_servers.other.enabled=false`'; then ok "(10b) the -c= spelling is read"; else bad "(10b) rc=$RC $OUT"; fi
+OUT="$(CRE_CODEX="$TMP/fake-codex" chk --command 'codex exec --sandbox read-only -c mcp_servers.other.url=https://example.com -c mcp_servers.other.enabled=false <context>')"; RC=$?
+if [ $RC -eq 0 ] && ! printf '%s' "$OUT" | grep -q 'refuses'; then ok "(10c) a server the same command defines keeps its switch-off: no note"; else bad "(10c) rc=$RC $OUT"; fi
+OUT="$(CRE_CODEX="$TMP/fake-codex" chk --command 'codex exec --sandbox read-only -c mcp_servers.broken.enabled=false -c mcp_servers.broken.command=x <context>')"; RC=$?
+if [ $RC -eq 0 ] && ! printf '%s' "$OUT" | grep -q 'refuses'; then ok "(10d) a probe that fails with or without it keeps the setting: no note"; else bad "(10d) rc=$RC $OUT"; fi
+OUT="$(CRE_CODEX="$TMP/fake-codex" chk --command 'codex exec --sandbox read-only -c mcp_servers.other.enabled=false -c mcp_servers.third.enabled=false <context>')"; RC=$?
+if [ $RC -eq 0 ] && printf '%s' "$OUT" | grep -q 'refuses `mcp_servers.other.enabled=false`' && printf '%s' "$OUT" | grep -q 'refuses `mcp_servers.third.enabled=false`'; then ok "(10f) two refused settings are each named"; else bad "(10f) rc=$RC $OUT"; fi
+OUT="$(CRE_CODEX="$TMP/fake-codex" chk --command "codex exec --sandbox read-only -c 'mcp_servers.other.enabled=\"false\"' <context>")"; RC=$?
+if [ $RC -eq 0 ] && ! printf '%s' "$OUT" | grep -q 'refuses'; then ok "(10g) a quoted \"false\" is not a switch-off: no note"; else bad "(10g) rc=$RC $OUT"; fi
+OUT="$(CRE_CODEX="$TMP/fake-codex" chk --command 'codex exec -c mcp_servers.other.enabled=false <context>')"; RC=$?
+if [ $RC -eq 1 ] && ! printf '%s' "$OUT" | grep -q 'refuses'; then ok "(10h) a command that failed its check is never probed"; else bad "(10h) rc=$RC $OUT"; fi
+OUT="$(CRE_CODEX="./codex" chk --command 'codex exec --sandbox read-only -c mcp_servers.other.enabled=false <context>')"; RC=$?
+if [ $RC -eq 0 ] && ! printf '%s' "$OUT" | grep -q 'refuses'; then ok "(10i) a relative executable path is never run"; else bad "(10i) rc=$RC $OUT"; fi
+OUT="$(chk --command 'codex exec --sandbox read-only -c mcp_servers.other.enabled=false <context>')"; RC=$?
+if [ $RC -eq 0 ] && ! printf '%s' "$OUT" | grep -q 'refuses'; then ok "(10e) no codex binary → no note"; else bad "(10e) rc=$RC $OUT"; fi
 exit $FAIL

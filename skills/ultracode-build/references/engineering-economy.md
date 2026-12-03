@@ -56,7 +56,9 @@ design, authentication/migration/deployed-contract risk, or a stubborn diagnosis
 hypothesis failed. Routine work skips it. If independent Claude readers are also needed, launch the
 read-only support call concurrently with them; do not serialize identical investigations.
 
-Replace `<effort>` with the task-sized effort from the table and `<context>` with `-`, then feed a
+Replace `<effort>` with the task-sized effort from the table and `<context>` with `-`, drop a
+`mcp_servers.<name>.enabled=false` Codex refuses
+(`${CLAUDE_PLUGIN_ROOT}/skills/review/references/delta-re-review.md` § Local-CLI launch forms), then feed a
 distilled prompt on stdin from a file (`< prompt`, never an inherited stdin, which never closes): the accepted scope, relevant paths/diff, evidence already found, the one
 question to answer, and required structured output. The command is advisory and read-only: it never
 writes files, invokes DevStride MCP, decides scope, or substitutes for the merge gate. Verify useful

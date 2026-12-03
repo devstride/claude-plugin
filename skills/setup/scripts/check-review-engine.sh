@@ -15,6 +15,13 @@
 #       codex exec            takes `--sandbox read-only` (or `-s read-only`)
 #       codex review          refuses --sandbox and --ephemeral; takes `-c sandbox_mode=read-only`
 #       codex exec review     same as codex review, but accepts `-s read-only` BEFORE `review`
+#   - A `-c mcp_servers.<name>.enabled=false` Codex refuses is noted, never failed: the command's
+#     own executable with `features list` (it only reads configuration) and the command's
+#     `mcp_servers.*` settings other than its switch-offs passes, output discarded, and fails with
+#     that one setting added. Codex refuses to start on a switched-off server its config file does
+#     not define (`invalid transport`), so the review drops it at launch
+#     (skills/review/references/delta-re-review.md). A command that failed is never probed; the
+#     probe runs only a bare name found on PATH or an absolute path; no binary: no note.
 #   - Prints one verdict line per command: PASS / FAIL / UNVERIFIABLE, then `Fix:` on a FAIL.
 #     Exit 0 when nothing failed, 1 on any FAIL, 2 on usage error. Never reads stdin.
 #
@@ -37,7 +44,7 @@ if [ -z "$CONFIG" ] && [ "${#CMDS[@]}" -eq 0 ]; then
 fi
 export CRE_CONFIG="$CONFIG" CRE_JSON="$JSON" CRE_HOME="${CODEX_HOME:-$HOME/.codex}"
 python3 - "${CMDS[@]+"${CMDS[@]}"}" <<'PY'
-import json, os, re, shlex, sys
+import json, os, re, shlex, shutil, subprocess, sys
 
 # The catalogue. `prefix` is matched against the leading tokens; first match wins, so the
 # longer `codex exec review` sits above `codex exec`. Every entry names the flag the CLI
@@ -133,6 +140,58 @@ def verdict(key, cmd):
         detail += "; without it the command ran under ~/.codex/config.toml sandbox_mode = \"%s\"" % default
     return {"key": key, "verdict": "FAIL", "engine": engine, "detail": detail, "fix": entry["fix"]}
 
+def mcp_settings(toks):
+    """Every `-c mcp_servers.…` setting the command carries, normalised to `key=value`."""
+    out = []
+    for i, t in enumerate(toks):
+        if t in ("-c", "--config") and i + 1 < len(toks):
+            kv = toks[i + 1]
+        elif t.startswith("--config="):
+            kv = t[len("--config="):]
+        elif t.startswith("-c") and len(t) > 2:
+            kv = t[2:].lstrip("=")
+        else:
+            continue
+        key, eq, value = kv.strip().partition("=")
+        if eq and key.strip().startswith("mcp_servers."):
+            out.append("%s=%s" % (key.strip(), value.strip()))
+    return out
+
+def refused_servers(toks):
+    """The `mcp_servers.<name>.enabled=false` settings Codex refuses: the probe with the command's other
+    `mcp_servers.*` settings passes, and with that one setting added it fails."""
+    settings = mcp_settings(toks)
+    switched_off = [kv for kv in settings
+                    if re.fullmatch(r'mcp_servers\.([A-Za-z0-9_-]+)\.enabled=false', kv)]
+    name = os.environ.get("CRE_CODEX") or toks[0]
+    exe = shutil.which(name) if os.sep not in name or os.path.isabs(name) else None
+    if not switched_off or not exe:
+        return []
+
+    def passes(kvs):
+        argv = [exe]
+        for kv in kvs:
+            argv += ["-c", kv]
+        try:
+            return subprocess.run(argv + ["features", "list"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                  stderr=subprocess.DEVNULL, timeout=20).returncode == 0
+        except Exception:
+            return None
+
+    others = [kv for kv in settings if kv not in switched_off]
+    if passes(others) is not True:
+        return []
+    return [kv.split(".")[1] for kv in switched_off if passes(others + [kv]) is False]
+
+def with_server_note(result, cmd):
+    toks = tokens(cmd) if cmd is not None else []
+    if not toks or os.path.basename(toks[0]) != "codex" or result.get("verdict") == "FAIL":
+        return result
+    for name in refused_servers(toks):
+        result["detail"] += ("; Codex refuses `mcp_servers.%s.enabled=false` (its config file does not define "
+                             "that server), so the review drops it at launch" % name)
+    return result
+
 def codex_default():
     try:
         with open(os.path.join(os.environ.get("CRE_HOME", ""), "config.toml"), encoding="utf-8") as f:
@@ -145,7 +204,7 @@ cmds = sys.argv[1:]
 results = []
 if cmds:
     for i, c in enumerate(cmds):
-        results.append(verdict("command[%d]" % i, c))
+        results.append(with_server_note(verdict("command[%d]" % i, c), c))
 else:
     path = os.environ["CRE_CONFIG"]
     try:
@@ -158,7 +217,7 @@ else:
     review = cfg.get("review") if isinstance(cfg.get("review"), dict) else {}
     for key in ("localCommand", "localAssistCommand"):
         if key in review:
-            results.append(verdict("review.%s" % key, review[key]))
+            results.append(with_server_note(verdict("review.%s" % key, review[key]), review[key]))
         elif key == "localCommand":
             results.append(verdict("review.localCommand", None))
 if os.environ.get("CRE_JSON"):

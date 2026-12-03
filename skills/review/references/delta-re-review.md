@@ -80,6 +80,14 @@ accepts stdin on every launch; setup probes that form. For one that carries both
 the initial base-mode launch removes `<context>` rather than substituting `-` and runs with
 `</dev/null`, so it cannot wait on stdin. A CLI that rejects its configured contextual form is this-run degradation.
 
+**A switched-off server Codex refuses.** Before every launch, test each
+`-c mcp_servers.<name>.enabled=false` the command carries (a bare `false`): run the command's own
+executable with `features list` (it only reads configuration) and the command's `-c mcp_servers.…`
+settings, leaving out every such switch-off, output discarded (`>/dev/null 2>&1`). That passes, and
+fails with this one switch-off added → drop it from the launch. Codex refuses to start on a
+switched-off server its config file does not define (`invalid transport`), so the setting cannot
+work there. Any other outcome keeps it.
+
 ## Local effort per round — `review.localEffort`
 
 Absent → `<effort>` is the route. Present, it sets the tier per launch kind, so a follow-up that
