@@ -119,7 +119,7 @@
         "doctor 7",
         "release classify-release"
       ],
-      "unset": "RELEASE CLASS: FULL — a release is never light by default",
+      "unset": "RELEASE CLASS: FULL \u2014 a release is never light by default",
       "contract": "skills/release/references/release-safety-hooks.md",
       "since": "3.20.0",
       "step": "classify-release",
@@ -299,6 +299,24 @@
       "unset": "no command is named (no block, an empty block, or one with only intervalMinutes): the built-in reporter sends each report to DevStride with the API key the machine's DevStride connection carries, or the credential of the organization the machine is enrolled in (/devstride:machine enroll), and nothing runs with neither; a blank command, or presence set to null, runs nothing",
       "contract": "skills/setup/references/session-presence.md",
       "since": "3.42.0"
+    },
+    {
+      "key": "mergeGuard.command",
+      "shape": "command",
+      "valueType": "string",
+      "nullable": true,
+      "modes": [
+        "check",
+        "banner"
+      ],
+      "payload": "the mode (check or banner) appended; the hook payload on stdin (PreToolUse for check, SessionStart for banner); run from the repository root through the shell",
+      "verdict": "check: runs only after every plugin rule allowed the command, once, and only for the session's own repository (the project it started in; another repository a line reaches never runs its command), and has 10 seconds; a PreToolUse deny JSON printed with exit 0 refuses it, anything else allows. banner: started beside the plugin's own reads, and each line it printed by its 20-second mark follows the plugin's banner. Everything stays inside the guard's one 25-second deadline; a failure or a timeout adds nothing and never blocks",
+      "calledBy": [
+        "hooks/merge-guard.py"
+      ],
+      "unset": "only the plugin's own rules and banner run",
+      "contract": "skills/setup/references/merge-guard.md",
+      "since": "5.8.0"
     },
     {
       "key": "verify.typecheck",
@@ -2009,6 +2027,34 @@
       "since": "3.42.0"
     },
     {
+      "key": "mergeGuard",
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "the merge guard (hooks/merge-guard.py): before a shell command runs, it refuses pushes and merges into the base and production branches by hand, force-pushes and deletions of protected branches, and gh pr merge, ready, create and api calls that break the release rules; at session start it says where the branch lands. It runs in a repository with a .claude/ds-config.json, judging each command by the configuration of the repository it runs in; the base and production rules hold on their defaults, a rule whose key has no default and is unset is off, and it fails open. null switches it off, as enabled false does",
+      "since": "5.8.0"
+    },
+    {
+      "key": "mergeGuard.enabled",
+      "type": "boolean",
+      "default": true,
+      "description": "false switches the merge guard off for this repository: no check and no banner. DEVSTRIDE_MERGE_GUARD=0 in the environment switches a whole machine off, DEVSTRIDE_MERGE_GUARD_BANNER=0 only the banner",
+      "since": "5.8.0"
+    },
+    {
+      "key": "mergeGuard.ignoredRepositories",
+      "type": "string[]",
+      "description": "owner/repo names, matched without regard to case against the repository GitHub reports for a pull request, whose gh pr merge and gh pr ready the guard does not judge (they have their own branches and rules)",
+      "since": "5.8.0"
+    },
+    {
+      "key": "mergeGuard.trainAdvisoryChecks",
+      "type": "string[]",
+      "description": "check names that are advice on a pull request into the release train: a failure of one never holds gh pr ready there (the release-tower check never holds it anywhere). Into the base or production branch they still hold it",
+      "since": "5.8.0"
+    },
+    {
       "key": "release.docsRepo",
       "type": "any",
       "description": "the pre-1.0 docs shape",
@@ -2242,7 +2288,7 @@
       "key": "sessionModels.planning.model",
       "type": "string",
       "default": "fable",
-      "description": "a model alias (optionally with [1m]) or a full claude-… id",
+      "description": "a model alias (optionally with [1m]) or a full claude-\u2026 id",
       "since": "3.51.0"
     },
     {
@@ -2269,7 +2315,7 @@
       "key": "sessionModels.runner.model",
       "type": "string",
       "default": "opus",
-      "description": "a model alias (optionally with [1m]) or a full claude-… id",
+      "description": "a model alias (optionally with [1m]) or a full claude-\u2026 id",
       "since": "3.51.0"
     },
     {

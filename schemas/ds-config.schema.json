@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/devstride/claude-plugin/devstride--v5.7.0/schemas/ds-config.schema.json",
+  "$id": "https://raw.githubusercontent.com/devstride/claude-plugin/devstride--v5.8.0/schemas/ds-config.schema.json",
   "title": "DevStride delivery-loop repository config (.claude/ds-config.json)",
   "type": "object",
   "properties": {
@@ -1495,6 +1495,45 @@
       },
       "additionalProperties": false,
       "description": "how every session reports its live status (session start, prompts, tool uses and finished turns, throttled; a keeper every intervalMinutes; session end). Absent, empty or without a command: the built-in reporter sends each report to DevStride with the API key the machine's DevStride connection carries (or the credential of the organization the machine is enrolled in, /devstride:machine enroll; nothing runs with neither). With a command: the repository's own command runs instead and decides what a report means. null: off for this repository, the built-in reporter and any command alike; a blank command also runs nothing. DEVSTRIDE_PRESENCE=0 in the environment switches a whole machine off"
+    },
+    "mergeGuard": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "command": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "command hook — the mode (check or banner) appended; the hook payload on stdin (PreToolUse for check, SessionStart for banner); run from the repository root through the shell"
+        },
+        "enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "false switches the merge guard off for this repository: no check and no banner. DEVSTRIDE_MERGE_GUARD=0 in the environment switches a whole machine off, DEVSTRIDE_MERGE_GUARD_BANNER=0 only the banner"
+        },
+        "ignoredRepositories": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "owner/repo names, matched without regard to case against the repository GitHub reports for a pull request, whose gh pr merge and gh pr ready the guard does not judge (they have their own branches and rules)"
+        },
+        "trainAdvisoryChecks": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "check names that are advice on a pull request into the release train: a failure of one never holds gh pr ready there (the release-tower check never holds it anywhere). Into the base or production branch they still hold it"
+        }
+      },
+      "patternProperties": {
+        "^_": {}
+      },
+      "additionalProperties": false,
+      "description": "the merge guard (hooks/merge-guard.py): before a shell command runs, it refuses pushes and merges into the base and production branches by hand, force-pushes and deletions of protected branches, and gh pr merge, ready, create and api calls that break the release rules; at session start it says where the branch lands. It runs in a repository with a .claude/ds-config.json, judging each command by the configuration of the repository it runs in; the base and production rules hold on their defaults, a rule whose key has no default and is unset is off, and it fails open. null switches it off, as enabled false does"
     },
     "releaseTrain": {
       "type": [

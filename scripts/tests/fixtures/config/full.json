@@ -141,5 +141,11 @@
     "runner": { "model": "claude-opus-5", "effort": "high" }
   },
   "needsYou": { "label": "needs you", "view": "Needs you", "fallbackItem": "I20100" },
-  "drillSessions": { "tokenFile": "~/.devstride/drill-claude-token" }
+  "drillSessions": { "tokenFile": "~/.devstride/drill-claude-token" },
+  "mergeGuard": {
+    "enabled": true,
+    "command": "./tools/merge-guard",
+    "ignoredRepositories": ["acme/docs-site"],
+    "trainAdvisoryChecks": ["release-tower"]
+  }
 }

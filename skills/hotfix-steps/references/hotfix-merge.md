@@ -16,7 +16,7 @@ its `MERGE` line (`MERGE <cmd> | REFUSE <reason> | ERROR <reason>`; a hotfix is 
 migration or train rules), and only when the payload's `answer` carries the person's explicit yes to
 merging THIS pull request at THIS head; otherwise `WAITING FOR YES`. `REFUSE` → `REFUSED`; `ERROR` →
 `ERROR`. The merge guard recognises the hotfix by its branch name (the hotfix pattern, default
-`*/hotfix/**`) and lets it through.
+`*/hotfix/**`) and lets it through (`${CLAUDE_PLUGIN_ROOT}/skills/setup/references/merge-guard.md`).
 
 ## Verdict
 
