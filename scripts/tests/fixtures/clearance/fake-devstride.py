@@ -140,7 +140,8 @@ PRESENCE_TEXT = {"machine": 200, "label": 200, "branch": 500, "checkout": 500, "
                  "renameApplied": 64}
 PRESENCE_STAMPS = ("reportedAt", "activeAt", "busySince")
 PRESENCE_KEYS = set(PRESENCE_TEXT) | set(PRESENCE_STAMPS) | {"event", "sessionId", "state", "intervalMinutes", "machineUid",
-                                                              "machineId", "unattended"}
+                                                              "machineId", "unattended", "pluginSource"}
+PLUGIN_SOURCES = ("github", "devstride", "other")  # the server that ships with the reported source knows these
 UID_RULE = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
 SECRET_RULE = re.compile(r"^[0-9a-f]{64}$")
 
@@ -187,6 +188,8 @@ def presence_problem(a):
         return "event"
     if "unattended" in a and not isinstance(a["unattended"], bool):
         return "unattended"
+    if "pluginSource" in a and a["pluginSource"] not in PLUGIN_SOURCES:
+        return "pluginSource"
     if not isinstance(a.get("sessionId"), str) or not re.match(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$", a["sessionId"]):
         return "sessionId"
     if "state" in a and a["state"] not in ("starting", "working", "waiting"):

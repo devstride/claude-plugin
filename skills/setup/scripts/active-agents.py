@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""The Active Agents block — validate it, merge a tag into a tag group, render and run its
-commands, resolve and settle a plan's board root, pick the shared view, classify board drift.
-Deterministic and dependency-free.
+"""The Active Agents block — validate it, merge a tag into a tag group, write the plan claim and
+read its answer, resolve and settle a plan's board root, pick the shared view, classify board
+drift. Deterministic and dependency-free.
 
 The single implementation behind `skills/setup/references/agents-mode.md` (setup agents),
 `skills/doctor/references/agents.md` (doctor agents) and
-`skills/build-item/references/active-agents.md` (the build loop's board placement and commands).
+`skills/build-item/references/active-agents.md` (the build loop's board placement and its plan
+claim, which the server turns into the tag).
 
   validate [--config <path>]
       -> line 1: ACTIVE AGENTS: VALID | NOT CONFIGURED | INVALID (<n>)
@@ -15,13 +16,14 @@ The single implementation behind `skills/setup/references/agents-mode.md` (setup
          invalid, 2 a config file that cannot be read.
   merge-labels   stdin {"labels": [<id>…], "tag": "<id>"}
       -> {"change": bool, "added": […], "before": […], "after": […]}  (existing order kept)
-  render <start|end> <root> [--config <path>]
-      -> the command with `<root>` replaced; a root that is not ^[IF][0-9]+$ is refused.
-  run <start|end> <root> [--config <path>] [--timeout <seconds>]
-      -> one line: ACTIVE AGENTS <verb>: DONE | FAILED <reason> | NOT CONFIGURED. Runs from the
-         repository root with ACTIVE_AGENTS_ROOT, ACTIVE_AGENTS_TAG and
-         ACTIVE_AGENTS_STALE_MINUTES exported; always exit 0 (presence never blocks a turn),
-         except 2 for a refused root or a bad verb.
+  claim-record <root> [--config <path>]
+      -> the plan claim to send with claim_work, as JSON: {"kind": "agent-root", "key":
+         "<root>/<session id>", "purpose", "payload": {"root"}, "expiryMinutes" (staleMinutes),
+         "machine", "session": {"sessionId"}, "sessionName"?}; or the line CLAIM NONE (<reason>) when the block is off or
+         the session has no id. A root that is not ^[IF][0-9]+$ exits 2. The holder is never
+         written here: it is passed to claim_work directly.
+  claim-verdict   stdin the claim tool's answer (or {"error": <text>} when the call failed)
+      -> one line: CLAIM OK | CLAIM HELD (<who>) | CLAIM FORBIDDEN | CLAIM FAILED <reason>.
   resolve-root   stdin {"chain": [{"number", "workType", "marker"? | "description"?,
                  "deferred"?}…], "rootLevel": <name> | null, "leafTypes": […],
                  "argument": {"number", "workType"} | null, "planRoot": <number> | null}
@@ -36,8 +38,10 @@ The single implementation behind `skills/setup/references/agents-mode.md` (setup
   came-from   stdin {"comments": [{"html", "dateAdded"}…]}
       -> one line: FROM <board id> | FROM NONE (<reason>), read from the newest placement comment.
   settle   stdin {"remaining": <n>, "onBoard": bool, "boardId": <id>,
-           "cameFrom": {"id", "exists", "archived"} | null}
-      -> one line: SETTLE KEEP (<reason>) | SETTLE MOVE <board id> | SETTLE OFF (<reason>).
+           "cameFrom": {"id", "exists", "archived"} | null,
+           "home"?: {"id", "exists", "archived"} | null}
+      -> one line: SETTLE KEEP (<reason>) | SETTLE MOVE <board id> | SETTLE OFF (<reason>). The
+         board it came from wins; when that cannot take it, its work type's home board does.
   pick-view   stdin {"views": [{"id", "label", "visibility", "location"?, "boardView"?,
               "dataVersion"}…]}
       -> VIEW ADOPT <id>, then one VIEW DUPLICATE <id> line per other candidate; or VIEW CREATE.
@@ -46,9 +50,12 @@ The single implementation behind `skills/setup/references/agents-mode.md` (setup
              "remaining"?}], "leafTypes": […], "tag": {"id"} | null, "rootLevel"?: <name> | null,
              "planRootTypes": [{"name", "labelCollectionId"}], "labelCollections": {"<id>": [<label
              id>…]}, "taggedItems": [{"number", "workType", "done"}], "views"?: [{…, "columns":
-             [{"identifier", "visible"}] | null}]}
+             [{"identifier", "visible"}] | null}], "settings"?: {"tagId", "boardId"} | null}
       -> {"findings": [{"check", "severity", "message", "items"?: […]}…]}; an empty list is a
          clean board. `configured: false` (no block) scans `boards` only, and is INFO at most.
+         `settings` is what the organization stored (get_active_agents_settings): no stored tag
+         is a FAIL (the server then tags nothing), a stored tag or board other than this block's
+         a WARN. Absent, it is not checked.
 
 Bad input exits 2 with one `{"error": …}` line. `--config` defaults to
 `.claude/ds-config.json` under the repository root.
@@ -59,13 +66,16 @@ import os
 import re
 import subprocess
 import sys
-import tempfile
 
 DEFAULTS = {"boardId": None, "tagName": "agent active", "tagColor": "green", "staleMinutes": 20,
             "rootLevel": None}
 COLOURS = ("gray-medium-dark", "red", "pink", "orange", "yellow", "lime", "green", "teal", "blue",
            "blue-medium", "purple")  # create_label's colours; the registry carries the same enum
-KEYS = set(DEFAULTS) | {"commands"}
+KEYS = set(DEFAULTS)
+# Retired: the build loop claims the plan itself. Accepted and ignored, so an older block still
+# validates; the configuration schema warns about it.
+RETIRED = {"commands"}
+CLAIM_KIND = "agent-root"
 ROOT_RE = re.compile(r"^[IF][0-9]+$")
 ITEM_RE = re.compile(r"^I[0-9]+$")
 BOARD_LABEL = "active agents"
@@ -125,7 +135,7 @@ def load_block(path):
     if not isinstance(block, dict):
         return block, ["ERROR activeAgents: must be an object or null"]
     problems = []
-    for key in sorted(set(block) - KEYS):
+    for key in sorted(set(block) - KEYS - RETIRED):
         if not key.startswith("_"):
             problems.append("ERROR activeAgents.%s: not a known key" % key)
     board = block.get("boardId")
@@ -144,20 +154,6 @@ def load_block(path):
     stale = block.get("staleMinutes", DEFAULTS["staleMinutes"])
     if isinstance(stale, bool) or not isinstance(stale, int) or stale < 1:
         problems.append("ERROR activeAgents.staleMinutes: must be a positive whole number")
-    commands = block.get("commands")
-    if not isinstance(commands, dict):
-        problems.append("ERROR activeAgents.commands: must be an object with start and end")
-    else:
-        for key in sorted(set(commands) - {"start", "end"}):
-            if not key.startswith("_"):
-                problems.append("ERROR activeAgents.commands.%s: not a known key" % key)
-        for verb in ("start", "end"):
-            value = commands.get(verb)
-            if not isinstance(value, str) or not value.strip():
-                problems.append("ERROR activeAgents.commands.%s: must be a non-empty command" % verb)
-        start = commands.get("start")
-        if isinstance(start, str) and start.strip() and "<root>" not in start:
-            problems.append("ERROR activeAgents.commands.start: must contain the <root> placeholder")
     return block, problems
 
 
@@ -210,71 +206,85 @@ def cmd_merge_labels(_args):
     return 0
 
 
-def render(args):
-    if len(args) != 2 or args[0] not in ("start", "end"):
-        fail("usage: render|run <start|end> <root>")
-    verb, root = args
-    if not ROOT_RE.match(root):
-        fail("root must be an item number like I123 or F45, got %r" % root)
-    return verb, root
+def claim_record():
+    """The machine, session name and session id every claim this plugin writes carries."""
+    sys.dont_write_bytecode = True  # never leave compiled files in the installed plugin
+    here = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    sys.path.insert(0, os.path.join(here, "build-item/scripts"))
+    import claim_record as record  # the one naming rule for every claim
+    return record.record()
 
 
-def cmd_render(args):
+def cmd_claim_record(args):
     path = option(args, "--config") or os.path.join(repo_root(), ".claude", "ds-config.json")
-    verb, root = render(args)
+    if len(args) != 1 or not ROOT_RE.match(args[0]):
+        fail("usage: claim-record <root>, the root an item number like I123 or F45")
+    root = args[0]
     block, problems = load_block(path)
-    if block is None or problems:
-        fail("activeAgents is not configured or not valid; run validate")
-    print(block["commands"][verb].replace("<root>", root))
+    if block is None:
+        print("CLAIM NONE (activeAgents is not configured)")
+        return 0
+    if problems:
+        print("CLAIM NONE (the activeAgents block is not valid: %s)" % problems[0])
+        return 0
+    try:
+        found = claim_record()
+    except (OSError, SystemExit, ValueError) as error:
+        print("CLAIM NONE (no claim record: %s)" % error)
+        return 0
+    session = (found.get("payload") or {}).get("sessionId")
+    if not isinstance(session, str) or not session.strip():
+        print("CLAIM NONE (no session id)")
+        return 0
+    out = {"kind": CLAIM_KIND, "key": "%s/%s" % (root, session.strip()),
+           "purpose": "working under %s" % root, "payload": {"root": root},
+           "expiryMinutes": effective(block)["staleMinutes"], "machine": found.get("machine"),
+           # the session's id travels on the claim too, so the server ties it to the session
+           # whatever the holder string is
+           "session": {"sessionId": session.strip()}}
+    if found.get("sessionName"):
+        out["sessionName"] = found["sessionName"]
+    print(json.dumps(out, sort_keys=True))
     return 0
 
 
-def cmd_run(args):
-    path = option(args, "--config")
-    timeout = option(args, "--timeout", "10")
-    verb, root = render(args)
-    top = repo_root()
-    block, problems = load_block(path or os.path.join(top, ".claude", "ds-config.json"))
-    label = "ACTIVE AGENTS %s" % verb
-    if block is None:
-        print("%s: NOT CONFIGURED" % label)
-        return 0
-    if problems:
-        print("%s: FAILED the block is not valid (%s)" % (label, problems[0]))
-        return 0
-    block = effective(block)
-    command = block["commands"][verb].replace("<root>", root)
-    env = dict(os.environ, ACTIVE_AGENTS_ROOT=root, ACTIVE_AGENTS_TAG=block["tagName"],
-               ACTIVE_AGENTS_STALE_MINUTES=str(block["staleMinutes"]))
-    try:
-        seconds = float(timeout)
-    except ValueError:
-        fail("--timeout must be a number of seconds")
-    sys.dont_write_bytecode = True  # never leave compiled files in the installed plugin
-    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "build-item/scripts"))
-    import portable  # /bin/sh, or Git for Windows' bash where shell=True would run cmd.exe
-    # Output goes to a temporary file, never a pipe: a descendant that leaves the process group
-    # and keeps the output open cannot then hold this call past the limit.
-    with tempfile.TemporaryFile() as output:
+FORBIDDEN_RE = re.compile(r"\b403\b|forbidden|permission|not allowed|MANAGE_AGENT_CLAIMS", re.I)
+
+
+def cmd_claim_verdict(_args):
+    answer = read_stdin()
+    # A raw tool result: the answer is the text of its first content block, an error marked isError.
+    content = answer.get("content")
+    if isinstance(content, list) and content and isinstance(content[0], dict) \
+            and isinstance(content[0].get("text"), str):
+        text = content[0]["text"]
         try:
-            child = subprocess.Popen(portable.shell(command), cwd=top, env=env, stdin=subprocess.DEVNULL,
-                                     stdout=output, stderr=output, **portable.group())
-        except OSError as error:
-            print("%s: FAILED %s" % (label, error))
-            return 0
-        try:
-            child.wait(timeout=seconds)
-        except subprocess.TimeoutExpired:
-            portable.kill_tree(child)  # the whole group: a shell's own children must not outlive the limit
-            print("%s: FAILED timed out after %gs" % (label, seconds))
-            return 0
-        output.seek(0)
-        said = output.read().decode("utf-8", errors="replace")
-    if child.returncode != 0:
-        said = said.strip().splitlines()
-        print("%s: FAILED exit %d%s" % (label, child.returncode, (": " + said[-1]) if said else ""))
+            inner = json.loads(text)
+        except ValueError:
+            inner = None
+        if answer.get("isError") or not isinstance(inner, dict):
+            answer = {"error": text}
+        else:
+            answer = inner
+    body = answer.get("data") if isinstance(answer.get("data"), dict) else answer
+    error = answer.get("error") or body.get("error")
+    if error:
+        text = error if isinstance(error, str) else json.dumps(error, sort_keys=True)
+        line = " ".join(text.split())[:200]
+        print("CLAIM FORBIDDEN" if FORBIDDEN_RE.search(text) else "CLAIM FAILED %s" % line)
         return 0
-    print("%s: DONE" % label)
+    if body.get("won") is True or body.get("outcome") in ("RENEWED", "WON") \
+            or body.get("ok") is True:
+        print("CLAIM OK")
+        return 0
+    if body.get("won") is False:
+        row = body.get("claim") if isinstance(body.get("claim"), dict) else body.get("current")
+        row = row if isinstance(row, dict) else {}
+        who = " / ".join(str(row[k]) for k in ("machine", "sessionName") if row.get(k)) \
+            or "another holder"
+        print("CLAIM HELD (%s)" % who)
+        return 0
+    print("CLAIM FAILED an answer this script cannot read")
     return 0
 
 
@@ -391,17 +401,36 @@ def cmd_settle(_args):
     if request.get("onBoard") is not True:
         print("SETTLE KEEP (not on the Active Agents board)")
         return 0
-    came = request.get("cameFrom")
-    if not isinstance(came, dict) or not came.get("id"):
-        print("SETTLE OFF (it came from no board)")
-    elif came["id"] == request.get("boardId"):
-        print("SETTLE OFF (it came from the Active Agents board itself)")
-    elif not came.get("exists"):
-        print("SETTLE OFF (the board it came from no longer exists)")
-    elif came.get("archived"):
-        print("SETTLE OFF (the board it came from is archived)")
-    else:
+    board = request.get("boardId")
+
+    def usable(target):
+        """None when the target board can take the plan, else why it cannot."""
+        if not isinstance(target, dict) or not target.get("id"):
+            return "none"
+        if target["id"] == board:
+            return "the Active Agents board itself"
+        if not target.get("exists"):
+            return "no longer exists"
+        if target.get("archived"):
+            return "archived"
+        return None
+
+    came, home = request.get("cameFrom"), request.get("home")
+    why_came, why_home = usable(came), usable(home)
+    if why_came is None:
         print("SETTLE MOVE %s" % came["id"])
+    elif why_home is None:
+        print("SETTLE MOVE %s" % home["id"])
+    else:
+        came_text = {"none": "it came from no board",
+                     "the Active Agents board itself": "it came from the Active Agents board "
+                                                       "itself"}.get(why_came,
+                                                                     "the board it came from %s"
+                                                                     % why_came)
+        home_text = "" if why_home == "none" else "; its home board %s" % {
+            "the Active Agents board itself": "is the Active Agents board",
+            "archived": "is archived"}.get(why_home, why_home)
+        print("SETTLE OFF (%s%s)" % (came_text, home_text))
     return 0
 
 
@@ -528,6 +557,24 @@ def cmd_classify(_args):
                   if isinstance(i, dict) and i.get("done") and i.get("number")]
     if done_roots:
         findings.append(finding("tag-on-done", "the tag sits on Done item(s)", items=done_roots))
+    if "settings" in request:
+        stored = request.get("settings")
+        stored = stored if isinstance(stored, dict) else {}
+        if not stored.get("tagId"):
+            findings.append(finding("settings-unrecorded", "the organization has no Active Agents "
+                                    "tag recorded, so no plan is tagged; run /devstride:setup "
+                                    "agents as an admin"))
+        else:
+            differ = []
+            if tag_id and stored.get("tagId") != tag_id:
+                differ.append("tag")
+            configured_board = request.get("boardId")
+            if configured_board and stored.get("boardId") != configured_board:
+                differ.append("board")
+            if differ:
+                findings.append(finding("settings-differ", "the organization's recorded %s differs "
+                                        "from this repository's; run /devstride:setup agents"
+                                        % " and ".join(differ), "WARN", items=differ))
     if "views" in request:
         findings.extend(view_findings(request.get("views")))
     print(json.dumps({"findings": findings}))
@@ -535,13 +582,14 @@ def cmd_classify(_args):
 
 
 def main():
-    commands = {"validate": cmd_validate, "merge-labels": cmd_merge_labels, "render": cmd_render,
-                "run": cmd_run, "resolve-root": cmd_resolve_root, "comment": cmd_comment,
+    commands = {"validate": cmd_validate, "merge-labels": cmd_merge_labels,
+                "claim-record": cmd_claim_record, "claim-verdict": cmd_claim_verdict,
+                "resolve-root": cmd_resolve_root, "comment": cmd_comment,
                 "came-from": cmd_came_from, "settle": cmd_settle, "pick-view": cmd_pick_view,
                 "classify": cmd_classify}
     if len(sys.argv) < 2 or sys.argv[1] not in commands:
-        fail("usage: active-agents.py validate|merge-labels|render|run|resolve-root|comment|"
-             "came-from|settle|pick-view|classify …")
+        fail("usage: active-agents.py validate|merge-labels|claim-record|claim-verdict|"
+             "resolve-root|comment|came-from|settle|pick-view|classify …")
     sys.exit(commands[sys.argv[1]](sys.argv[2:]))
 
 

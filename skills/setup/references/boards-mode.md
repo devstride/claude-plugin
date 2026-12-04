@@ -11,8 +11,8 @@ doctor's read-only half is `${CLAUDE_PLUGIN_ROOT}/skills/doctor/references/board
 
 ## The block (`.claude/ds-config.json`)
 
-`boardPlacement`: `null`, or `{ rules: [ { name?, match?, place } … ] }`, read top to bottom,
-**first match wins**.
+`boardPlacement`: `null`, or `{ rules: [ { name?, match?, place } … ], homeSweep? }`, read top to
+bottom, **first match wins**. This mode writes `rules` and keeps an existing `homeSweep`.
 
 - `match` — every condition named must hold, and a list holds when any entry does: `workType`
   (names, any case), `team` (team ids), `tag` (tag names, any case), `customField`

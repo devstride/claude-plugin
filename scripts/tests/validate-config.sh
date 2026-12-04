@@ -24,7 +24,7 @@ run "$FIX/commands-clearance.json"; expect "(3) the commands shapes of release.c
 run "$FIX/plugin-repo.json"; expect "(4) the plugin repository's own config is clean" 0 "$CLEAN"
 # (4b) keys added since the committed fixtures were last regenerated, in a scratch fixture that
 # must itself be clean; (5) counts it as a full-coverage fixture
-printf '%s\n' '{"activeAgents": {"boardId": "board-1", "rootLevel": "Capability", "commands": {"start": "./tools/presence start <root>", "end": "./tools/presence end <root>"}}, "boardPlacement": {"rules": [{"name": "Stories", "match": {"workType": ["Story"]}, "place": {"cycleFolder": "folder-1"}}]}}' > "$WORK/added.json"
+printf '%s\n' '{"activeAgents": {"boardId": "board-1", "rootLevel": "Capability"}, "boardPlacement": {"homeSweep": false, "rules": [{"name": "Stories", "match": {"workType": ["Story"]}, "place": {"cycleFolder": "folder-1"}}]}}' > "$WORK/added.json"
 run "$WORK/added.json"; expect "(4b) the scratch fixture of newly added keys is clean" 0 "$CLEAN"
 
 # (5) the full-coverage fixtures name every registered key (deprecated ones aside)
@@ -274,6 +274,11 @@ expect "(47b) the retired workflows provider is a WARN that says to remove it, e
   "^WARN workflows.provider: deprecated — ignored: the step runner sends a run's history itself, with the machine's own DevStride key; remove it$"
 cfg '{"workflows": null}'
 expect "(47c) workflows null (nothing asked, kept or sent) is clean" 0 "$CLEAN"
+cfg '{"activeAgents": {"boardId": "b1", "commands": {"start": "./x <root>", "end": "./y"}}}'
+expect "(47g) the retired activeAgents commands are a WARN that says to remove them, exit 0" 0 "^CONFIG: 0 error(s), 1 warning(s)" \
+  "^WARN activeAgents.commands: deprecated — ignored: the build loop claims the plan through the session's own DevStride connection and the server sets the tag; remove it$"
+cfg '{"boardPlacement": {"homeSweep": "yes", "rules": []}}'
+expect "(47h) a homeSweep that is not a boolean is an ERROR" 1 "^CONFIG: 1 error(s)" "^ERROR boardPlacement.homeSweep"
 cfg '{"workflows": {"commands": {"report": "./report"}}}'
 expect "(47d) the retired workflows report command is a WARN that says to remove it, exit 0" 0 "^CONFIG: 0 error(s), 1 warning(s)" \
   "^WARN workflows.commands: deprecated — ignored: no report command is run any more, the step runner sends a run's history itself; remove it$"

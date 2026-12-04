@@ -126,8 +126,7 @@
   "statusLine": { "hiddenSegments": ["stage"], "autoUpdate": true },
   "claims": { "provider": "devstride", "expiryMinutes": { "story": 240, "release-tower": 20, "release-train": 30 } },
   "activeAgents": {
-    "boardId": "board-1", "tagName": "agent active", "tagColor": "green", "staleMinutes": 20,
-    "commands": { "start": "./tools/presence start <root>", "end": "./tools/presence end <root>" }
+    "boardId": "board-1", "tagName": "agent active", "tagColor": "green", "staleMinutes": 20
   },
   "consequenceNotices": {
     "enabled": true, "notify": ["ops-lead"],

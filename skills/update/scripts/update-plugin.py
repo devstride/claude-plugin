@@ -8,19 +8,25 @@ import ast
 from contextlib import contextmanager
 import functools
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
 import posixpath
 import re
+import secrets
 import selectors
 import shlex
 import signal
 import stat
 import subprocess
 import sys
+import threading
 import time
 from typing import Any, Callable, Optional, Union
+import urllib.parse
+import urllib.request
+import zipfile
 
 
 MAX_OUTPUT = 1024 * 1024
@@ -28,6 +34,12 @@ SEMVER = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
 SAFE_ID = re.compile(r"^[A-Za-z0-9._-]+@[A-Za-z0-9._-]+$")
 SCOPES = {"user", "project", "local", "managed"}
 CANONICAL_REPO = "devstride/claude-plugin"
+GITHUB_URL = "https://github.com/devstride/claude-plugin"
+CATALOG_LIMIT = 1024 * 1024          # a catalog read from an address: one megabyte at most
+ARCHIVE_LIMIT = 64 * 1024 * 1024     # a release zip: 64 megabytes at most
+SHA256 = re.compile(r"^[0-9a-f]{64}$")
+# The oldest Claude Code that installs a plugin from a zip a catalog names by address.
+MIN_ARCHIVE_CLAUDE = "2.1.224"
 # Maintainer files no session reads: the root documents and the scripts/ tooling. No skill, hook or
 # manifest references them (scripts/tests/update-plugin.sh pins that), so a commit touching only
 # these ships nothing: it needs no version bump (scripts/check-version-bump.sh imports is_inert) and
@@ -52,6 +64,18 @@ def portable() -> Any:
     if scripts not in sys.path:
         sys.path.insert(0, scripts)
     import portable as helper
+
+    return helper
+
+
+def sources() -> Any:
+    """The plugin's one classifier of where an install comes from and which sources it trusts
+    (skills/build-item/scripts/plugin_source.py)."""
+    sys.dont_write_bytecode = True
+    scripts = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "build-item/scripts")
+    if scripts not in sys.path:
+        sys.path.insert(0, scripts)
+    import plugin_source as helper
 
     return helper
 
@@ -570,12 +594,177 @@ def marketplace_row(name: str, cwd: str) -> dict[str, Any]:
         raise UpdateProblem("marketplace-pinned", ref=ref or repo_source)
     if source in {"seed", "managed-seed"}:
         raise UpdateProblem("marketplace-managed")
-    if source != "github" or repo_source != CANONICAL_REPO:
+    if source == "github" and repo_source == CANONICAL_REPO:
+        location = row.get("installLocation")
+        if not isinstance(location, str) or not location:
+            raise UpdateProblem("marketplace-location-missing")
+        return dict(row, kind="github")
+    # A catalog added from an address: trusted only when the address is exactly one of the fixed
+    # set (production's catalog, plus a stage's or the tests-only one this machine's own
+    # environment names). No server answer can add to it.
+    if source == "url" and row.get("url") in sources().trusted_catalogs():
+        return dict(row, kind="devstride")
+    raise UpdateProblem("marketplace-untrusted")
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args: Any, **kwargs: Any) -> None:
+        return None  # a redirect answer is then an error: the address itself must answer
+
+
+def fetch(url: str, *, limit: int, label: str, timeout: float = 10.0, redirects: bool = False) -> bytes:
+    """One https GET, its body at most `limit` bytes, the whole call inside the helper's deadline.
+    Python's default certificate store is used (so SSL_CERT_FILE applies). A redirect is followed
+    only when `redirects` (the zip, which its checksum proves); a catalog must answer from its own
+    trusted address."""
+    if not url.startswith("https://"):
+        raise UpdateProblem(f"{label}-unsafe", status="failed")
+    deadline = time.monotonic() + timeout
+    if TOTAL_DEADLINE is not None:
+        deadline = min(deadline, TOTAL_DEADLINE)
+    if deadline - time.monotonic() <= 0:
+        raise UpdateProblem("update-deadline-exceeded", status="failed")
+    request = urllib.request.Request(url, headers={"User-Agent": "devstride-plugin"})
+    outcome: dict[str, Any] = {}
+
+    def worker() -> None:
+        data = bytearray()
+        try:
+            opener = urllib.request.build_opener() if redirects else urllib.request.build_opener(_NoRedirect)
+            with opener.open(request, timeout=max(0.5, min(10.0, deadline - time.monotonic()))) as response:
+                if response.status != 200:
+                    outcome["problem"] = UpdateProblem(f"{label}-unreachable", status="failed")
+                    return
+                while time.monotonic() <= deadline:
+                    chunk = response.read(65536)
+                    if not chunk:
+                        outcome["data"] = bytes(data)
+                        return
+                    data.extend(chunk)
+                    if len(data) > limit:
+                        outcome["problem"] = UpdateProblem(f"{label}-too-large", status="failed")
+                        return
+        except Exception:  # unreachable, refused, cut short, a bad certificate
+            outcome["problem"] = UpdateProblem(f"{label}-unreachable", status="failed")
+
+    # A socket timeout bounds each read, not the call: a body that trickles in would hold it, so
+    # the whole call runs in a thread the deadline abandons.
+    thread = threading.Thread(target=worker, daemon=True)
+    thread.start()
+    thread.join(max(0.0, deadline - time.monotonic()) + 0.5)
+    if "data" in outcome and not thread.is_alive():
+        return outcome["data"]
+    if "problem" in outcome:
+        raise outcome["problem"]
+    raise UpdateProblem(f"{label}-unreachable", status="failed", reason="timeout")
+
+
+def catalog_release(catalog_url: str, entry_name: str = "devstride") -> dict[str, str]:
+    """The newest release a DevStride catalog names: its version, zip address (https) and sha256
+    (64 hex characters)."""
+    if catalog_url not in sources().trusted_catalogs():
         raise UpdateProblem("marketplace-untrusted")
-    location = row.get("installLocation")
-    if not isinstance(location, str) or not location:
-        raise UpdateProblem("marketplace-location-missing")
-    return row
+    raw = fetch(catalog_url, limit=CATALOG_LIMIT, label="catalog")
+    try:
+        catalog = json.loads(raw)
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise UpdateProblem("catalog-invalid", status="failed") from exc
+    plugins = catalog.get("plugins") if isinstance(catalog, dict) else None
+    if not isinstance(plugins, list):
+        raise UpdateProblem("catalog-invalid", status="failed")
+    entries = [entry for entry in plugins if isinstance(entry, dict) and entry.get("name") == entry_name]
+    if len(entries) != 1:
+        raise UpdateProblem("marketplace-entry-unsupported")
+    entry = entries[0]
+    version, source = entry.get("version"), entry.get("source")
+    if not isinstance(version, str) or not SEMVER.fullmatch(version):
+        raise UpdateProblem("marketplace-version-invalid")
+    if not isinstance(source, dict):
+        raise UpdateProblem("marketplace-entry-unsupported")
+    # The zip is trusted by the sha256 this trusted catalog gives, never by its host: a release's
+    # zip is answered from the media host, and a stand-in catalog's from a private address.
+    url, digest = source.get("url"), source.get("sha256")
+    parsed = urllib.parse.urlsplit(url) if isinstance(url, str) else None
+    if (
+        parsed is None
+        or parsed.scheme != "https"
+        or not parsed.netloc
+        or not isinstance(digest, str)
+        or not SHA256.fullmatch(digest)
+    ):
+        raise UpdateProblem("marketplace-entry-unsupported")
+    return {"version": version, "url": url, "sha256": digest, "catalog": catalog_url}
+
+
+def archive_payload(release: dict[str, str]) -> tuple[dict[str, tuple[str, str]], Callable[[str], bool]]:
+    """The release's shipped files from its zip, in the shape tagged_payload builds from a tag:
+    path -> (mode, git blob id). The zip is trusted only by its sha256 from the catalog; a link, an
+    absolute path or one that climbs out of the folder is refused before anything is compared."""
+    data = fetch(release["url"], limit=ARCHIVE_LIMIT, label="archive", timeout=60.0, redirects=True)
+    if hashlib.sha256(data).hexdigest() != release["sha256"]:
+        raise UpdateProblem("archive-checksum-mismatch", status="failed", expected=release["sha256"])
+    try:
+        archive = zipfile.ZipFile(io.BytesIO(data))
+        members = archive.infolist()
+    except (zipfile.BadZipFile, OSError, ValueError) as exc:
+        raise UpdateProblem("archive-invalid", status="failed") from exc
+    contents: dict[str, tuple[str, bytes]] = {}
+    total = 0
+    try:
+        for info in members:
+            name = info.filename
+            if name.endswith("/"):
+                continue
+            kind = (info.external_attr >> 16) & 0o170000
+            parts = name.split("/")
+            if (
+                not name
+                or name.startswith("/")
+                or "\\" in name
+                or re.match(r"^[A-Za-z]:", name)
+                or ".." in parts
+                or "" in parts
+                or kind == stat.S_IFLNK
+                or (kind and kind != stat.S_IFREG)
+                or name in contents
+            ):
+                raise UpdateProblem("archive-unsafe", status="failed", path=name[:200])
+            body = archive.read(info)
+            total += len(body)
+            if total > ARCHIVE_LIMIT:
+                raise UpdateProblem("archive-too-large", status="failed")
+            mode = "100755" if (info.external_attr >> 16) & 0o111 else "100644"
+            contents[name] = (mode, body)
+    except UpdateProblem:
+        raise
+    except (zipfile.BadZipFile, OSError, ValueError, RuntimeError, EOFError) as exc:
+        raise UpdateProblem("archive-invalid", status="failed") from exc
+    helper = contents.get("skills/update/scripts/update-plugin.py")
+    try:
+        files, dirs = parse_inert(helper[1].decode("utf-8")) if helper else (frozenset(), ())
+    except UnicodeDecodeError:
+        files, dirs = frozenset(), ()
+    inert = lambda path: is_inert(path) and (path in files or path.startswith(dirs))
+    manifest = contents.get(".claude-plugin/plugin.json")
+    try:
+        shipped = json.loads(manifest[1]) if manifest else None
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        shipped = None
+    if not isinstance(shipped, dict) or shipped.get("name") != "devstride":
+        raise UpdateProblem("archive-invalid", status="failed")
+    if shipped.get("version") != release["version"]:
+        raise UpdateProblem("marketplace-release-mismatch", publishedVersion=release["version"])
+    entries = {
+        path: (mode, hashlib.sha1(b"blob " + str(len(body)).encode() + b"\0" + body).hexdigest())
+        for path, (mode, body) in contents.items()
+        if not inert(path)
+    }
+    if not entries:
+        raise UpdateProblem("archive-invalid", status="failed")
+    return entries, inert
+
+
+MARKETPLACE_KEYS = ("name", "source", "repo", "url", "ref", "installLocation")
 
 
 def marketplace_target(row: dict[str, Any], entry_name: str) -> str:
@@ -1201,19 +1390,27 @@ def apply_update_locked(root: str, repo: str, before: dict[str, Any]) -> dict[st
     if not same_install(before, after_refresh):
         raise UpdateProblem("install-changed-during-update", **base)
     second_marketplace = contextual(base, marketplace_row, before["marketplace"], repo)
-    for key in ("name", "source", "repo", "ref", "installLocation"):
+    for key in MARKETPLACE_KEYS:
         if first_marketplace.get(key) != second_marketplace.get(key):
             raise UpdateProblem("marketplace-changed-during-update", **base)
 
-    release = contextual(base, newest_release, repo)
-    location = real(str(second_marketplace["installLocation"]))
-    contextual(base, ensure_release_history, location, release["commit"], repo)
-    inert = contextual(base, release_inert, location, release["commit"], repo)
-    attested_head = contextual(base, attest_marketplace, second_marketplace, release, repo, inert)
-    payload = contextual(base, tagged_payload, second_marketplace, release, repo, inert)
-    target = contextual(
-        base, marketplace_target, second_marketplace, before["id"].split("@", 1)[0]
-    )
+    entry_name = before["id"].split("@", 1)[0]
+    from_catalog = second_marketplace["kind"] == "devstride"
+    if from_catalog:
+        # A DevStride registration: the release comes from the catalog, and its zip is proved by
+        # the catalog's sha256 where a GitHub registration's checkout is proved by its tag.
+        release = contextual(base, catalog_release, second_marketplace["url"], entry_name)
+        payload, inert = contextual(base, archive_payload, release)
+        target = release["version"]
+        attested_head = None
+    else:
+        release = contextual(base, newest_release, repo)
+        location = real(str(second_marketplace["installLocation"]))
+        contextual(base, ensure_release_history, location, release["commit"], repo)
+        inert = contextual(base, release_inert, location, release["commit"], repo)
+        attested_head = contextual(base, attest_marketplace, second_marketplace, release, repo, inert)
+        payload = contextual(base, tagged_payload, second_marketplace, release, repo, inert)
+        target = contextual(base, marketplace_target, second_marketplace, entry_name)
     published = release["version"]
     base["targetVersion"] = target
     if target != published:
@@ -1253,15 +1450,17 @@ def apply_update_locked(root: str, repo: str, before: dict[str, Any]) -> dict[st
     current_marketplace = contextual(base, marketplace_row, before["marketplace"], repo)
     if not same_install(before, before_mutation) or before_mutation["diskVersion"] != before["diskVersion"]:
         raise UpdateProblem("install-changed-during-update", **base)
-    for key in ("name", "source", "repo", "ref", "installLocation"):
+    for key in MARKETPLACE_KEYS:
         if second_marketplace.get(key) != current_marketplace.get(key):
             raise UpdateProblem("marketplace-changed-during-update", **base)
-    if contextual(base, attest_marketplace, current_marketplace, release, repo, inert) != attested_head:
-        raise UpdateProblem("marketplace-changed-during-update", **base)
-    if contextual(
-        base, marketplace_target, current_marketplace, before["id"].split("@", 1)[0]
-    ) != target:
-        raise UpdateProblem("marketplace-changed-during-update", **base)
+    if from_catalog:
+        if contextual(base, catalog_release, current_marketplace["url"], entry_name) != release:
+            raise UpdateProblem("marketplace-changed-during-update", **base)
+    else:
+        if contextual(base, attest_marketplace, current_marketplace, release, repo, inert) != attested_head:
+            raise UpdateProblem("marketplace-changed-during-update", **base)
+        if contextual(base, marketplace_target, current_marketplace, entry_name) != target:
+            raise UpdateProblem("marketplace-changed-during-update", **base)
     # From a linked worktree, run the mutation in the repository the install is bound to.
     update_cwd = before["projectPath"] or repo
     update_code, _, _ = contextual(
@@ -1315,7 +1514,7 @@ def apply_update_locked(root: str, repo: str, before: dict[str, Any]) -> dict[st
     return {"status": "updated", "code": code_name, **base}
 
 
-def apply_update(root: str, repo: str) -> dict[str, Any]:
+def apply_update(root: str, repo: str, allow_source_move: bool = False) -> dict[str, Any]:
     initial = inspect_install(root, repo)
     with update_lock(initial):
         before = inspect_install(root, repo)
@@ -1324,23 +1523,354 @@ def apply_update(root: str, repo: str) -> dict[str, Any]:
             or initial["diskVersion"] != before["diskVersion"]
         ):
             raise UpdateProblem("install-changed-during-update")
-        return apply_update_locked(root, repo, before)
+        moved = None
+        if allow_source_move:
+            # The person typed the update: with the staff switch on, a move to DevStride runs
+            # first, then the update reads from whichever source is registered after it.
+            try:
+                moved = move_source(root, repo, by="person")
+            except Exception as exc:  # a held or failed move never stops the update
+                moved = {"result": "failed", "reason": getattr(exc, "code", "move-failed")}
+            if moved.get("result") in {"moved", "declared"}:
+                before = inspect_install(root, repo)
+        try:
+            result = apply_update_locked(root, repo, before)
+        except UpdateProblem as exc:
+            if moved is not None:
+                exc.fields["sourceMove"] = moved
+            raise
+        return dict(result, sourceMove=moved) if moved is not None else result
+
+
+# --- moving the registration to DevStride --------------------------------------------------------
+# A move writes one declaration of the devstride catalog, naming the DevStride address, into one
+# settings file, then lets Claude Code fetch the catalog again. It never removes a catalog, never
+# uninstalls, never edits a committed file and never touches the folder a session runs from.
+
+
+def claude_version(cwd: str) -> Optional[str]:
+    try:
+        code, out, _ = run_command([claude(), "--version"], cwd=cwd, timeout=10)
+    except UpdateProblem:
+        return None
+    match = re.search(rb"([0-9]+\.[0-9]+\.[0-9]+)", out)
+    return match.group(1).decode() if code == 0 and match else None
+
+
+def repository_plugin_config(repo: str) -> dict[str, Any]:
+    path = Path(repo, ".claude", "ds-config.json")
+    if not os.path.lexists(path):
+        return {}
+    try:
+        data = safe_json_file(path, "repository-config", within=repo)
+    except UpdateProblem:
+        return {}
+    plugin = data.get("plugin") if isinstance(data, dict) else None
+    return plugin if isinstance(plugin, dict) else {}
+
+
+def older_installs(bridge: str) -> list[str]:
+    """Where this machine holds an install of the plugin older than `bridge`: each one's checkout
+    (or its scope for a machine-wide one), read from Claude Code's installed_plugins.json."""
+    data = sources().read_json(os.path.join(sources().config_dir(), "plugins", "installed_plugins.json"))
+    plugins = data.get("plugins") if isinstance(data, dict) else None
+    if not isinstance(plugins, dict):
+        return []
+    found = []
+    for plugin_id in sources().PLUGIN_IDS:
+        records = plugins.get(plugin_id)
+        for record in records if isinstance(records, list) else []:
+            if not isinstance(record, dict):
+                continue
+            version = record.get("version")
+            try:
+                older = isinstance(version, str) and semver(version) < semver(bridge)
+            except UpdateProblem:
+                older = True  # a record whose version cannot be read is not known to be the bridge
+            where = record.get("projectPath")
+            if (older and isinstance(where, str) and os.path.isabs(where) and not os.path.isdir(where)
+                    and os.path.isdir(os.path.dirname(where))):
+                # a record left behind by a folder since deleted holds nothing back; one whose
+                # parent is missing too (a disk not mounted now) still does
+                older = False
+            if older:
+                found.append(where if isinstance(where, str) and where else f"{record.get('scope', 'unknown')} install")
+    return sorted(set(found))
+
+
+def user_settings() -> Path:
+    return Path(sources().config_dir(), "settings.json")
+
+
+def user_declares() -> bool:
+    """Whether the person's own Claude Code settings declare the devstride catalog. When they do,
+    they decide where the plugin comes from, whatever a repository declares (fact F3)."""
+    return previous_user_entry() is not _ABSENT
+
+
+def previous_user_entry() -> Any:
+    """The person's own devstride declaration as it stands, or _ABSENT. Read through a link (a
+    dotfile manager's), so a linked file that declares the catalog is seen, and then refused."""
+    try:
+        info = os.stat(user_settings())  # through a link; never open a FIFO or a device
+        if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_OUTPUT:
+            return _ABSENT
+        with open(user_settings(), "rb") as handle:
+            data = json.loads(handle.read(MAX_OUTPUT + 1))
+    except (OSError, ValueError):
+        return _ABSENT
+    markets = data.get("extraKnownMarketplaces") if isinstance(data, dict) else None
+    return markets.get("devstride", _ABSENT) if isinstance(markets, dict) else _ABSENT
+
+
+def settings_file(info: dict[str, Any], repo: str) -> tuple[Path, bool]:
+    """(the one file a move writes, whether it is the person's own settings). The person's own
+    settings when they declare the catalog (they win) or the install is a user install; otherwise
+    the untracked settings.local.json of the checkout the session started in."""
+    if user_declares() or info.get("scope") == "user":
+        return user_settings(), True
+    return Path(repo, ".claude", "settings.local.json"), False
+
+
+def settings_problem(path: Path, repo: Optional[str]) -> Optional[str]:
+    """Why `path` may not be written, in plain words, or None. It must be absent or a plain file
+    this user owns that holds a JSON object, and inside a repository it must be ignored by git."""
+    try:
+        info = os.lstat(path)
+    except FileNotFoundError:
+        info = None
+    except OSError:
+        return "it cannot be read"
+    if info is not None:
+        if stat.S_ISLNK(info.st_mode):
+            return "it is a link"
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_uid != uid():
+            return "it is not a plain file of yours"
+        try:
+            data = safe_json_file(path, "settings")
+        except UpdateProblem:
+            return "it is not valid JSON"
+        markets = data.get("extraKnownMarketplaces") if isinstance(data, dict) else None
+        if not isinstance(data, dict) or (markets is not None and not isinstance(markets, dict)):
+            return "it is not valid JSON settings"
+    if repo is not None:
+        relative = os.path.relpath(path, repo)
+        try:
+            ignored = subprocess.run(
+                ["git", "-C", repo, "check-ignore", "-q", "--", relative],
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                timeout=5, check=False,
+            ).returncode == 0
+        except (OSError, subprocess.TimeoutExpired):
+            ignored = False
+        if not ignored:
+            return "it is not ignored by git"
+    return None
+
+
+_ABSENT = object()   # no devstride entry in a settings file
+_NEW = object()      # write_declaration's default: the declaration naming the catalog
+
+
+def write_declaration(path: Path, catalog: str, entry: Any = _NEW) -> str:
+    """Set extraKnownMarketplaces.devstride in `path` to the declaration naming `catalog` (or to
+    `entry` when given, which puts back what a failed move replaced), read fresh and written
+    atomically, keeping every other key. `written` or `unchanged`."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    current: dict[str, Any] = {}
+    mode = 0o600
+    if os.path.lexists(path):
+        data = safe_json_file(path, "settings")
+        if not isinstance(data, dict):
+            raise UpdateProblem("settings-unsafe", path=str(path), why="it is not valid JSON settings")
+        current = data
+        mode = stat.S_IMODE(os.lstat(path).st_mode) or 0o600
+    markets = current.get("extraKnownMarketplaces")
+    if markets is None:
+        markets = {}
+    if not isinstance(markets, dict):
+        raise UpdateProblem("settings-unsafe", path=str(path), why="it is not valid JSON settings")
+    wanted = sources().declaration(catalog) if entry is _NEW else entry
+    if markets.get("devstride", _ABSENT) == wanted:
+        return "unchanged"
+    if wanted is _ABSENT:
+        markets = {key: value for key, value in markets.items() if key != "devstride"}
+        updated = dict(current, extraKnownMarketplaces=markets)
+    else:
+        updated = dict(current, extraKnownMarketplaces=dict(markets, devstride=wanted))
+    temporary = path.parent / f".{path.name}.{secrets.token_hex(8)}.tmp"
+    fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0), 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(updated, handle, indent=2)
+            handle.write("\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        if hasattr(os, "chmod") and not IS_WINDOWS:
+            os.chmod(temporary, mode)
+        # The file must still be the one read: a writer that changed it meanwhile wins.
+        if os.path.lexists(path) and safe_json_file(path, "settings") != current:
+            raise UpdateProblem("settings-changed", status="failed", path=str(path))
+        if not os.path.lexists(path) and current:
+            raise UpdateProblem("settings-changed", status="failed", path=str(path))
+        (portable().replace if IS_WINDOWS else os.replace)(temporary, path)
+    finally:
+        if os.path.lexists(temporary):
+            os.unlink(temporary)
+    return "written"
+
+
+def judge_move(root: str, repo: str, by: str) -> dict[str, Any]:
+    """Whether the registration may move to DevStride now, and if not the reason code. `by` is
+    `session` (the session-start check, under the repository's own opt-in) or `person` (a typed
+    /devstride:update, the person's own authority). Reads only: nothing is written."""
+    catalog, _ = sources().move_target()
+    result: dict[str, Any] = {
+        "registration": None, "movable": False, "reason": None, "target": catalog,
+        "install": None, "claudeVersion": None, "settingsFile": None,
+    }
+
+    def refuse(reason: str, **detail: Any) -> dict[str, Any]:
+        result.update(reason=reason, **detail)
+        return result
+
+    try:
+        row = marketplace_row("devstride", repo)
+    except UpdateProblem as exc:
+        if exc.code == "marketplace-managed":
+            result["registration"] = "managed"
+            return refuse("managed-install", catalog=catalog)
+        result["registration"] = "other" if exc.code in {"marketplace-untrusted", "marketplace-pinned"} else "missing"
+        return refuse("marketplace-other")
+    result["registration"] = row["kind"]
+    if row["kind"] == "devstride":
+        return result  # already moved: nothing to do and nothing to say
+    try:
+        info = inspect_install(root, repo)
+    except UpdateProblem as exc:
+        return refuse("install-unknown", code=exc.code)
+    result["install"] = {key: info.get(key) for key in ("id", "scope", "projectPath", "repoBound", "pin")}
+    if info["scope"] == "managed":
+        return refuse("managed-install", catalog=catalog)
+    if info.get("pin"):
+        version_catalog = f"{sources().base_of(catalog)}{sources().RELEASES_PATH}{info['pin'].split('|')[0]}/marketplace.json"
+        return refuse("repository-pinned", pin=info["pin"], pinCatalog=version_catalog)
+    if info["scope"] == "user" and by != "person":
+        return refuse("user-scope")
+    if info["scope"] in {"project", "local"} and not (info.get("repoBound") and info.get("bindingExact")):
+        return refuse("other-checkout", projectPath=info.get("projectPath"))
+    if by != "person":
+        plugin = repository_plugin_config(repo)
+        if plugin.get("autoUpdate") is not True or plugin.get("updateCheck") is False:
+            return refuse("autoupdate-off")
+    version = claude_version(repo)
+    result["claudeVersion"] = version
+    try:
+        too_old = version is None or semver(version) < semver(MIN_ARCHIVE_CLAUDE)
+    except UpdateProblem:
+        too_old = True
+    if too_old:
+        return refuse("claude-code-too-old", minimum=MIN_ARCHIVE_CLAUDE)
+    older = older_installs(info["runningVersion"])
+    if older:
+        return refuse("older-install-elsewhere", where=older[:5])
+    path, personal = settings_file(info, repo)
+    result["settingsFile"] = str(path)
+    result["personalSettings"] = personal
+    problem = settings_problem(path, None if personal else repo)
+    if problem:
+        return refuse("settings-unsafe", why=problem)
+    result["movable"] = True
+    return result
+
+
+def move_source(root: str, repo: str, by: str, switch: Optional[str] = None) -> dict[str, Any]:
+    """Move the registration to DevStride when the staff switch reads on and judge_move allows it.
+    `switch` is the answer the caller already read (the session-start check keeps one); else it is
+    read here. Results: moved, declared (written; Claude Code reads it at the next start), held
+    (with the judge's reason), switch-off, or already."""
+    catalog, switch_url = sources().move_target()
+    if sources().classify(root) == "devstride":
+        return {"result": "already", "registration": "devstride", "target": catalog, "reason": None}
+    state = switch if switch in {"on", "off"} else sources().read_switch(switch_url)
+    if state != "on":
+        return {"result": "switch-off", "registration": None, "target": catalog, "reason": None}
+    judged = judge_move(root, repo, by)
+    if judged["registration"] == "devstride":
+        return dict(judged, result="already")
+    if not judged["movable"]:
+        return dict(judged, result="held")
+    path = Path(judged["settingsFile"])
+    written = "unchanged"
+    if judged["personalSettings"]:
+        # The person's own settings decide: their entry is changed and the catalog added again
+        # from the new address in one step, which Claude Code accepts once the two agree (F7).
+        # A user install declared nowhere is moved by the add alone.
+        previous = previous_user_entry()
+        if previous is not _ABSENT:
+            written = write_declaration(path, judged["target"])
+        try:
+            add = [claude(), "plugin", "marketplace", "add", judged["target"]]
+            code, _, _ = run_command(add, cwd=repo, timeout=30)
+        except Exception:
+            code = 1
+        if code != 0:
+            try:  # an add that registered the address and then failed has still moved it
+                if marketplace_row("devstride", repo)["kind"] == "devstride":
+                    return dict(judged, result="moved", wrote=written)
+            except UpdateProblem:
+                pass
+            # The person's entry must not name an address Claude Code never registered: that
+            # leaves the plugin unloaded everywhere (F3). Put back what was there.
+            if written == "written":
+                try:
+                    write_declaration(path, judged["target"], entry=previous)
+                    written = "restored"
+                except Exception:
+                    written = "restore-failed"
+            return dict(judged, result="failed", reason="marketplace-add-failed", wrote=written)
+    else:
+        # A changed declaration in the local file is fetched by Claude Code at the next session
+        # start (F4); `marketplace update` would only read the source already registered.
+        written = write_declaration(path, judged["target"])
+    try:
+        after = marketplace_row("devstride", repo)["kind"]
+    except UpdateProblem:
+        after = None
+    return dict(judged, result="moved" if after == "devstride" else "declared", wrote=written)
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     subparsers = parser.add_subparsers(dest="action", required=True)
-    for action in ("inspect", "apply"):
+    for action in ("inspect", "apply", "source", "move-source"):
         command = subparsers.add_parser(action)
         command.add_argument("--root", default=os.environ.get("CLAUDE_PLUGIN_ROOT") or own_root())
         command.add_argument("--repo")
         command.add_argument("--total-timeout", type=float)
+        if action == "apply":
+            command.add_argument("--allow-source-move", action="store_true")
+        if action in ("source", "move-source"):
+            command.add_argument("--by", choices=("session", "person"), default="person")
+        if action == "move-source":
+            command.add_argument("--switch", choices=("on", "off"))
     latest = subparsers.add_parser("latest")
     latest.add_argument("--json", action="store_true")
     args = parser.parse_args()
     if args.action == "latest":
+        # The newest release where this machine's registration points: the catalog for a
+        # DevStride registration, the public tags otherwise (a local read decides which).
         try:
-            release = newest_release(os.getcwd())
+            entry = sources().registration()
+            source = entry.get("source") if isinstance(entry, dict) else None
+            from_catalog = sources().kind_of(source) == "devstride"
+        except Exception:
+            from_catalog = False  # a registration that cannot be read keeps today's source
+        try:
+            if from_catalog:
+                release = dict(catalog_release(source["url"]), source=source["url"])
+            else:
+                release = dict(newest_release(os.getcwd()), source=GITHUB_URL)
         except UpdateProblem:
             raise SystemExit(1)
         print(json.dumps(release, separators=(",", ":"), sort_keys=True) if args.json else release["version"])
@@ -1355,7 +1885,15 @@ def main() -> None:
     root = real(args.root)
     repo = repository_root(args.repo)
     try:
-        result = inspect_install(root, repo) if args.action == "inspect" else apply_update(root, repo)
+        if args.action == "inspect":
+            result = inspect_install(root, repo)
+        elif args.action == "source":
+            result = dict(judge_move(root, repo, args.by), status="ok", code="source")
+        elif args.action == "move-source":
+            moved = move_source(root, repo, args.by, args.switch)
+            result = dict(moved, status="ok", code="source-" + moved["result"])
+        else:
+            result = apply_update(root, repo, allow_source_move=args.allow_source_move)
     except UpdateProblem as exc:
         emit({"status": exc.status, "code": exc.code, **exc.fields}, 4 if exc.status == "failed" else 3)
     except Exception:

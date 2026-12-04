@@ -5,9 +5,8 @@ load: contract
 
 The one setup mode that WRITES TO DEVSTRIDE, and only to create or adopt what the
 `activeAgents` block needs: a board, a tag, the tag's place in tag groups, a shared table view,
-and the block itself. Opt-in: a repository without the block, or one that never runs this mode,
-gets no DevStride write from the plugin for this feature. Every check, merge and command
-substitution is `python3 ${CLAUDE_PLUGIN_ROOT}/skills/setup/scripts/active-agents.py` — never
+the organization's record of that board and tag, and the block itself. Opt-in: a repository without the block, or one that never runs this mode,
+gets no DevStride write from the plugin for this feature. Every check and merge is `python3 ${CLAUDE_PLUGIN_ROOT}/skills/setup/scripts/active-agents.py` — never
 decided by eye. The build loop's half is
 `${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/active-agents.md`; doctor's read-only half is
 `${CLAUDE_PLUGIN_ROOT}/skills/doctor/references/agents.md`.
@@ -16,14 +15,16 @@ decided by eye. The build loop's half is
 
 `activeAgents`: `{ boardId: string | null, tagName (default "agent active"), tagColor (default
 "green", one of `create_label`'s colours), staleMinutes (positive whole number, default 20),
-rootLevel (a work type name or null, default null: the level directly above the release unit),
-commands: { start, end } }`. `rootLevel` is the level whose nearest item above a picked-up item
-counts as its plan on the board. `commands.start` must contain `<root>`; `commands.end` may. Both
-are the repository's own commands; the plugin never writes or guesses them, and asks for them when the
-block has none. `boardId: null` means "not adopted yet": the build loop places no root until this
-mode sets it. **An absent or null block writes nothing and runs no command, ever** — in the build
-loop and doctor; only §0's read-only board scan looks. This mode is how a block comes to exist: with none, it asks for the two commands
-first and writes nothing anywhere until they and the plan get the typed yes.
+rootLevel (a work type name or null, default null: the level directly above the release unit) }`.
+`rootLevel` is the level whose nearest item above a picked-up item counts as its plan on the board.
+A leftover `commands` key is ignored (doctor warns); step 5 removes it. `boardId: null` means "not
+adopted yet": the build loop places no root until this mode sets it. **An absent or null block
+writes nothing, ever** — in the build loop and doctor; only §0's read-only board scan looks. This
+mode is how a block comes to exist, and it writes nothing anywhere until the plan gets the typed yes.
+
+The tag itself is the server's: it adds the tag to a plan root while an `agent-root` claim on it
+is live, using the tag and board the organization has recorded (`get_active_agents_settings`).
+Step 6 records them; without them no plan is ever tagged.
 
 ## 0. The scan — every full `/devstride:setup` run too
 
@@ -50,8 +51,9 @@ Print the organization's name, then one line per change: the tag to create (or t
 would change), each tag group to change as `merge-labels`' exact before and after, the board to
 adopt or create, the view to adopt or create (each `VIEW DUPLICATE` named for the owner to
 remove), `rootLevel` (proposed as the level above the release unit, spelled as
-`get_work_type_hierarchy` spells it; the owner may name another non-leaf level), and the block to
-write or merge. Nothing to change → print
+`get_work_type_hierarchy` spells it; the owner may name another non-leaf level), the
+organization's recorded board and tag when they differ (`get_active_agents_settings`), and the block
+to write or merge (a leftover `commands` key named for removal). Nothing to change → print
 `agents: nothing to change` and stop: no write. Otherwise ask, and act only on a **typed yes**
 naming this plan; anything else writes nothing.
 
@@ -80,12 +82,16 @@ naming this plan; anything else writes nothing.
    lacks these tools, or the read-back differs → create everything else, report the view NOT
    created (or not as planned) with that reason, and name it as the one owner step.**
 5. **The block.** Create it, or merge `boardId` (and any default the owner confirmed, `rootLevel`
-   included) into an existing one; never overwrite an existing block's commands, and never change
-   an existing `rootLevel` the plan did not name.
+   included) into an existing one, removing a leftover `commands` key; never change an existing
+   `rootLevel` the plan did not name.
+6. **The organization's record.** `get_active_agents_settings`; when its stored board or tag
+   differs from the adopted ones, `update_active_agents_settings` with `boardId` and `tagId`, then
+   read it back. This needs `MANAGE_ORG_CONFIGURATION`, an admin's permission.
 
 This mode never moves, edits or removes an item, never takes anything off a board, and never
 changes a tag on an item. A 403 on any write STOPS the mode, naming the permission (tags and tag
-groups need `MANAGE_LABELS`), after printing what was already done.
+groups need `MANAGE_LABELS`, the organization's record `MANAGE_ORG_CONFIGURATION`), after printing
+what was already done.
 
 ## 4. Report
 

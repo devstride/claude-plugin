@@ -47,8 +47,7 @@ next action. For each failure symptom, read
 
 - **Installed and enabled** — parse `claude plugin list --json`; report its disk version. Also name
   the running version (disk and runtime differ until reload/restart).
-- **Marketplace registered** — `claude plugin marketplace list`. Absent → no updates. Fix:
-  `claude plugin marketplace add devstride/claude-plugin`.
+- **Marketplace registered** — and where from: `version-currency.md` ("Plugin source").
 - **Version currency** — run
   `${CLAUDE_PLUGIN_ROOT}/skills/doctor/references/version-currency.md`: use its strict shared tag
   helper (not Releases) and report installed/newest. If behind, record `/devstride:update`

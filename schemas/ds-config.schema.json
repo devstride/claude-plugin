@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/devstride/claude-plugin/devstride--v5.8.0/schemas/ds-config.schema.json",
+  "$id": "https://raw.githubusercontent.com/devstride/claude-plugin/devstride--v6.0.0/schemas/ds-config.schema.json",
   "title": "DevStride delivery-loop repository config (.claude/ds-config.json)",
   "type": "object",
   "properties": {
@@ -1411,7 +1411,7 @@
           "type": "integer",
           "minimum": 1,
           "default": 20,
-          "description": "minutes without a heartbeat after which the repository's presence implementation treats a session as gone; exported to both commands"
+          "description": "minutes a plan claim lives after each pickup; each renewal by the session reporter then sets the reporter's own expiry from its reporting interval, and once the claim lapses the server takes the tag off"
         },
         "rootLevel": {
           "type": [
@@ -1422,36 +1422,15 @@
           "description": "the work type whose nearest item above a picked-up item is its plan on the board (matched case-insensitively); null means the level directly above the release unit"
         },
         "commands": {
-          "type": "object",
-          "properties": {
-            "start": {
-              "type": "string",
-              "description": "command hook — <root>, the board root's item number (only ^[IF][0-9]+$ is ever substituted); ACTIVE_AGENTS_ROOT, ACTIVE_AGENTS_TAG and ACTIVE_AGENTS_STALE_MINUTES exported"
-            },
-            "end": {
-              "type": "string",
-              "description": "command hook — <root> optional; the same environment as start"
-            }
-          },
-          "patternProperties": {
-            "^_": {}
-          },
-          "additionalProperties": false,
-          "description": "the repository's own start and end commands",
-          "required": [
-            "start",
-            "end"
-          ]
+          "x-severity": "warn",
+          "description": "ignored: the build loop claims the plan through the session's own DevStride connection and the server sets the tag; remove it"
         }
       },
       "patternProperties": {
         "^_": {}
       },
       "additionalProperties": false,
-      "description": "the Active Agents board, tag and the repository's presence commands; absent or null means the plugin writes nothing to DevStride for this feature and runs no command (doctor and setup still look for the board, read-only)",
-      "required": [
-        "commands"
-      ]
+      "description": "the Active Agents board and tag; absent or null means the plugin writes nothing to DevStride for this feature (doctor and setup still look for the board, read-only)"
     },
     "boardPlacement": {
       "type": [
@@ -1462,6 +1441,11 @@
         "rules": {
           "type": "array",
           "description": "ordered rules, first match wins: { name?, match?: { workType?, team?, tag?, customField?, under? }, place: { board } | { cycleFolder } | { none: true } }; a contributor's personal rules file is read before them"
+        },
+        "homeSweep": {
+          "type": "boolean",
+          "default": false,
+          "description": "true (with an activeAgents block): once per plan-mode build-loop run, every item of a work type with a home board (a rule placing that type alone on one board) that sits on no board is moved to it; false or absent: only a finished plan coming off the Active Agents board goes home"
         }
       },
       "patternProperties": {
@@ -1722,7 +1706,7 @@
         "autoUpdate": {
           "type": "boolean",
           "default": true,
-          "description": "update a repository-bound install at session start"
+          "description": "update a repository-bound install at session start, and move it to DevStride while DevStride has switched that on"
         },
         "pin": {
           "type": [

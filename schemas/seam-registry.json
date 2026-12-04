@@ -255,37 +255,6 @@
       ]
     },
     {
-      "key": "activeAgents.commands.start",
-      "shape": "command",
-      "valueType": "string",
-      "nullable": false,
-      "required": true,
-      "payload": "<root>, the board root's item number (only ^[IF][0-9]+$ is ever substituted); ACTIVE_AGENTS_ROOT, ACTIVE_AGENTS_TAG and ACTIVE_AGENTS_STALE_MINUTES exported",
-      "verdict": "exit 0 marked the session active on that root; any other exit, or more than 10 seconds, is one FAILED line and the loop goes on",
-      "calledBy": [
-        "build-item 0"
-      ],
-      "unset": "the whole activeAgents block is absent: nothing is placed and nothing runs",
-      "contract": "skills/build-item/references/active-agents.md",
-      "since": "3.25.0"
-    },
-    {
-      "key": "activeAgents.commands.end",
-      "shape": "command",
-      "valueType": "string",
-      "nullable": false,
-      "required": true,
-      "payload": "<root> optional; the same environment as start",
-      "verdict": "exit 0 cleared the session's presence; any other exit is one FAILED line, never a stop",
-      "calledBy": [
-        "build-item 0",
-        "build-item 7"
-      ],
-      "unset": "the whole activeAgents block is absent: nothing runs",
-      "contract": "skills/build-item/references/active-agents.md",
-      "since": "3.25.0"
-    },
-    {
       "key": "presence.command",
       "shape": "command",
       "valueType": "string",
@@ -1928,7 +1897,7 @@
         "object",
         "null"
       ],
-      "description": "the Active Agents board, tag and the repository's presence commands; absent or null means the plugin writes nothing to DevStride for this feature and runs no command (doctor and setup still look for the board, read-only)",
+      "description": "the Active Agents board and tag; absent or null means the plugin writes nothing to DevStride for this feature (doctor and setup still look for the board, read-only)",
       "since": "3.25.0"
     },
     {
@@ -1973,7 +1942,7 @@
       "type": "integer",
       "minimum": 1,
       "default": 20,
-      "description": "minutes without a heartbeat after which the repository's presence implementation treats a session as gone; exported to both commands",
+      "description": "minutes a plan claim lives after each pickup; each renewal by the session reporter then sets the reporter's own expiry from its reporting interval, and once the claim lapses the server takes the tag off",
       "since": "3.25.0"
     },
     {
@@ -1988,10 +1957,13 @@
     },
     {
       "key": "activeAgents.commands",
-      "type": "object",
-      "required": true,
-      "description": "the repository's own start and end commands",
-      "since": "3.25.0"
+      "type": "any",
+      "description": "the retired start and end commands",
+      "since": "3.25.0",
+      "deprecated": {
+        "severity": "warn",
+        "message": "ignored: the build loop claims the plan through the session's own DevStride connection and the server sets the tag; remove it"
+      }
     },
     {
       "key": "boardPlacement",
@@ -2008,6 +1980,13 @@
       "required": true,
       "description": "ordered rules, first match wins: { name?, match?: { workType?, team?, tag?, customField?, under? }, place: { board } | { cycleFolder } | { none: true } }; a contributor's personal rules file is read before them",
       "since": "3.62.0"
+    },
+    {
+      "key": "boardPlacement.homeSweep",
+      "type": "boolean",
+      "default": false,
+      "description": "true (with an activeAgents block): once per plan-mode build-loop run, every item of a work type with a home board (a rule placing that type alone on one board) that sits on no board is moved to it; false or absent: only a finished plan coming off the Active Agents board goes home",
+      "since": "6.0.0"
     },
     {
       "key": "presence",
@@ -2236,7 +2215,7 @@
       "key": "plugin.autoUpdate",
       "type": "boolean",
       "default": true,
-      "description": "update a repository-bound install at session start",
+      "description": "update a repository-bound install at session start, and move it to DevStride while DevStride has switched that on",
       "since": "pre-registry"
     },
     {

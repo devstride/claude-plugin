@@ -495,16 +495,20 @@ story spliced into the plan.
 
 ## Active Agents board
 
-Optional: to see which plans your agents are building, add an `activeAgents` block with your own
-start and end commands, then run `/devstride:setup agents`. It shows exactly what it will create,
+Optional: to see which plans your agents are building, run `/devstride:setup agents` (as an
+organization admin, the first time). It shows exactly what it will create,
 waits for a typed yes, then creates or adopts an **Active Agents** board, a green **agent active**
 tag allowed on every plan-root type, and a shared table view (Item, Status, Progress, Priority,
 Pull Requests, Tags; an existing view of that name is adopted, never duplicated); running it again
-changes nothing. From then on, every time `build-item` picks up an item, the plan it belongs to is
+changes nothing. It also records that board and tag with your organization, so DevStride itself
+keeps the tag right. From then on, every time `build-item` picks up an item, the plan it belongs to is
 on that board: the nearest item above it at the level `activeAgents.rootLevel` names (by default
 the level above your release unit), never a story, and never a question. When nothing under that
-plan is left to build, it goes back to the board it came from. Your commands run as it starts and
-stops, failing open. `/devstride:doctor` and a plain `/devstride:setup` look for the board even
+plan is left to build, it goes back to the board it came from (or, if it came from none, to the
+board your placement rules give its work type). While a session works under a plan, the build loop
+holds a claim on it and the plan carries the **agent active** tag; the tag comes off when the last
+session stops. A member whose role cannot take agent claims still has the plan placed, but not
+tagged. `/devstride:doctor` and a plain `/devstride:setup` look for the board even
 without the block and tell you when it exists but is not adopted; doctor reports drift without
 writing anything. No block, no writes.
 
@@ -748,7 +752,7 @@ jq -n --slurpfile c .claude/ds-config.json '{config: $c[0], heads: ["develop"], 
 under a committed token budget, with rationale moved to per-skill references loaded only at
 the step that needs them; the full before/after table is in the CHANGELOG.
 
-Current version: **5.8.0** — see [CHANGELOG.md](CHANGELOG.md) for what changed, and
+Current version: **6.0.0** — see [CHANGELOG.md](CHANGELOG.md) for what changed, and
 [RELEASING.md](RELEASING.md) for how releases are cut.
 
 The public repository, `devstride/claude-plugin`, is a published copy written only by the release

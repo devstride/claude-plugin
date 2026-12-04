@@ -6,6 +6,8 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"; HOOK="$ROOT/hooks/version-check.sh"
 FAIL=0; ok() { echo "  ok   $1"; }; bad() { echo "  FAIL $1"; FAIL=1; }
 
 WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT
+# Claude Code's own folder is a scratch one: the source classifier reads it, never the person's.
+export CLAUDE_CONFIG_DIR="$WORK/claude-config"; mkdir -p "$CLAUDE_CONFIG_DIR/plugins"
 REAL_GIT="$(command -v git)"; export REAL_GIT
 mkdir -p "$WORK/bin"
 

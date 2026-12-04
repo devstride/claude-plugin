@@ -98,6 +98,22 @@ PY
 then ok "(1) body_from: every field, each omission (end, an unknown state, bad stamps, a 17-digit stamp, a bad interval), control characters cleaned, the 500/200/64 cuts, the checkout a base name"
 else bad "(1) body_from"; fi
 
+# (1c) pluginSource: the classifier's word for each registration, left out when it cannot be read
+if python3 -B - "$ROOT" <<'PY'
+import importlib.util, os, sys
+root = sys.argv[1]
+spec = importlib.util.spec_from_file_location("presence_report", os.path.join(root, "hooks", "presence-report.py"))
+report = importlib.util.module_from_spec(spec); spec.loader.exec_module(report)
+base = {"PRESENCE_EVENT": "beat", "PRESENCE_SESSION_ID": "s-1", "PRESENCE_STATE": "working"}
+for word in ("github", "devstride", "other"):
+    assert report.body_from(dict(base, PRESENCE_PLUGIN_SOURCE=word))["pluginSource"] == word, word
+for word in ("missing", "", "https://api.devstride.com/v1/claude-plugin/marketplace.json", "GITHUB"):
+    assert "pluginSource" not in report.body_from(dict(base, PRESENCE_PLUGIN_SOURCE=word)), word
+assert "pluginSource" not in report.body_from(base)
+PY
+then ok "(1c) pluginSource: github, devstride and other are sent as they are; missing, an address or anything else is left out"
+else bad "(1c) pluginSource"; fi
+
 # (2) a report: one call with exactly the body, no output; nothing to send is exit 0 and no call
 key
 report PRESENCE_EVENT=start PRESENCE_SESSION_ID=r2 PRESENCE_STATE=starting PRESENCE_MACHINE=m9 PRESENCE_AT=1700000000000; A="$RC:$OUT:$(lines):$(last keys)"

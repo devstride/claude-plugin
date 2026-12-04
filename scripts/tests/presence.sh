@@ -945,7 +945,7 @@ K1="$(got b2 1 keys)"; TOP="$(rec b2 'r["top"]')"; DIR1="$(rec b2 'r["dir"]')"
 fire UserPromptSubmit b2 "$WORK/out/sub" >/dev/null 2>&1; sleep 0.6; A="$(got b2 0)"
 fire UserPromptSubmit b2 "$BP" >/dev/null 2>&1; reach b2 2; stop_keeper b2
 fire UserPromptSubmit b2 "$BP" >/dev/null 2>&1; sleep 0.6; stop_keeper b2
-if [ "$K1" = "activeAt,event,intervalMinutes,machine,machineUid,pluginVersion,reportedAt,sessionId,state" ] && [ "$TOP" = None ] \
+if [ "$K1" = "activeAt,event,intervalMinutes,machine,machineUid,pluginSource,pluginVersion,reportedAt,sessionId,state" ] && [ "$TOP" = None ] \
    && [ "$DIR1" = "$(real "$WORK/out")" ] && [ "$A" = 1 ] && [ "$(got b2 0)" = 2 ] && [ "$(got b2 2 event)" = beat ] \
    && [ "$(got b2 2 checkout)" = b-plain ] && [ "$(got b2 2 branch)" = main ]; then
   ok "(B2) outside a repository → start with no checkout, branch or item (record: no root, the directory kept); a subdirectory is no move; into a repository → one beat from it"
@@ -963,13 +963,13 @@ python3 "$HOOK" send beat working b3 "$(rec b3 'r["id"]')" "$(rec b3 'r["queued"
 fire PostToolUse b3 "$BB" "" "$(tool Bash t-b3)" >/dev/null 2>&1
 age b3 31; fire Stop b3 "$BB" >/dev/null 2>&1; reach b3 4
 fire SessionEnd b3 "$BB" logout >/dev/null 2>&1; reach b3 5
-COMMON="activeAt,branch,checkout,event,intervalMinutes,item,label,machine,machineUid,pluginVersion,reportedAt,sessionId"
+COMMON="activeAt,branch,checkout,event,intervalMinutes,item,label,machine,machineUid,pluginSource,pluginVersion,reportedAt,sessionId"
 if [ "$(got b3 1 keys)" = "$COMMON,state" ] && [ "$(got b3 1 state)" = starting ] && [ "$(got b3 1 checkout)" = b-body ] \
    && [ "$(got b3 1 item)" = "$ITEM_NO" ] && [ "$(got b3 1 pluginVersion)" = "$OWNV" ] && [ "$(got b3 1 reportedAt)" -gt 1000000000000 ] \
    && [ "$(got b3 2 keys)" = "$COMMON,state" ] && [ "$(got b3 2 state)" = working ] \
-   && [ "$(got b3 3 keys)" = "activeAt,branch,busySince,checkout,event,intervalMinutes,item,label,machine,machineUid,pluginVersion,reportedAt,sessionId,state" ] \
+   && [ "$(got b3 3 keys)" = "activeAt,branch,busySince,checkout,event,intervalMinutes,item,label,machine,machineUid,pluginSource,pluginVersion,reportedAt,sessionId,state" ] \
    && [ "$(got b3 4 keys)" = "$COMMON,state" ] && [ "$(got b3 4 state)" = waiting ] \
-   && [ "$(got b3 5 keys)" = "activeAt,branch,checkout,endReason,event,intervalMinutes,item,label,machine,machineUid,pluginVersion,reportedAt,sessionId" ] \
+   && [ "$(got b3 5 keys)" = "activeAt,branch,checkout,endReason,event,intervalMinutes,item,label,machine,machineUid,pluginSource,pluginVersion,reportedAt,sessionId" ] \
    && [ "$(got b3 5 event)" = end ] && [ "$(got b3 5 endReason)" = logout ]; then
   ok "(B3) start, working beat (busySince only while a call is open), waiting beat and end carry exactly the documented fields; checkout is a base name"
 else bad "(B3) 1=$(got b3 1 keys) 2=$(got b3 2 keys) 3=$(got b3 3 keys) 4=$(got b3 4 keys) 5=$(got b3 5 keys)"; fi

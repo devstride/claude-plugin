@@ -102,4 +102,18 @@ OUT4="$(run "$R" s21 '/devstride:run-workflow build I123')"; RC4=$?
 if [ $RC -eq 2 ] && printf '%s' "$OUT" | grep -q 'authoring' && [ $RC2 -eq 0 ] && [ -z "$OUT2" ] && [ $RC3 -eq 0 ] \
    && [ $RC4 -eq 2 ]; then
   ok "(14b) run-workflow plan and rebalance are authoring, build stays execution"; else bad "(14b) rc=$RC/$RC2/$RC3/$RC4 $OUT|$OUT2|$OUT4"; fi
+
+# (15) the commands hooks.json runs: a hook file gone from the plugin folder ends quietly (exit 0, no
+# output), and with its file there the gate still refuses a prompt of the other class.
+hook_command() { python3 -c 'import json,sys
+hooks=json.load(open(sys.argv[1]))["hooks"]
+print(next(h["command"] for group in hooks[sys.argv[2]] for h in group["hooks"] if sys.argv[3] in h["command"]))' "$ROOT/hooks/hooks.json" "$1" "$2"; }
+GATE_CMD="$(hook_command UserPromptSubmit session-gate.sh)"; CHECK_CMD="$(hook_command SessionStart version-check.sh)"
+EMPTY="$WORK/no-hooks"; mkdir -p "$EMPTY/hooks"
+OUT="$(printf '{"prompt":"/devstride:plan I1","session_id":"g1","cwd":"%s"}' "$R" | CLAUDE_PLUGIN_ROOT="$EMPTY" bash -c "$GATE_CMD" 2>&1)"; RC=$?
+OUT2="$(printf '{"cwd":"%s"}' "$R" | CLAUDE_PLUGIN_ROOT="$EMPTY" bash -c "$CHECK_CMD" 2>&1)"; RC2=$?
+run "$R" g2 '/devstride:build-item I1' >/dev/null
+OUT3="$(printf '{"prompt":"/devstride:plan I1","session_id":"g2","cwd":"%s"}' "$R" | CLAUDE_PLUGIN_ROOT="$ROOT" bash -c "$GATE_CMD" 2>&1)"; RC3=$?
+if [ $RC -eq 0 ] && [ -z "$OUT" ] && [ $RC2 -eq 0 ] && [ -z "$OUT2" ] && [ $RC3 -eq 2 ] && printf '%s' "$OUT3" | grep -q 'authoring'; then
+  ok "(15) a missing hook file ends quietly; the gate still refuses when its file is there"; else bad "(15) rc=$RC/$RC2/$RC3 $OUT|$OUT2|$OUT3"; fi
 exit $FAIL

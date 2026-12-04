@@ -7,7 +7,8 @@
 #     itself and stays quiet. A hook that hangs or errors on every session start is worse than
 #     no check.
 #   - SILENT when current or unreachable. It speaks only when there is something for the user
-#     to do — the token-minimal choice; doctor reports the last record either way.
+#     to do, and once when it moves this machine's plugin to DevStride — the token-minimal choice;
+#     doctor reports the last record either way.
 #   - Reads the RUNNING version from the loaded copy ($CLAUDE_PLUGIN_ROOT), never from disk, and
 #     identifies that install by installPath, never by a guessed id. Repository opt-in may
 #     auto-update only a project/local install bound to THIS repository. Shared user installs hand
@@ -33,8 +34,16 @@
 #     <git-common-dir>/devstride/statusline.bak, never into the work tree.
 #   - Recipe for "newest release": skills/doctor/references/version-currency.md — TAGS not
 #     GitHub Releases; accept only the exact `devstride--v<semver>` prefix; compare numerically.
+#   - The newest release comes from where this machine's registration points: the public
+#     repository's tags, or DevStride's catalog (skills/build-item/scripts/plugin_source.py decides,
+#     one local read). While the registration is GitHub it reads DevStride's on/off answer (kept 30
+#     minutes); only when that says on is the registration moved, under the same repository opt-in an
+#     automatic update needs, and anything it cannot move is said once. The move writes one
+#     declaration: in the person's own Claude Code settings (then `claude plugin marketplace add`)
+#     when they declare the catalog, which then decide; otherwise in the checkout's git-ignored
+#     .claude/settings.local.json, which Claude Code reads at the next session start.
 # DEVSTRIDE_PLUGIN_UPDATE_CHECK=0 disables only the plugin check; status-line refresh remains an
-# independent repository opt-in. Release tags always come from the canonical public repository.
+# independent repository opt-in.
 
 HOOK_DIR=$(cd "$(dirname "$0")" && pwd)
 . "$HOOK_DIR/python.sh" || exit 0   # the Python 3 to run (on Windows not always `python3`)
@@ -657,9 +666,110 @@ print(json.dumps({"checkedAt":int(time.time()),"repo":sys.argv[1],"running":None
   exit 0
 fi
 
+# --- where this machine's plugin comes from, and the move to DevStride ------------------------
+# One local read (skills/build-item/scripts/plugin_source.py) says whether the registration is the
+# GitHub source, a DevStride catalog, something else, or missing. Only on GitHub is DevStride's
+# on/off answer read: one GET on the move target's own host, three seconds at most, nothing that
+# identifies the machine, kept for 30 minutes in source-move.json. Only when it answers `on` is the
+# updater asked to judge (the one slow call to Claude Code) and, where the repository's own opt-in
+# allows it, to move the registration. Each outcome is said once, through the record's sourceMove.
+SOURCE_HELPER="$ROOT/skills/build-item/scripts/plugin_source.py"
+PLUGIN_SOURCE=$(python3 "$SOURCE_HELPER" classify --root "$ROOT" 2>/dev/null | tr -d '\r')
+case "$PLUGIN_SOURCE" in github|devstride|other|missing) ;; *) PLUGIN_SOURCE="missing" ;; esac
+SOURCE_MOVE_JSON=$(python3 - "$RECORD" <<'PY' 2>/dev/null
+import json,os,stat,sys
+try:
+  fd=os.open(sys.argv[1],os.O_RDONLY|getattr(os,"O_NONBLOCK",0)|getattr(os,"O_NOFOLLOW",0)|getattr(os,"O_BINARY",0)); info=os.fstat(fd)
+  if not stat.S_ISREG(info.st_mode) or info.st_uid!=getattr(os,"getuid",lambda:0)() or info.st_nlink!=1 or info.st_size>16384: raise ValueError()
+  data=os.read(fd,16385); os.close(fd); value=json.loads(data).get("sourceMove")
+  print(json.dumps(value if isinstance(value,dict) else {}))
+except Exception:
+  print("{}")
+PY
+)
+EMPTY_JSON='{}'
+SOURCE_MOVE_JSON="${SOURCE_MOVE_JSON:-$EMPTY_JSON}"
+if [ "$PLUGIN_SOURCE" = "github" ]; then
+  SWITCH_CACHE="${CACHE_DIR:+$CACHE_DIR/source-move.json}"
+  SWITCH_TARGET=$(python3 "$SOURCE_HELPER" target 2>/dev/null | tr -d '\r')
+  SWITCH=$(python3 - "$SWITCH_CACHE" "$SWITCH_TARGET" "$NOW" <<'PY' 2>/dev/null
+import json,os,stat,sys
+try:
+  target=json.loads(sys.argv[2]).get("switch"); fd=os.open(sys.argv[1],os.O_RDONLY|getattr(os,"O_NONBLOCK",0)|getattr(os,"O_NOFOLLOW",0)|getattr(os,"O_BINARY",0)); info=os.fstat(fd)
+  if not stat.S_ISREG(info.st_mode) or info.st_uid!=getattr(os,"getuid",lambda:0)() or info.st_nlink!=1 or info.st_size>4096: raise ValueError()
+  value=json.loads(os.read(fd,4097)); os.close(fd); at=value.get("readAt")
+  if value.get("switch")==target and value.get("move") in ("on","off") and type(at) is int and 0<=int(sys.argv[3])-at<1800: print(value["move"])
+except Exception: pass
+PY
+)
+  if [ -z "$SWITCH" ]; then
+    SWITCH=$(python3 "$SOURCE_HELPER" switch --timeout 3 2>/dev/null | tr -d '\r')
+    [ "$SWITCH" = "on" ] || SWITCH="off"
+    SWITCH_PAYLOAD=$(python3 -c 'import json,sys,time; t=json.loads(sys.argv[1]).get("switch"); print(json.dumps({"switch":t,"move":sys.argv[2],"readAt":int(time.time())}))' "$SWITCH_TARGET" "$SWITCH" 2>/dev/null)
+    [ -n "$SWITCH_PAYLOAD" ] && state_write "$SWITCH_CACHE" "$SWITCH_PAYLOAD"
+  fi
+  # A move that did not finish (held for a reason, declared and waiting for Claude Code to read it
+  # at a start, or failed) is tried again only after 30 minutes, so the slow calls to Claude Code
+  # do not run at every start.
+  RECENT=$(python3 -c 'import json,sys
+try:
+  d=json.loads(sys.argv[1]); at=d.get("at")
+  print("1" if d.get("result") not in (None,"moved","already") and type(at) is int and 0<=int(sys.argv[2])-at<1800 else "0")
+except Exception: print("0")' "$SOURCE_MOVE_JSON" "$NOW" 2>/dev/null)
+  if [ "$SWITCH" = "on" ] && [ "$RECENT" != "1" ]; then
+    MOVE=$(python3 "$UPDATE_HELPER" move-source --by session --switch on --root "$ROOT" --repo "$REPO" \
+      --total-timeout 60 2>/dev/null)
+    SOURCE_MOVE_OUT=$(python3 - "$MOVE" "$SOURCE_MOVE_JSON" "$NOW" <<'PY' 2>/dev/null
+import json,sys
+try: d=json.loads(sys.argv[1])
+except Exception: d={}
+prev=json.loads(sys.argv[2]) if sys.argv[2] else {}
+result=d.get("result") or ("failed" if d.get("status")=="failed" or not d else d.get("code","failed"))
+reason=d.get("reason"); target=d.get("target") or "the DevStride catalog"
+head="devstride plugin: DevStride now serves this plugin"
+lines={
+ "user-scope": head+", but this install is shared by every project on this machine, so it is not moved by itself. Run /devstride:update to move it.",
+ "autoupdate-off": head+", but this repository has not turned on automatic plugin updates, so the install is not moved by itself. Run /devstride:update to move it.",
+ "managed-install": head+", but your administrator manages this install. Ask them to point the devstride catalog at %s." % target,
+ "repository-pinned": head+", but this repository pins version %s, so the install stays as it is. To take that version from DevStride, point the devstride catalog at %s." % (d.get("pin"), d.get("pinCatalog")),
+ "claude-code-too-old": head+", but installing from it needs Claude Code %s or newer (this machine runs %s). Update Claude Code, then start a new session." % (d.get("minimum"), d.get("claudeVersion") or "an older one"),
+ "settings-unsafe": head+", but %s cannot be written: %s. Nothing was changed." % (d.get("settingsFile") or "the local settings file", d.get("why") or "it is not safe"),
+ "older-install-elsewhere": head+", but %s still holds an older version of the plugin. Update the plugin there first (start a session there, or run /devstride:update there); this machine moves at a later session start." % ", ".join(d.get("where") or ["another repository"]),
+ "marketplace-other": head+", but the devstride catalog on this machine comes from neither GitHub nor DevStride, so nothing was changed. Run /devstride:doctor.",
+ "other-checkout": head+", but this install is recorded in another checkout (%s), so it moves at a session start there." % d.get("projectPath"),
+ "install-unknown": head+", but the install this session runs could not be identified, so nothing was changed. Run /devstride:doctor.",
+}
+key=""; line=""; pending=None
+if result in ("moved","declared"):
+  key="moved:%s" % target
+  line=("devstride plugin: this machine now gets the devstride plugin from DevStride instead of GitHub; nothing to do, and running sessions are unaffected." if result=="moved"
+        else "devstride plugin: this machine gets the devstride plugin from DevStride instead of GitHub from its next session start; nothing to do, and running sessions are unaffected.")
+elif result=="failed" and d.get("wrote")=="restore-failed":
+  key="restore-failed:%s" % d.get("settingsFile"); line="devstride plugin: moving this machine's plugin to DevStride stopped half-way, and %s now names DevStride's catalog while Claude Code still has GitHub's. Run: claude plugin marketplace add %s" % (d.get("settingsFile"), target)
+elif result=="held" and reason in lines:
+  key="%s:%s" % (reason, json.dumps([d.get(k) for k in ("pin","claudeVersion","settingsFile","why","where","projectPath")],sort_keys=True)); line=lines[reason]; pending=line
+notified=prev.get("notifiedFor","") if isinstance(prev.get("notifiedFor"),str) else ""
+say=bool(key) and key!=notified
+keep=prev.get("pending") if not say and key and key==notified else None
+record={"result":result,"reason":reason,"notifiedFor":key or notified,"pending":(pending if say else keep),"at":int(sys.argv[3])}
+print(json.dumps(record,separators=(",",":")))
+print(line if say else "")
+PY
+)
+    SOURCE_MOVE_JSON=$(printf '%s\n' "$SOURCE_MOVE_OUT" | sed -n 1p)
+    SOURCE_LINE=$(printf '%s\n' "$SOURCE_MOVE_OUT" | sed -n 2p)
+    [ -n "$SOURCE_MOVE_JSON" ] || SOURCE_MOVE_JSON='{}'
+    [ -n "$SOURCE_LINE" ] && echo "$SOURCE_LINE"
+  fi
+fi
+
 NEWEST=""; SOURCE="cache"
+TRUSTED_SOURCES=$(python3 -c 'import json,sys
+sys.dont_write_bytecode=True; sys.path.insert(0,sys.argv[1]); import plugin_source
+print(json.dumps(plugin_source.trusted_sources()))' "$ROOT/skills/build-item/scripts" 2>/dev/null)
+[ -n "$TRUSTED_SOURCES" ] || TRUSTED_SOURCES='["https://github.com/devstride/claude-plugin"]'
 if [ -n "$NEWEST_CACHE" ]; then
-  NEWEST=$(python3 - "$NEWEST_CACHE" "$NOW" "$TTL" <<'PY' 2>/dev/null
+  NEWEST=$(python3 - "$NEWEST_CACHE" "$NOW" "$TTL" "$TRUSTED_SOURCES" <<'PY' 2>/dev/null
 import json,os,re,stat,sys
 path=sys.argv[1]
 try:
@@ -667,7 +777,7 @@ try:
   if not stat.S_ISREG(info.st_mode) or info.st_uid!=getattr(os,"getuid",lambda:0)() or info.st_nlink!=1 or info.st_size>4096: raise ValueError()
   data=os.read(fd,4097); os.close(fd); value=json.loads(data)
   fetched=value.get("fetchedAt"); newest=value.get("newest"); now=int(sys.argv[2]); ttl=int(sys.argv[3])
-  trusted=value.get("schema")==2 and value.get("source")=="https://github.com/devstride/claude-plugin"
+  trusted=value.get("schema")==2 and value.get("source") in json.loads(sys.argv[4])
   if trusted and type(fetched) is int and isinstance(newest,str) and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+",newest) and 0<=now-fetched<ttl: print(newest)
 except Exception:
   try: os.close(fd)
@@ -677,9 +787,16 @@ PY
 fi
 if [ -z "$NEWEST" ]; then
   SOURCE="network"
-  NEWEST=$(bash "$LATEST_HELPER" 2>/dev/null | tr -d '\r')
+  LATEST_JSON=$(bash "$LATEST_HELPER" --json 2>/dev/null | tr -d '\r')
+  read -r NEWEST NEWEST_SOURCE <<EOF
+$(printf '%s' "$LATEST_JSON" | python3 -c 'import json,re,sys
+try:
+  d=json.load(sys.stdin); v=d.get("version"); s=d.get("source") or "https://github.com/devstride/claude-plugin"
+  if isinstance(v,str) and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+",v): print(v,s)
+except Exception: pass' 2>/dev/null)
+EOF
   if [ -n "$NEWEST" ]; then
-    NEWEST_PAYLOAD=$(python3 -c 'import json,sys,time; print(json.dumps({"schema":2,"source":"https://github.com/devstride/claude-plugin","newest":sys.argv[1],"fetchedAt":int(time.time())}))' "$NEWEST")
+    NEWEST_PAYLOAD=$(python3 -c 'import json,sys,time; print(json.dumps({"schema":2,"source":sys.argv[2],"newest":sys.argv[1],"fetchedAt":int(time.time())}))' "$NEWEST" "$NEWEST_SOURCE")
     state_write "$NEWEST_CACHE" "$NEWEST_PAYLOAD" || true
   fi
 fi
@@ -700,10 +817,14 @@ MODE="notify"; [ "$AUTO" = "1" ] && MODE="auto-update"; [ "$PIN" != "-" ] && MOD
 RESULT=""; NOTIFIED=""
 finish() { # writes the per-repo record once, then exits 0 — the single exit path after the checks
   RECORD_PAYLOAD=$(python3 -c 'import json,sys,time
+try: move=json.loads(sys.argv[11])
+except Exception: move={}
 print(json.dumps({"checkedAt":int(time.time()),"repo":sys.argv[1],"running":sys.argv[2],"newest":sys.argv[3] or None,
  "source":sys.argv[4],"mode":sys.argv[5],"result":sys.argv[6],"install":sys.argv[7] or None,
- "notifiedFor":sys.argv[8],"statusLine":sys.argv[9]}))' \
-    "$REPO" "$RUNNING" "$NEWEST" "$SOURCE" "$MODE" "$RESULT" "${INSTALL:-}" "$NOTIFIED" "${SL_RESULT:-n/a}")
+ "notifiedFor":sys.argv[8],"statusLine":sys.argv[9],"pluginSource":sys.argv[10],
+ "sourceMove":move if isinstance(move,dict) else {}}))' \
+    "$REPO" "$RUNNING" "$NEWEST" "$SOURCE" "$MODE" "$RESULT" "${INSTALL:-}" "$NOTIFIED" "${SL_RESULT:-n/a}" \
+    "${PLUGIN_SOURCE:-missing}" "${SOURCE_MOVE_JSON:-$EMPTY_JSON}")
   state_write "$RECORD" "$RECORD_PAYLOAD" || true
   exit 0
 }

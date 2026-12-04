@@ -1,6 +1,6 @@
 #!/bin/bash
 # Tests for skills/setup/scripts/board-placement.py — the board placement rules: personal-path,
-# validate, resolve, classify. No network; every run uses a throwaway repository and a throwaway
+# validate, resolve, classify, home. No network; every run uses a throwaway repository and a throwaway
 # personal file.
 set -u
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"; SC="$ROOT/skills/setup/scripts/board-placement.py"
@@ -25,7 +25,7 @@ BOARDS='[
  {"id":"s3","label":"Sprint 3","boardFolderId":"sprints","startDate":"2026-01-29","endDate":"2026-02-11","archived":true},
  {"id":"kanban","label":"Kanban","boardFolderId":"ops"},
  {"id":"old","label":"Old board","boardFolderId":"ops","archived":true}]'
-CYCLES='{"activeAgents":{"boardId":"agents","commands":{"start":"x <root>","end":"y"}},"boardPlacement":{"rules":[
+CYCLES='{"activeAgents":{"boardId":"agents"},"boardPlacement":{"rules":[
  {"name":"Ops work","match":{"team":["t-ops"]},"place":{"board":"kanban"}},
  {"name":"Spikes","match":{"workType":["story"],"tag":["Spike"]},"place":{"none":true}},
  {"name":"Epics","match":{"workType":["Epic"]},"place":{"cycleFolder":"prog"}},
@@ -81,8 +81,8 @@ expect_invalid "an empty condition list is invalid" '{"boardPlacement": {"rules"
 expect_invalid "under takes item numbers" '{"boardPlacement": {"rules": [{"match": {"under": ["Epic 4"]}, "place": {"none": true}}]}}' "is not an item number"
 expect_invalid "a custom field needs values" '{"boardPlacement": {"rules": [{"match": {"customField": {"f1": []}}, "place": {"none": true}}]}}' "match.customField.f1"
 expect_invalid "an unknown rule key is reported" '{"boardPlacement": {"rules": [{"plce": {}, "place": {"none": true}}]}}' "rules\[0\].plce: not a known key"
-expect_invalid "a rule that places on the Active Agents board is invalid" '{"activeAgents":{"boardId":"agents","commands":{"start":"x <root>","end":"y"}},"boardPlacement":{"rules":[{"name":"Wrong","place":{"board":"agents"}}]}}' "holds plan roots only"
-cfg '{"activeAgents":{"boardId":"agents","commands":{"start":"x <root>","end":"y"}},"boardPlacement":{"rules":[{"place":{"none":true}}]}}'
+expect_invalid "a rule that places on the Active Agents board is invalid" '{"activeAgents":{"boardId":"agents"},"boardPlacement":{"rules":[{"name":"Wrong","place":{"board":"agents"}}]}}' "holds plan roots only"
+cfg '{"activeAgents":{"boardId":"agents"},"boardPlacement":{"rules":[{"place":{"none":true}}]}}'
 mine '{"rules": [{"name": "Mine", "place": {"board": "agents"}}]}'
 out="$(bp validate)"; rc=$?
 [ "$rc" = 1 ] && printf '%s' "$out" | grep -q "personal rule 'Mine': places items on activeAgents.boardId" && ok "a personal rule that places on the Active Agents board is invalid too" || bad "personal agents -> rc=$rc $out"
@@ -151,7 +151,7 @@ expect "an item under a named ancestor matches" '{"workType":"Story","ancestors"
 expect "a rule with no conditions matches everything left" '{"workType":"Anything","boardId":null}' 2026-01-20 "PLACE MOVE s2"
 cfg '{"boardPlacement":{"rules":[{"place":{"board":"kanban"}}]}}'
 expect "one perpetual board for everything" '{"workType":"Epic","boardId":null}' 2031-09-09 "PLACE MOVE kanban"
-cfg '{"activeAgents":{"boardId":"s2","commands":{"start":"x <root>","end":"y"}},"boardPlacement":{"rules":[{"name":"Leaves","place":{"cycleFolder":"sprints"}}]}}'
+cfg '{"activeAgents":{"boardId":"s2"},"boardPlacement":{"rules":[{"name":"Leaves","place":{"cycleFolder":"sprints"}}]}}'
 expect "a cycle that turns out to be the Active Agents board is refused" '{"workType":"Story","boardId":null}' 2026-01-20 "PLACE UNRESOLVED (repository rule 'Leaves' leads to the Active Agents board"
 # resolve — cycles that overlap or share a day
 ALL="$BOARDS"
@@ -172,7 +172,7 @@ expect "two cycles sharing a day, the later one longer: the one starting that da
 [ "$(printf '{"boards": %s, "date": "2026-01-14"}' "$BOARDS" | bp current --folder edge)" = "CURRENT b Cycle B" ] && ok "current names a folder's cycle for a day" || bad "current"
 [ "$(printf '{"boards": %s, "date": "2026-02-10"}' "$BOARDS" | bp current --folder edge)" = "CURRENT NONE" ] && ok "current says when no cycle covers the day" || bad "current none"
 printf '{"boards": [], "date": "2026-02-10"}' | bp current >/dev/null; [ $? = 2 ] && ok "current without a folder exits 2" || bad "current no folder"
-cfg '{"activeAgents":{"boardId":"b","commands":{"start":"x <root>","end":"y"}},"boardPlacement":{"rules":[{"name":"Edge","place":{"cycleFolder":"edge"}}]}}'
+cfg '{"activeAgents":{"boardId":"b"},"boardPlacement":{"rules":[{"name":"Edge","place":{"cycleFolder":"edge"}}]}}'
 out="$(classify 2026-01-20)"
 [ "$(printf '%s' "$out" | checks)" = "rule-board:FAIL" ] && printf '%s' "$out" | grep -q "Active Agents board" && ok "a folder whose cycle today is the Active Agents board is a failure" || bad "classify agents cycle -> $out"
 BOARDS="$ALL"
@@ -226,6 +226,35 @@ mine '{"rules": [{"place": {}}]}'
 rm -f "$MINE"
 printf '{"boards": 4, "date": "2026-01-01"}' | bp classify >/dev/null; [ $? = 2 ] && ok "boards that are not a list exit 2" || bad "classify bad boards"
 (cd "$TMP" && python3 "$SC" nonsense >/dev/null); [ $? = 2 ] && ok "an unknown subcommand exits 2" || bad "unknown subcommand"
+
+# home — the board each work type lives on when it is on no board (repository rules only)
+hm() { printf '%s' "$1" | bp home; }
+homes() { hm "$1" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["homeSweep"], " ".join("%s=%s" % (k, v) for k, v in sorted(d["homes"].items())))'; }
+cfg '{"boardPlacement":{"rules":[
+ {"match":{"workType":["Story"]},"place":{"cycleFolder":"sprints"}},
+ {"match":{"workType":["capability"],"_why":"a note"},"place":{"board":"caps"}},
+ {"match":{"workType":["Epic"],"team":["t1"]},"place":{"board":"epics"}},
+ {"match":{"workType":["Solution"]},"place":{"board":"sols"}},
+ {"match":{"workType":["Solution"]},"place":{"board":"second"}},
+ {"place":{"board":"everything"}},
+ {"match":{"workType":["Theme"]},"place":{"board":"themes"}}]}}'
+[ "$(homes '{"workTypes":["Capability","Story","Epic","Solution","Theme","Defect"]}')" = "False Capability=caps Defect=None Epic=None Solution=sols Story=None Theme=None" ] \
+  && ok "home: the first admitting rule decides; a dated board, an extra condition or an earlier every-type rule gives no home; notes are skipped; work types fold case" \
+  || bad "home -> $(hm '{"workTypes":["Capability","Story","Epic","Solution","Theme","Defect"]}')"
+cfg '{"boardPlacement":{"rules":[{"match":{"workType":["Epic"]},"place":{"none":true}},{"match":{"workType":["Capability"]},"place":{"board":"caps"}}]}}'
+[ "$(homes '{"workTypes":["Epic","Capability"]}')" = "False Capability=caps Epic=None" ] && ok "home: a rule placing on no board is no home, and a rule naming other types is passed over" || bad "home none -> $(homes '{"workTypes":["Epic","Capability"]}')"
+mine '{"rules":[{"match":{"workType":["Capability"]},"place":{"board":"mine"}}]}'
+[ "$(homes '{"workTypes":["Capability"]}')" = "False Capability=caps" ] && ok "home: personal rules are never read (the sweep moves the organization's items)" || bad "home personal"
+rm -f "$MINE"
+cfg '{"boardPlacement":{"homeSweep":true,"rules":[{"match":{"workType":["Capability"]},"place":{"board":"caps"}}]}}'
+[ "$(homes '{"workTypes":["Capability"]}')" = "True Capability=caps" ] && ok "home: homeSweep is read from the block" || bad "home sweep"
+[ "$(first "$(bp validate)")" = "BOARD PLACEMENT: VALID" ] && ok "a boolean homeSweep is valid" || bad "homeSweep valid"
+expect_invalid "a homeSweep that is not true or false is invalid" '{"boardPlacement":{"homeSweep":"yes","rules":[]}}' "boardPlacement.homeSweep: must be true or false"
+cfg '{}'; [ "$(homes '{"workTypes":["Capability"]}')" = "False Capability=None" ] && ok "home: no block, no homes" || bad "home no block"
+for b in '{"workTypes":"Capability"}' '{"workTypes":[""]}' '{}' 'nope'; do
+  printf '%s' "$b" | bp home >/dev/null; [ $? = 2 ] && ok "malformed home input exits 2 ($b)" || bad "home $b"
+done
+cfg '{"boardPlacement":{"rules":"no"}}'; printf '{"workTypes":["Capability"]}' | bp home >/dev/null; [ $? = 2 ] && ok "an invalid block exits 2 for home" || bad "home invalid block"
 
 [ "$FAIL" = 0 ] && echo "PASS board-placement.sh" || echo "FAIL board-placement.sh"
 exit "$FAIL"

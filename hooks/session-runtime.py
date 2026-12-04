@@ -24,7 +24,10 @@ plugin data, so the loaded copy writes down what it is:
            plugin than it could, prints ONE context line asking Claude to tell or ask the person:
            once per session per target version (`nudged`), never on a loop or scheduled prompt,
            never with the check switched off, and in a pinning repository only a reload onto
-           the pinned version. It changes nothing itself:
+           the pinned version. Before that, when the session-start check left a line saying why it
+           could not move this machine's plugin to DevStride, the first prompt that is not a loop
+           prompt passes it on once and clears it, so the person is told once, not every session.
+           It changes nothing itself:
            an update stays the person's own `/devstride:update`, a reload their `/reload-plugins`.
   refresh-newest  the background half of `prompt`: one bounded `update-plugin.py latest` and an
            atomic write of newest.json in the session-start check's own format.
@@ -59,6 +62,7 @@ status line (skills/setup/references/statusline-launcher.sh) reads `root` from t
 line, without a JSON parser, to run the loaded copy's status line. Fails open: every
 error exits 0 silently (record) or reads as `unknown` (check). python3 and the standard library only.
 """
+import hashlib
 import json
 import os
 import re
@@ -72,7 +76,7 @@ from datetime import datetime
 SESSION_ID = re.compile(r"^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$")
 SEMVER = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
 PLUGIN_IDS = ("devstride@devstride", "ds@devstride")
-SOURCE = "https://github.com/devstride/claude-plugin"
+SOURCE = "https://github.com/devstride/claude-plugin"   # where a cache is written from when nothing else says
 NEWEST_TTL = 21600            # the session-start check's six hours
 KEEP = 7 * 24 * 3600          # session records older than this are pruned
 TAIL = 131072                 # the transcript tail read for a reload
@@ -99,6 +103,25 @@ def portable():
         sys.path.insert(0, scripts)
     import portable as module
     return module
+
+
+def sources():
+    """The plugin's one classifier of where an install comes from and which sources it trusts
+    (skills/build-item/scripts/plugin_source.py), found from this file."""
+    sys.dont_write_bytecode = True
+    scripts = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "skills/build-item/scripts")
+    if scripts not in sys.path:
+        sys.path.insert(0, scripts)
+    import plugin_source as module
+    return module
+
+
+def trusted_sources():
+    """The newest-release cache's accepted sources: GitHub and every catalog this plugin trusts."""
+    try:
+        return sources().trusted_sources()
+    except Exception:
+        return [SOURCE]
 
 
 def cache_dir():
@@ -338,7 +361,7 @@ def installed_version(repo_common):
 
 def newest_version(now):
     value = read_json(os.path.join(cache_dir(), "newest.json"))
-    if not isinstance(value, dict) or value.get("schema") != 2 or value.get("source") != SOURCE:
+    if not isinstance(value, dict) or value.get("schema") != 2 or value.get("source") not in trusted_sources():
         return None
     newest, fetched = value.get("newest"), value.get("fetchedAt")
     if isinstance(newest, str) and SEMVER.match(newest) and type(fetched) is int and 0 <= now - fetched < NEWEST_TTL:
@@ -541,7 +564,7 @@ def check_enabled():
 
 def refresh_due(now):
     value = read_json(os.path.join(cache_dir(), "newest.json"), limit=4096)
-    fetched = value.get("fetchedAt") if isinstance(value, dict) and value.get("source") == SOURCE else None
+    fetched = value.get("fetchedAt") if isinstance(value, dict) and value.get("source") in trusted_sources() else None
     return not (type(fetched) is int and 0 <= now - fetched < REFRESH_AFTER)
 
 
@@ -580,12 +603,14 @@ def refresh_newest():
         helper = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))),
                               "skills/update/scripts/update-plugin.py")
         env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
-        done = subprocess.run([sys.executable, helper, "latest"], stdin=subprocess.DEVNULL, capture_output=True,
+        done = subprocess.run([sys.executable, helper, "latest", "--json"], stdin=subprocess.DEVNULL, capture_output=True,
                               text=True, encoding="utf-8", errors="replace", timeout=FETCH_TIMEOUT, env=env)
-        newest = done.stdout.strip()
-        if done.returncode == 0 and SEMVER.match(newest):
+        latest = json.loads(done.stdout) if done.returncode == 0 else {}
+        newest = latest.get("version") if isinstance(latest, dict) else None
+        source = latest.get("source") if isinstance(latest, dict) else None
+        if isinstance(newest, str) and SEMVER.match(newest) and source in trusted_sources():
             write_atomic(private_dir(cache_dir()), "newest.json",
-                         {"schema": 2, "source": SOURCE, "newest": newest, "fetchedAt": int(time.time())})
+                         {"schema": 2, "source": source, "newest": newest, "fetchedAt": int(time.time())})
             os.unlink(lock)
     except Exception:
         pass
@@ -610,6 +635,37 @@ def nudge_text(result):
     return None, None, None
 
 
+def take_source_notice(top):
+    """(reason, line) the session-start check left for the person when it could not move this
+    machine's plugin to DevStride, taken once: it is cleared from the repository's record on a fresh
+    read, so the person is told once, not at every session. (None, None) when there is none."""
+    if not top:
+        return None, None
+    # The session-start check names the record after `git rev-parse --show-toplevel`, which writes
+    # forward slashes on Windows too.
+    name = "repo-%s.json" % hashlib.sha1(top.replace(os.sep, "/").encode()).hexdigest()[:12]
+    path = os.path.join(cache_dir(), name)
+    value = read_json(path, limit=16384)
+    move = value.get("sourceMove") if isinstance(value, dict) else None
+    pending = move.get("pending") if isinstance(move, dict) else None
+    reason = move.get("reason") if isinstance(move, dict) else None
+    if not isinstance(pending, str) or not pending or len(pending) > 1024 \
+            or not isinstance(reason, str) or not re.match(r"^[a-z-]{1,40}$", reason):
+        return None, None
+    fresh = read_json(path, limit=16384)
+    if not isinstance(fresh, dict) or not isinstance(fresh.get("sourceMove"), dict):
+        return None, None
+    fresh["sourceMove"] = dict(fresh["sourceMove"], pending=None)
+    write_atomic(private_dir(cache_dir()), name, fresh)
+    return reason, pending
+
+
+def source_text(line):
+    return ("%s Tell the user so in one short line at the start of your reply, with what to run. Then carry on with "
+            "their request; if no person is at the keyboard (a scheduled or unattended run), just mention it in your "
+            "final report." % line)
+
+
 def prompt():
     try:
         payload = read_payload()
@@ -627,6 +683,10 @@ def prompt():
             return
         plugin = plugin_block(top)
         if not check_enabled() or plugin.get("updateCheck", True) is False:
+            return
+        reason, pending = take_source_notice(top)
+        if reason:
+            print(source_text(pending))  # taken once: cleared from the record above
             return
         kind, target, line = nudge_text(check(sid, cwd))
         if not line or not isinstance(target, str) or not SEMVER.match(target):

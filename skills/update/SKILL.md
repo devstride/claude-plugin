@@ -9,17 +9,25 @@ disable-model-invocation: true
 
 This is a standalone user-authorized update, never a build-loop step. It may change the active
 user/project/local install. It may not change config, override a pin, guess between installs,
-remove/re-add a marketplace, or change an administrator-managed install.
+remove/re-add a marketplace, or change an administrator-managed install. The one exception is the
+move to DevStride below, only while DevStride has switched it on: one declaration of the
+`devstride` catalog in one settings file (with `claude plugin marketplace add` from DevStride's
+address where the person's own settings decide), never a removal.
 
 Run exactly:
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/skills/update/scripts/update-plugin.py" apply --root "${CLAUDE_PLUGIN_ROOT}"
+python3 "${CLAUDE_PLUGIN_ROOT}/skills/update/scripts/update-plugin.py" apply --root "${CLAUDE_PLUGIN_ROOT}" --allow-source-move
 ```
 
 The helper bypasses background-check caches and switches, finds the exact loaded copy, verifies the
-official tag and installed files, and checks disk again. Never substitute guessed commands or treat
-an exit code as proof.
+release (a GitHub tag, or the checksum DevStride's catalog gives its zip) and installed files, and
+checks disk again. Never substitute guessed commands or treat an exit code as proof.
+
+**Moving to DevStride.** While DevStride has switched the move on, the helper first moves this
+machine's registration of the catalog to DevStride on the person's authority, then updates from it.
+For a `sourceMove` other than `already` or `switch-off`, read
+`${CLAUDE_PLUGIN_ROOT}/skills/update/references/source-move.md` before saying it.
 
 Translate its one JSON result; never paste it raw:
 

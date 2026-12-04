@@ -86,6 +86,7 @@ like its 1 MB log); `supervisor remove` undoes the install.
 `event`, `sessionId`, `state`, `machine`, `machineUid` (the machine's own id), `machineId` (its record,
 only with a machine credential), `label` (the session's own name), `branch`, `checkout`
 (the folder's base name, never a path; none outside a repository), `item`, `pluginVersion`,
+`pluginSource` (`github`, `devstride` or `other`),
 `intervalMinutes`, `reportedAt`, `activeAt`, `busySince`, `renameApplied` and, on an end, `endReason`:
 the values of the variables below, cleaned (control characters become spaces; cut to 500 characters for the
 branch and checkout, 200 for the machine and label, 64 for the item, version and end reason). **Never session text, a
@@ -239,7 +240,7 @@ arguments), from the repository root or the session's directory. Exported: `PRES
 `PRESENCE_SESSION_ID`, `PRESENCE_MACHINE` (the claim machine name),
 `PRESENCE_CHECKOUT` (the checkout's root; empty outside a repository, as the branch and item then are), `PRESENCE_BRANCH`, `PRESENCE_ITEM` (an item number the branch name carries as its own
 segment, such as `I20100` in `jane/03-14-26/I20100-attachment-storage`; else empty),
-`PRESENCE_PLUGIN_VERSION` (the sender's), `PRESENCE_INTERVAL_MINUTES`, `PRESENCE_END_REASON` (on `end` only),
+`PRESENCE_PLUGIN_VERSION` (the sender's), `PRESENCE_PLUGIN_SOURCE`, `PRESENCE_INTERVAL_MINUTES`, `PRESENCE_END_REASON` (on `end` only),
 `PRESENCE_AT` (when queued, in epoch milliseconds, rising with each report, so an
 older one can be dropped), `PRESENCE_ACTIVE_AT` (the last hook event or interrupt, epoch milliseconds, but never
 `end`, a turn ended on an API error or an idle prompt the state ignores; may be empty), `PRESENCE_BUSY_SINCE` (epoch milliseconds, digits only:

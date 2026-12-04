@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Board placement rules — validate them, resolve one item to its board, classify what is wrong
-with them, name a folder's current cycle. Deterministic and dependency-free.
+with them, name a folder's current cycle, name each work type's home board. Deterministic and
+dependency-free.
 
 The single implementation behind `skills/setup/references/boards-mode.md` (setup boards),
 `skills/doctor/references/boards.md` (doctor) and
@@ -53,6 +54,15 @@ day. `none` leaves the item off boards.
       stdin {"boards": […as resolve], "date": "YYYY-MM-DD"}
       -> CURRENT <board id> <label> | CURRENT NONE — the dated board of that folder covering
          the day, for a question asked before any rule exists.
+  home [--config <path>]
+      stdin {"workTypes": [<name>…]}
+      -> {"homeSweep": bool, "homes": {"<name>": <board id> | null}} — the board each work type
+         lives on when it is on no board, read from the REPOSITORY rules only (never personal
+         ones: the home sweep moves the organization's items). First match decides: a rule with
+         no `workType` condition, or a malformed one, ends the search with no home; a rule naming
+         other work types is passed over; a matching rule with any other condition, or one that
+         places on a dated board or none, gives no home. Only one long-lived `board` is a home.
+         `homeSweep` is boardPlacement.homeSweep (default false). An invalid block exits 2.
   classify [--config <path>] [--personal <path>]
       stdin {"boards": […as resolve], "date": "YYYY-MM-DD", "placedTypes"?: [<name>…],
              "workTypes"?: [<name>…], "teams"?: [<id>…], "tags"?: [<name>…],
@@ -216,14 +226,16 @@ def check_rules(rules, where):
     return problems
 
 
-def load(args):
-    """(rules, problems, meta). rules is None when nothing is configured anywhere."""
+def load(args, with_personal=True):
+    """(rules, problems, meta). rules is None when nothing is configured anywhere.
+    with_personal False reads the repository rules alone."""
     config_path = option(args, "--config") or os.path.join(repo_root(), ".claude",
                                                            "ds-config.json")
     personal = option(args, "--personal") or personal_path()
     problems, repository, mine = [], [], []
     configured = False
     agents_board = None
+    block = None
     if os.path.exists(config_path):
         config = read_json(config_path, "config")
         agents = config.get("activeAgents")
@@ -235,15 +247,17 @@ def load(args):
             if not isinstance(block, dict):
                 problems.append("ERROR boardPlacement: must be an object or null")
             else:
-                for key in sorted(set(block) - {"rules"}):
+                for key in sorted(set(block) - {"rules", "homeSweep"}):
                     if not key.startswith("_"):
                         problems.append("ERROR boardPlacement.%s: not a known key" % key)
+                if "homeSweep" in block and not isinstance(block["homeSweep"], bool):
+                    problems.append("ERROR boardPlacement.homeSweep: must be true or false")
                 found = check_rules(block.get("rules"), "boardPlacement.rules")
                 problems.extend(found)
                 if not found:
                     repository = block["rules"]
     ignored = os.path.exists(personal) and not configured
-    if os.path.exists(personal) and configured:
+    if with_personal and os.path.exists(personal) and configured:
         data = read_json(personal, "personal rules")
         for key in sorted(set(data) - {"rules"}):
             if not key.startswith("_"):
@@ -260,7 +274,8 @@ def load(args):
                 problems.append("ERROR %s rule %s: places items on activeAgents.boardId, which "
                                 "holds plan roots only" % (r["source"], label(r)))
     meta = {"personalPath": personal, "personalRules": len(mine), "agentsBoard": agents_board,
-            "personalIgnored": ignored}
+            "personalIgnored": ignored, "repositoryRules": repository,
+            "homeSweep": isinstance(block, dict) and block.get("homeSweep") is True}
     return (rules if configured else None), problems, meta
 
 
@@ -553,6 +568,39 @@ def cmd_classify(args):
     return 0
 
 
+def home_of(rules, work_type):
+    """The home board of one work type, by first match over the repository rules."""
+    for rule in rules:
+        match = rule.get("match") if isinstance(rule.get("match"), dict) else {}
+        keys = [k for k in match if not k.startswith("_")]
+        if "workType" not in match:
+            return None  # a rule for every type is placement as work starts, never a home
+        types = match["workType"]
+        if not isinstance(types, list) or not all(isinstance(t, str) for t in types):
+            return None
+        if fold(work_type) not in {fold(t) for t in types}:
+            continue
+        if any(k != "workType" for k in keys):
+            return None  # a condition an unplaced item cannot be judged by: no guess past it
+        board = (rule.get("place") or {}).get("board")
+        return board.strip() if isinstance(board, str) and board.strip() else None
+    return None
+
+
+def cmd_home(args):
+    rules, problems, meta = load(args, with_personal=False)
+    if problems:
+        fail("boardPlacement is not valid; run validate")
+    request = read_stdin()
+    types = request.get("workTypes")
+    if not isinstance(types, list) or not all(isinstance(t, str) and t.strip() for t in types):
+        fail("workTypes must be an array of work type names")
+    repository = meta["repositoryRules"] if rules is not None else []
+    print(json.dumps({"homeSweep": meta["homeSweep"],
+                      "homes": {t: home_of(repository, t) for t in types}}, sort_keys=True))
+    return 0
+
+
 def cmd_current(args):
     folder = option(args, "--folder")
     if not folder:
@@ -565,9 +613,10 @@ def cmd_current(args):
 
 def main():
     commands = {"personal-path": cmd_personal_path, "validate": cmd_validate,
-                "resolve": cmd_resolve, "classify": cmd_classify, "current": cmd_current}
+                "resolve": cmd_resolve, "classify": cmd_classify, "current": cmd_current,
+                "home": cmd_home}
     if len(sys.argv) < 2 or sys.argv[1] not in commands:
-        fail("usage: board-placement.py personal-path|validate|resolve|classify|current …")
+        fail("usage: board-placement.py personal-path|validate|resolve|classify|current|home …")
     sys.exit(commands[sys.argv[1]](sys.argv[2:]))
 
 

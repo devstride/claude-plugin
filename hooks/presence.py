@@ -181,7 +181,9 @@ The contract: skills/setup/references/session-presence.md.
            PRESENCE_CHECKOUT (the repository root; empty outside a repository, as PRESENCE_BRANCH and
            PRESENCE_ITEM then are), PRESENCE_BRANCH, PRESENCE_ITEM (an item number the branch name carries,
            else empty), PRESENCE_PLUGIN_VERSION (the version of the code sending this report, hook
-           or keeper, never one copied from the record), PRESENCE_INTERVAL_MINUTES, PRESENCE_END_REASON,
+           or keeper, never one copied from the record), PRESENCE_PLUGIN_SOURCE (where this
+           machine's plugin comes from: github, devstride, other or missing, one local read),
+           PRESENCE_INTERVAL_MINUTES, PRESENCE_END_REASON,
            PRESENCE_AT (when the hook or keeper queued the report, epoch milliseconds, always later
            than the session's previous report, so a repository can drop one older than it stored),
            PRESENCE_ACTIVE_AT (the session's last activity, epoch milliseconds; empty when unknown),
@@ -220,6 +222,7 @@ PLUGIN_ROOT = os.path.dirname(os.path.dirname(SCRIPT))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "skills/build-item/scripts"))
 import claim_record  # noqa: E402  the one machine naming every claim uses
 import portable  # noqa: E402  the calls that differ on Windows
+import plugin_source  # noqa: E402  the one classifier of where this machine's plugin comes from
 import presence_settings  # noqa: E402  the one decision: off, the repository's command, or the built-in reporter
 import session_stop  # noqa: E402  the stop a person asked for, kept by the built-in reporter's stop check
 
@@ -1014,6 +1017,7 @@ def report_job(sid, record, event, state, at):
         "PRESENCE_MACHINE_UID": uid, "PRESENCE_MACHINE_ID": machine_id,
         "PRESENCE_CHECKOUT": top or "", "PRESENCE_BRANCH": branch, "PRESENCE_ITEM": item_of(branch),
         "PRESENCE_PLUGIN_VERSION": own_version(),  # the code sending this report, never the record's
+        "PRESENCE_PLUGIN_SOURCE": plugin_source.classify(PLUGIN_ROOT),  # github, devstride, other or missing
         "PRESENCE_INTERVAL_MINUTES": str(conf["intervalMinutes"]),
         "PRESENCE_END_REASON": str(record.get("reason") or "") if event == "end" else "",
         "PRESENCE_AT": str(at), "PRESENCE_ACTIVE_AT": active_at(record),

@@ -1037,8 +1037,11 @@ skills/doctor/SKILL.md|skills/doctor/references/agents.md
 skills/build-item/SKILL.md|active-agents.md
 skills/setup/references/agents-mode.md|typed yes
 skills/setup/references/agents-mode.md|never moves, edits or removes an item
-skills/doctor/references/agents.md|never executed
+skills/doctor/references/agents.md|`get_active_agents_settings`, read only
 skills/build-item/references/active-agents.md|never a leaf
+skills/build-item/references/active-agents.md|(never printed)
+skills/build-item/references/active-agents.md|**No tag write here**
+skills/build-item/references/home-sweep.md|An item on any board is never moved
 skills/plan-steps/references/plan-create.md|takes a board from its parent
 skills/plan-steps/references/plan-create.md|else an explicit `null`
 skills/plan/references/splice-mechanics.md|No board from the parent

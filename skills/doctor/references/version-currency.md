@@ -13,13 +13,22 @@ The shared contract for newest-release and installed-version decisions. `doctor`
 bash "${CLAUDE_PLUGIN_ROOT}/skills/update/scripts/latest-version.sh"
 ```
 
-Three traps, each one a real misreport:
+It follows this machine's registration (`skills/build-item/scripts/plugin_source.py`): DevStride's
+catalog, else the public tags (`--json` adds `source`). For tags, three traps, each one a real
+misreport:
 
 - **Tags, not GitHub Releases.** This project tags every release and creates no Release objects, so
   a `releases` query returns empty and reads as "up to date" forever.
 - **Accept only the strict `devstride--vMAJOR.MINOR.PATCH` tag shape**, then return its bare version.
   A loose suffix match can treat another plugin's tag as this plugin's release.
 - **Compare the three numeric components portably**, never lexically: `1.10.0` must beat `1.9.0`.
+
+## Plugin source
+
+`python3 "${CLAUDE_PLUGIN_ROOT}/skills/build-item/scripts/plugin_source.py" classify --root "${CLAUDE_PLUGIN_ROOT}"`:
+`github` or `devstride` passes; `other` WARN (neither trusted source, or a `--plugin-dir` session);
+`missing` → no updates (fix: `claude plugin marketplace add` from the declared source). Report the
+record's `sourceMove` with it.
 
 ## The running version — not the on-disk one
 
@@ -37,7 +46,8 @@ hooks write `sessions/<session_id>.json` (`running`, `at`, …) under the cache 
 
 From 3.5.1 (3.1.0–3.5.0 can stop with `plugin-root-missing`), `/devstride:update` resolves the loaded copy, requires the canonical marketplace at the
 newest tag commit (from 3.5.1, or a descendant changing only inert maintainer files), compares the
-installed shipped files with that tag, and verifies disk again. It may
+installed shipped files with that tag, and verifies disk again (from DevStride's catalog: with the
+zip whose sha256 the catalog gives). It may
 change a user/project/local install, but never a pin, managed install, or ambiguity. Reload and
 confirm no DevStride load error; restart if reload is unavailable or fails.
 
@@ -50,7 +60,8 @@ claude plugin update <installed-id> --scope <scope>
 
 Take both placeholders from `claude plugin list --json`; the installed id may be the `ds` alias and
 `update` otherwise defaults to user scope. Repository `autoUpdate` runs only at session start and
-may mutate only a project/local row recorded in that very checkout. A checkout sharing a row
+may mutate only a project/local row recorded in that very checkout, and, while DevStride has the move
+switched on, move the registration there (`sourceMove` below). A checkout sharing a row
 recorded in another checkout reports `shared-checkout-auto-deferred`, and one
 whose owning checkout pins the copy reports `bound-checkout-pinned` (`bound-checkout-pin-drift`
 when the copy is off that pin). Shared user rows hand off to update,
@@ -67,8 +78,9 @@ user-scope row too: add `claude plugin uninstall <that row's id> --scope user --
 ## What the session-start check records
 
 Two files under `${XDG_CACHE_HOME:-~/.cache}/devstride-plugin/`. `newest.json` is shared — the
-newest tag is not per-repository — and holds a schema, canonical source, `newest`, and `fetchedAt`
-for the six-hour TTL. Older/untrusted cache shapes are ignored.
+newest release is not per-repository — and holds a schema, its trusted source, `newest`, and
+`fetchedAt` for the six-hour TTL; other shapes are ignored. `source-move.json` keeps DevStride's
+on/off answer 30 minutes.
 `repo-<sha1-of-repo-root>.json` is per repository, because `mode` comes from that repository's
 config and two repositories with different pins would otherwise overwrite each other's status.
 Written on every run:
@@ -84,6 +96,8 @@ Written on every run:
 | `result` | `current`, `behind`, `behind-pinned`, `pin-drift`, `pinned-ahead`, `running-ahead`, `invalid-config`, `invalid-runtime`, `disk-current-unverified`, `disk-current-verified`, `installed-ahead`, `updated`, `update-failed`, `update-verification-failed`, `shared-scope-auto-refused`, `scope-binding-unverified`, `shared-checkout-auto-deferred`, `bound-checkout-pinned`, `bound-checkout-pin-drift`, `lookup-failed`, or `unreachable` |
 | `install` | The `id scope` identified from the enabled row whose `installPath` is the loaded copy — or `null` |
 | `notifiedFor` | What the pinned/drift line was last printed for; the same situation is said once, not every start |
+| `pluginSource` | `github`, `devstride`, `other` or `missing` |
+| `sourceMove` | The last move to DevStride (switch on): `result`, `reason` when `held`, `notifiedFor`, `pending`, `at` |
 | `statusLine` | Independent `.claude/statusline.sh` result: `n/a`, `current`, `owner-managed`, `updated:<old>:<new>`, `on-upstream:<old>:<new>:<ref>` (upstream has it), `held:<old>:<new>` (detached or protected branch), or `update-refused`; each side is `launcher-<n>` or an older full copy's version |
 
 Absent per-repo file → the check has never run for this repository on this machine: the plugin predates it, hooks are disabled,

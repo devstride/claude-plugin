@@ -206,7 +206,7 @@ if [ -z "$C1$C2" ] && [ $RC -eq 0 ]; then ok "(15) current, or nothing to record
 #      tree fetches from a fake, so nothing reaches the network.
 FP="$WORK/fakeplugin"; mkdir -p "$FP/hooks" "$FP/skills/update/scripts" "$FP/skills/build-item/scripts"; cp "$HELPER" "$FP/hooks/"
 cp "$ROOT/skills/build-item/scripts/portable.py" "$FP/skills/build-item/scripts/"   # the helper it imports
-printf 'print("3.17.0")\n' > "$FP/skills/update/scripts/update-plugin.py"
+printf 'print("{\\"version\\": \\"3.17.0\\", \\"source\\": \\"https://github.com/devstride/claude-plugin\\"}")\n' > "$FP/skills/update/scripts/update-plugin.py"   # `latest --json`
 NJ="$XDG_CACHE_HOME/devstride-plugin/newest.json"; LOCK="$XDG_CACHE_HOME/devstride-plugin/newest.refresh"
 wait_newest() { for _ in $(seq 1 30); do grep -q "$1" "$NJ" 2>/dev/null && [ ! -e "$LOCK" ] && return 0; sleep 0.1; done; return 1; }
 newest 3.16.0 4000; RUNTIME="$FP/hooks/session-runtime.py" prompt "$P16" n9 "$R" >/dev/null
@@ -437,5 +437,26 @@ assert any("session-runtime.py\" seen" in h["command"] for e in hooks["PostModel
 PY
 then ok "(29) a helper's effort is ignored, a model switch is learned from its event, a full id matches its dated and provider forms"
 else bad "(29) a helper's effort, a model switch or a full id's other forms is misread"; fi
+
+# (30) the newest-release cache is trusted from any trusted source (GitHub, production's catalog, the
+# tests-only catalog when its variable is set) and from nothing else
+if python3 -B - "$HELPER" "$XDG_CACHE_HOME/devstride-plugin/newest.json" <<'PY'
+import importlib.util, json, os, sys, time
+spec = importlib.util.spec_from_file_location("runtime", sys.argv[1])
+runtime = importlib.util.module_from_spec(spec); spec.loader.exec_module(runtime)
+def seen(source, env=None):
+    json.dump({"schema": 2, "source": source, "newest": "4.0.0", "fetchedAt": int(time.time())}, open(sys.argv[2], "w"))
+    os.environ.pop("DEVSTRIDE_PLUGIN_TEST_CATALOG_URL", None)
+    os.environ.update(env or {})
+    return runtime.newest_version(int(time.time()))
+assert seen("https://github.com/devstride/claude-plugin") == "4.0.0"
+assert seen("https://api.devstride.com/v1/claude-plugin/marketplace.json") == "4.0.0"
+assert seen("https://127.0.0.1:8443/v1/claude-plugin/marketplace.json", {"DEVSTRIDE_PLUGIN_TEST_CATALOG_URL": "https://127.0.0.1:8443"}) == "4.0.0"
+assert seen("https://127.0.0.1:8443/v1/claude-plugin/marketplace.json") is None
+assert seen("https://evil.example/v1/claude-plugin/marketplace.json") is None
+assert seen("https://github.com/someone/claude-plugin") is None
+PY
+then ok "(30) a newest-release cache from any trusted source is used; a foreign one is not"
+else bad "(30) the newest-release cache's source is misjudged"; fi
 
 exit $FAIL

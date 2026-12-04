@@ -578,16 +578,18 @@ Optional, and only `/devstride:setup agents` writes it, after a typed yes:
 
 | Key | Shape | Absent means |
 | --- | --- | --- |
-| `activeAgents` | `null`, or `{ "boardId": <id> \| null, "tagName"?: "agent active", "tagColor"?: "green", "staleMinutes"?: 20, "rootLevel"?: <work type> \| null, "commands": { "start": "… <root> …", "end": "…" } }` | nothing on any board, no tag, no command: the plugin writes nothing to DevStride for this feature |
+| `activeAgents` | `null`, or `{ "boardId": <id> \| null, "tagName"?: "agent active", "tagColor"?: "green", "staleMinutes"?: 20, "rootLevel"?: <work type> \| null }` | nothing on any board, no claim, no tag: the plugin writes nothing to DevStride for this feature |
 | `activeAgents.rootLevel` | a work type name, or `null` | the level directly above the release unit (`hierarchyRoles.releaseUnit`, else as the hierarchy resolves it): at every pickup the build loop puts the nearest item of this level above the picked-up item on the board, matched case-insensitively, and takes it off once nothing under it is left to build |
 
 - **The board root is resolved, never asked**: a `--board-root` argument, then an item whose
   description carries `<p><strong>Active Agents root:</strong> this item</p>`, then the nearest
   `rootLevel` item, then the run's plan root, else nothing is placed.
-- **The commands are the repository's** — its presence implementation (what "active" means, how a
-  session heartbeats and expires) is its own; the plugin only renders `<root>` (an item number,
-  nothing else) and runs them through the build loop:
-  `${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/active-agents.md`.
+- **The tag follows a claim, and the server writes it**: the build loop takes an `agent-root`
+  claim on the plan through the session's own DevStride connection, the session reporter renews
+  it, and DevStride tags the plan while one is live, with the tag and board the organization
+  recorded (`/devstride:setup agents` records them):
+  `${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/active-agents.md`. A retired `commands` key
+  is ignored, with a warning.
 
 ## Board placement
 
@@ -597,7 +599,8 @@ the boards are the organization's, so the rules are always an answer, never a te
 
 | Key | Shape | Absent means |
 | --- | --- | --- |
-| `boardPlacement` | `null`, or `{ "rules": [ … ] }` | nothing is placed, a one-off's board is asked, and personal rules are ignored |
+| `boardPlacement` | `null`, or `{ "rules": [ … ], "homeSweep"?: false }` | nothing is placed, a one-off's board is asked, and personal rules are ignored |
+| `boardPlacement.homeSweep` | `true` or `false` | `false`: only a finished plan coming off the Active Agents board goes to its work type's home board (the one board a repository rule places that type alone on); `true`: with an `activeAgents` block, once per plan-mode build-loop run every item of such a type on no board goes there too (`${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/home-sweep.md`) |
 | `boardPlacement.rules` | an ordered array of `{ "name"?: <text>, "match"?: { "workType"?: [<name>], "team"?: [<id>], "tag"?: [<name>], "customField"?: { "<field id>": [<value>] }, "under"?: [<item number>] }, "place": { "board": <board id> } \| { "cycleFolder": <board folder id> } \| { "none": true } }` | required when the block is set; an empty array places nothing |
 
 - **First match wins**, and a contributor's personal rules (the file

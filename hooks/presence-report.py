@@ -42,6 +42,8 @@ whichever reporter it has (skills/setup/references/session-presence.md).
 What is sent, and nothing else: event, sessionId, state, machine, machineUid (the id the computer
 made for itself), machineId (the machine record, only with a machine credential), label (the
 session's own name), branch, checkout (the folder's base name, never a path), item, pluginVersion,
+pluginSource (where the plugin comes from: one fixed word, github, devstride or other; absent when
+the registration cannot be read),
 intervalMinutes, reportedAt, activeAt, busySince, unattended (true on a start or beat of a session nobody
 is at, else absent), endReason, renameApplied. Never session text, a prompt, a file's
 content, a path or the machine's address.
@@ -87,6 +89,7 @@ except ValueError:
     TIMEOUT = 15.0
 STOP_TIMEOUT = min(10.0, TIMEOUT)  # seconds one stop check's call may take
 EVENTS = ("start", "beat", "end")
+PLUGIN_SOURCES = ("github", "devstride", "other")
 STATES = ("starting", "working", "waiting")
 OUTCOMES = ("recorded", "ended", "stale", "not-owner")
 WRONG_MACHINE = "wrong-machine"  # a machine key sent from another computer than its record's: nothing recorded
@@ -140,6 +143,9 @@ def body_from(environ):
         value = (environ.get(variable) or "").strip()
         if STAMP.match(value):
             body[name] = int(value)
+    source = (environ.get("PRESENCE_PLUGIN_SOURCE") or "").strip()
+    if source in PLUGIN_SOURCES:
+        body["pluginSource"] = source  # a fixed word, never an address or a path; `missing` sends nothing
     if event != "end" and (environ.get("PRESENCE_UNATTENDED") or "").strip() == "1":
         body["unattended"] = True  # nobody is at the session; sent only when true, never on an end
     return body
