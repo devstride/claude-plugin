@@ -1700,6 +1700,22 @@
       "since": "3.21.0"
     },
     {
+      "key": "release.clearance.stuckAlert",
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "opt in to a stuck-release alarm: while this machine holds the clearance, its keeper opens (or comments on) one GitHub issue titled for the repository, once per phase that runs past its budget; absent or null, nothing is raised",
+      "since": "6.1.0"
+    },
+    {
+      "key": "release.clearance.stuckAlert.label",
+      "type": "string",
+      "required": true,
+      "description": "the label the stuck-release issue carries and is found by",
+      "since": "6.1.0"
+    },
+    {
       "key": "release.clearance.commands",
       "type": "object",
       "required": true,
@@ -2227,6 +2243,12 @@
       "default": null,
       "description": "a version this repository holds at",
       "since": "pre-registry"
+    },
+    {
+      "key": "plugin.minVersion",
+      "type": "string",
+      "description": "the oldest plugin release this repository's releases may run: a release clearance claim or adoption from an older running plugin is refused; absent, nothing is checked",
+      "since": "6.1.0"
     },
     {
       "key": "session",

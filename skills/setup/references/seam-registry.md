@@ -6,7 +6,7 @@ load: contract
 Generated from `schemas/seam-registry.json` by `scripts/build-config-schema.py --write`;
 never edit it by hand. The same registry generates `schemas/ds-config.schema.json`, which
 `${CLAUDE_PLUGIN_ROOT}/skills/doctor/scripts/validate-config.py` checks a repository's
-`.claude/ds-config.json` against. Schema version: 6.0.0.
+`.claude/ds-config.json` against. Schema version: 6.1.0.
 
 A key written `a[].b` is the field `b` of each entry in the array `a`. `since` is the first
 release that carries the key, `pre-registry` for every key older than the registry, and
@@ -211,6 +211,8 @@ starting with `_` and `$schema` are never reported as unknown.
 | `release.clearance.phaseBudgetMinutes` | any | — | — | phase to minutes; a bad value is ignored with a status warning | pre-registry |
 | `release.clearance.scope` | string | release, cut-to-deploy, merge-and-deploy | release | how long a release holds clearance: release (claim before the train, hand back after the post-deploy check), cut-to-deploy (claim at the cut, hand back once the deploy is confirmed; the check then runs as owed work and gates the next release's merge) or merge-and-deploy (cut-to-deploy, but the tower is claimed only for the merge and the deploy: no cut while another release pull request is open into production, the release cut on top of the one ahead's merge, its pre-ship, dev-deploy and pre-merge checks run outside the tower with a check stamp verified at the claim and just before the merge, and the tower handed back at deploy-confirmed; since 3.61.0) | 3.27.0 |
 | `release.clearance.credentialsFile` | string | — | — | a KEY=VALUE file holding the DevStride API credentials for the devstride provider; must not be readable by group or others; needed only where neither the environment nor the machine's DevStride connection carries the key | 3.21.0 |
+| `release.clearance.stuckAlert` | object, null | — | — | opt in to a stuck-release alarm: while this machine holds the clearance, its keeper opens (or comments on) one GitHub issue titled for the repository, once per phase that runs past its budget; absent or null, nothing is raised | 6.1.0 |
+| `release.clearance.stuckAlert.label` | string | — | — | **Required.** the label the stuck-release issue carries and is found by | 6.1.0 |
 | `release.clearance.commands` | object | — | — | **Required.** a provider the repository supplies | pre-registry |
 | `release.clearance.commands.claim` | string | — | — | **Required.** the claim command | pre-registry |
 | `release.clearance.commands.status` | string | — | — | **Required.** the status command | pre-registry |
@@ -278,6 +280,7 @@ starting with `_` and `$schema` are never reported as unknown.
 | `plugin.updateCheck` | boolean | — | `true` | check for a newer release at session start | pre-registry |
 | `plugin.autoUpdate` | boolean | — | `true` | update a repository-bound install at session start, and move it to DevStride while DevStride has switched that on | pre-registry |
 | `plugin.pin` | string, null | — | `null` | a version this repository holds at | pre-registry |
+| `plugin.minVersion` | string | — | — | the oldest plugin release this repository's releases may run: a release clearance claim or adoption from an older running plugin is refused; absent, nothing is checked | 6.1.0 |
 | `session` | object, null | — | — | session job classes and the session's display name; null reads as absent | pre-registry |
 | `session.jobClassGate` | boolean | — | `true` | block mixing authoring and execution in one session | pre-registry |
 | `sessionModels` | object | — | — | the model and effort a session is expected to run, per role; contract: skills/plan/references/session-models.md | 3.51.0 |

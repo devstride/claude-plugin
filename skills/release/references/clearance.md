@@ -91,6 +91,16 @@ parses further.
   goes stale on schedule. The skill's `heartbeat <phase>` calls record progress and
   prove ownership; they do not keep the clearance alive. With no owning process found the provider
   says so, and the skill heartbeats at least every `staleMinutes` itself.
+- **A stuck alarm, opt-in.** With `release.clearance.stuckAlert.label` set, the keeper raises a
+  STUCK clearance it holds once per stuck phase (its takenAt, phase and phaseStartedAt): it comments
+  on the open issue titled `RELEASE TOWER STUCK — <owner/name>` under that label, or opens one,
+  naming the phase against its budget, the holder's user, machine and session, the branch and
+  pull request, and `adopt --yes --original-stopped`. It makes the label first when the repository
+  lacks it. Nothing is taken over; a failed send is tried at the next tick. Absent, nothing is raised.
+- **A minimum plugin, opt-in.** With `plugin.minVersion` set, `claim` and `adopt` from a running
+  plugin older than it print `ERROR: REFUSED plugin <running> is below this repository's minimum
+  <min> …` and exit `1` before any write; a value that is not `x.y.z` checks nothing and says so,
+  and an unreadable running version checks nothing. A plugin from before this setting ignores it.
 - **Holder identity** — one identity means one thing across the clearance commands:
   `CLEARANCE_HOLDER_TOKEN` (the older `DEVSTRIDE_LEASE_TOKEN` is read when it is unset); else `codex:$CODEX_THREAD_ID` and/or
   `claude:$CLAUDE_CODE_SESSION_ID` joined with `+`; else `token:<random>`, printed once (stderr)
@@ -151,8 +161,12 @@ bump, the check below is the floor.
 
 One DevStride claim (the MCP server's claim tools over HTTP): kind `release-tower`, key
 `owner/name`, expiry `staleMinutes` (a dead keeper's claim lapses on schedule); the server decides
-every race. The record rides in the payload, the holder as the server's digest (lines show its
-first 12 characters), never the holder. Credentials `DEVSTRIDE_API_KEY`, `DEVSTRIDE_API_SECRET`,
+every race. The record rides in the payload over the claim's own columns (takenAt, phase,
+phaseStartedAt, machine, purpose), so a claim another tool took reads as held, never unreadable;
+the holder as the server's digest (lines show its first 12 characters), never the holder. A read or
+a claim write that could not reach DevStride (unreachable, or a 429 or 5xx from its gateway) is
+tried again after 5, 15 and 45 seconds; an error DevStride itself answers with, and a refusal, are
+not. Credentials `DEVSTRIDE_API_KEY`, `DEVSTRIDE_API_SECRET`,
 `DEVSTRIDE_ORG_ID`, optionally `DEVSTRIDE_ORG_SLUG` and `DEVSTRIDE_BASE_URL` (an
 `api[-x].devstride.com|dev` host): the environment first, then the `KEY=VALUE` file
 `credentialsFile` names (from the repository root, `~/` expanded; **a file open to group or other

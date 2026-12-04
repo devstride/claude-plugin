@@ -337,7 +337,7 @@ keeps and sends a run's history with no other key set (its paragraph below).
 
 | Key | Shape | Absent means |
 | --- | --- | --- |
-| `release.clearance` | `null`, `{ "provider": "github" }` (optional `ref`, `staleMinutes`, `waitMinutes`, `phaseBudgetMinutes`), `{ "provider": "devstride" }` (optional `credentialsFile`, `staleMinutes`, `waitMinutes`, `phaseBudgetMinutes`), or `{ "commands": { "claim", "status", "heartbeat", "release", "adopt", "owed"?, "identity"? } }` | no clearance: `release` runs as before, the `release` status-line segment never renders |
+| `release.clearance` | `null`, `{ "provider": "github" }` (optional `ref`, `staleMinutes`, `waitMinutes`, `phaseBudgetMinutes`, `stuckAlert`), `{ "provider": "devstride" }` (optional `credentialsFile`, `staleMinutes`, `waitMinutes`, `phaseBudgetMinutes`, `stuckAlert`), or `{ "commands": { "claim", "status", "heartbeat", "release", "adopt", "owed"?, "identity"? } }` | no clearance: `release` runs as before, the `release` status-line segment never renders |
 | `claims` | `null`, `{ "provider": "devstride" }`, or `{ "commands": { "claim", "heartbeat", "release", "get"?, "list"? } }`, each with optional `expiryMinutes` | no claims: `build-item` claims nothing and says nothing |
 | `workflows` | absent, `{}`, or `null` | on: each run asks DevStride which workflow applies, and the step runner keeps the run's history and sends it itself with the machine's own DevStride key |
 | `releaseTower` | `{ "overrideLabel": "release-tower-override", "hotfixPattern": "*/hotfix/**" }` | those two defaults |
@@ -477,7 +477,9 @@ project/local-scoped to this repository, then verifies the official tag and inst
 Shared user copies hand off to `/devstride:update`; managed copies stay with their administrator;
 ambiguous copies hand off to Doctor. That automatic path runs only at session start. A direct
 `/devstride:update` is separate user authority. After a verified change, run `/reload-plugins`,
-confirm no DevStride load error, and restart only if reload is unavailable or fails.
+confirm no DevStride load error, and restart only if reload is unavailable or fails. Optional
+`minVersion` (three numbers, as a release is numbered): the release clearance refuses a claim or adoption from an older running
+plugin (`${CLAUDE_PLUGIN_ROOT}/skills/release/references/clearance.md`); absent, nothing is checked.
 `pin` — a version this repository is deliberately holding at (an incident, a known-good
 baseline): the check reports "pinned at X, newest is Y" once and never nags. Setting the
 environment variable `DEVSTRIDE_PLUGIN_UPDATE_CHECK=0` disables the check regardless, for CI and

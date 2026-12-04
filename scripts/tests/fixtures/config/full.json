@@ -101,14 +101,14 @@
     "postDeployCheckSkill": "health-check",
     "classifySkill": "release-classify",
     "preMergeSkill": "release-pre-merge",
-    "clearance": { "provider": "github", "ref": "refs/clearance/release", "staleMinutes": 20, "waitMinutes": 180, "phaseBudgetMinutes": { "pre-ship": 120, "deploy": 60 },
+    "clearance": { "provider": "github", "ref": "refs/clearance/release", "staleMinutes": 20, "waitMinutes": 180, "phaseBudgetMinutes": { "pre-ship": 120, "deploy": 60 }, "stuckAlert": { "label": "deploy-alert" },
                    "credentialsFile": ".devstride/agent.env", "scope": "cut-to-deploy" }
   },
   "releaseTrain": { "branch": "train/support", "fastMerges": true, "smallFixes": { "maxFiles": 5, "maxChangedLines": 500 }, "lateArrivals": "restart", "reviewEveryLanding": true },
   "releaseTower": { "overrideLabel": "release-tower-override", "hotfixPattern": "*/hotfix/**" },
   "docs": { "updateSkill": "docs-update", "releaseNotesSkill": null, "updateOnEpicRelease": false,
             "knowledgeBaseSyncSkill": "kb-sync" },
-  "plugin": { "updateCheck": true, "autoUpdate": true, "pin": null },
+  "plugin": { "updateCheck": true, "autoUpdate": true, "pin": null, "minVersion": "5.0.0" },
   "session": { "jobClassGate": true, "nameCommand": "echo wt1-ab", "titleCommand": "echo wt1-ab" },
   "localEnvironment": {
     "create": "tool create <name> --from <base> -b <branch>",

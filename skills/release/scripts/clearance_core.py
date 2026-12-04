@@ -13,6 +13,12 @@ import devstride_connection  # noqa: E402  the one place the machine's DevStride
 import portable  # noqa: E402  the calls that differ on Windows
 
 RECORD_VERSION = 1
+# A claim's own columns a record is built from when its payload does not carry them.
+SERVER_FIELDS = ("takenAt", "phase", "phaseStartedAt", "machine", "purpose")
+# Seconds between tries of a claim write the server could not answer (an outage, a 429, a 5xx).
+DEFAULT_RETRY_SECONDS = (5, 15, 45)
+STUCK_TITLE = "RELEASE TOWER STUCK — %s"
+ALARM_SECONDS = 20  # the most one GitHub call of the stuck alarm may take inside the keeper
 DEFAULT_REF = "refs/clearance/release"
 DEFAULT_STALE_MINUTES = 20
 DEFAULT_WAIT_MINUTES = 180
@@ -216,6 +222,16 @@ class ToolError(Exception):
         super().__init__(text)
         self.text = text
         self.rejected = rejected
+        self.transient = False  # an outage, a 429 or a 5xx: a claim write tries again
+        self.denied = False  # the key was refused: waiting never mends it
+
+
+def permanent(text):
+    """An error no wait mends (no key, an unreadable key file, a server without the tools): a
+    `claim --wait` ends on it at once."""
+    error = ToolError(text)
+    error.denied = True
+    return error
 
 
 def text_of(raw):
@@ -223,21 +239,26 @@ def text_of(raw):
     return raw.decode("utf-8", "replace").replace("\r\n", "\n").replace("\r", "\n")
 
 
-def run(args, body=None):
+def run(args, body=None, timeout=None):
     # Bytes in, so a body is sent exactly: text mode would write each \n of it as \r\n on Windows.
-    proc = subprocess.run(args, input=None if body is None else body.encode("utf-8"), capture_output=True)
+    try:
+        proc = subprocess.run(args, input=None if body is None else body.encode("utf-8"), capture_output=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise ToolError("%s did not answer within %ss" % (args[0], timeout))
+    except OSError as error:
+        raise ToolError("%s could not run (%s)" % (args[0], error.strerror or error))
     if proc.returncode == 0:
         return text_of(proc.stdout)
     text = (text_of(proc.stderr) or text_of(proc.stdout) or "").strip()
     raise ToolError(text or "%s failed" % args[0])
 
 
-def gh(args):
-    return run(["gh", *args])
+def gh(args, timeout=None):
+    return run(["gh", *args], timeout=timeout)
 
 
-def gh_json(args):
-    out = gh(args)
+def gh_json(args, timeout=None):
+    out = gh(args, timeout=timeout)
     try:
         return json.loads(out) if out.strip() else None
     except ValueError:
@@ -431,6 +452,27 @@ class GitHubStore(Store):
 
 # ── the DevStride store: one claim, kind release-tower, keyed by the repository ──
 CLAIM_KIND = "release-tower"
+# get_claim too: every verb reads who holds the clearance first, and a read is safe to repeat.
+TRANSIENT_WORDING = (r"\(HTTP (429|5[0-9][0-9])[ )]|\bDevStride (429|5[0-9][0-9]) |An unexpected error occurred"
+                     r"|\b(Internal Server Error|Service Unavailable|Bad Gateway|Gateway Time-?out)\b")
+
+# release_claim is not here: a release tried again blindly could release the next holder's claim
+# (DevStrideStore.delete reads first).
+RETRIED_TOOLS = ("get_claim", "claim_work", "heartbeat_claim", "adopt_claim")
+
+
+def retry_seconds():
+    """The waits between tries of a claim write: CLEARANCE_RETRY_SECONDS (comma-separated, the
+    tests shorten it), else 5, 15 and 45 seconds."""
+    raw = os.environ.get("CLEARANCE_RETRY_SECONDS")
+    if raw is None:
+        return DEFAULT_RETRY_SECONDS
+    try:
+        return tuple(float(x) for x in raw.split(",") if x.strip())
+    except ValueError:
+        return DEFAULT_RETRY_SECONDS
+
+
 class DevStrideStore(Store):
     def __init__(self):
         self.me = None
@@ -471,17 +513,17 @@ class DevStrideStore(Store):
                                                      devstride_connection.project_places(top, os.getcwd()), files)
         except devstride_connection.UnsafeFile as error:
             if error.reason == "mode too open":
-                raise ToolError("credentials file %s is readable by others — chmod 600 it" % error.path)
+                raise permanent("credentials file %s is readable by others — chmod 600 it" % error.path)
             if error.reason == "unreadable":
-                raise ToolError("credentials file %s cannot be read" % error.path)
-            raise ToolError("credentials file %s must be a regular file you own, not a link" % error.path)
+                raise permanent("credentials file %s cannot be read" % error.path)
+            raise permanent("credentials file %s must be a regular file you own, not a link" % error.path)
         except devstride_connection.Missing as error:
-            raise ToolError("DevStride credentials missing (%s) — set them in the environment, or in the file "
+            raise permanent("DevStride credentials missing (%s) — set them in the environment, or in the file "
                             "release.clearance.credentialsFile names (mode 600)" % ", ".join(error.names))
         except devstride_connection.Problem as error:
-            raise ToolError(error.text)
+            raise permanent(error.text)
         except OSError as error:
-            raise ToolError("DevStride credentials cannot be read (%s)" % (error.strerror or error))
+            raise permanent("DevStride credentials cannot be read (%s)" % (error.strerror or error))
         self.secrets += [creds["DEVSTRIDE_API_KEY"], creds["DEVSTRIDE_API_SECRET"]]
         self._creds = creds
         return self._creds
@@ -493,23 +535,47 @@ class DevStrideStore(Store):
         version = ""
         for header in ("X-DevStride-Version", "X-App-Version"):
             version = (headers.get(header) if headers else "") or version
-        return ToolError("this DevStride server has no claim tools (claim_work); it needs a release with agent claims "
+        return permanent("this DevStride server has no claim tools (claim_work); it needs a release with agent claims "
                          "(server version %s)" % (self.scrub(version) or "unknown"))
 
     def forbidden(self, detail):
-        return ToolError("DevStride refused the request (%s) — the key's user needs the MANAGE_AGENT_CLAIMS permission, "
-                         "and the key, secret and organization must belong together" % detail)
+        error = ToolError("DevStride refused the request (%s) — the key's user needs the MANAGE_AGENT_CLAIMS permission, "
+                          "and the key, secret and organization must belong together" % detail)
+        error.denied = True
+        return error
 
     def classify(self, text, headers):
         if "Unknown tool:" in (text or ""):
             return self.absent(headers)
-        if "MANAGE_AGENT_CLAIMS" in (text or ""):
+        # The server's own refusals, as its tools word them: a missing permission, or a key the API
+        # or its gateway does not accept.
+        if "MANAGE_AGENT_CLAIMS" in (text or "") or re.match(r"\s*(Forbidden|Unauthorized)\b", text or "") \
+                or re.search(r"\bDevStride 40[13] ", text or ""):
             return self.forbidden(self.scrub(text))
-        return ToolError(self.scrub(text) or "DevStride returned an error")
+        error = ToolError(self.scrub(text) or "DevStride returned an error")
+        # The tool answered, but with the API's own rate limit or outage inside its error text, as
+        # the server words them: `… (HTTP 429)` or `(HTTP 429 on <url>)`, the API's own message for
+        # a failure of its own, a gateway's status line, or `DevStride 503 … on <url>`. Never a
+        # bare number in prose.
+        error.transient = bool(re.search(TRANSIENT_WORDING, text or ""))
+        return error
 
     def call(self, tool, arguments):
+        waits = list(retry_seconds()) if tool in RETRIED_TOOLS else []
+        while True:
+            try:
+                return self.call_once(tool, arguments)
+            except ToolError as error:
+                if not waits or not getattr(error, "transient", False):
+                    raise
+                progress("DevStride did not answer %s (%s) — trying again in %ss" % (tool, error.text, waits[0]))
+                time.sleep(waits.pop(0))
+
+    def call_once(self, tool, arguments):
         try:
-            return devstride_connection.call_tool(tool, arguments, self.credentials(), timeout=30, attempts=2)
+            # One try per call where this helper owns the waits, so an outage is not retried twice over.
+            attempts = 1 if tool in RETRIED_TOOLS or tool == "release_claim" else 2
+            return devstride_connection.call_tool(tool, arguments, self.credentials(), timeout=30, attempts=attempts)
         except devstride_connection.Refused as error:
             raise self.forbidden(error.text)
         except devstride_connection.Absent as error:
@@ -517,7 +583,10 @@ class DevStrideStore(Store):
         except devstride_connection.Unavailable as error:
             if error.detail is not None:
                 raise self.classify(error.detail, error.headers)
-            raise ToolError(error.text)
+            transient = ToolError(error.text)
+            code = getattr(error, "code", None)
+            transient.transient = bool(getattr(error, "unreachable", False)) or code == 429 or (isinstance(code, int) and code >= 500)
+            raise transient
 
     # records
     def version_of(self, row):
@@ -530,9 +599,17 @@ class DevStrideStore(Store):
         if not isinstance(row, dict) or row.get("releasedAt"):
             return None
         digest, payload = row.get("holderDigest"), row.get("payload")
-        if not isinstance(payload, dict) or not isinstance(digest, str) or not digest or parse_iso(payload.get("takenAt")) is None:
+        if not isinstance(digest, str) or not digest:
             return {"_invalid": True, "_version": self.version_of(row)}
-        record = dict(payload, holder=digest, _version=self.version_of(row))
+        # The server's own columns first, the payload over them: a claim another tool took (its
+        # payload names no takenAt) still reads as held, never as unreadable.
+        record = {k: row[k] for k in SERVER_FIELDS if isinstance(row.get(k), str) and row[k].strip()}
+        record.update(payload if isinstance(payload, dict) else {})
+        if parse_iso(record.get("takenAt")) is None:
+            return {"_invalid": True, "_version": self.version_of(row)}
+        record.update(holder=digest, _version=self.version_of(row))
+        if not record.get("user") and isinstance(row.get("userName"), str) and row["userName"].strip():
+            record["user"] = row["userName"]  # a claim another tool took names its user only there
         # The display name is the claim's own `sessionName` here, never a payload key (see payload()).
         record.pop("session", None)
         if isinstance(row.get("sessionName"), str) and row["sessionName"].strip():
@@ -597,7 +674,30 @@ class DevStrideStore(Store):
         arguments = {"kind": CLAIM_KIND, "key": repo(), "outcome": outcome or "released", "holder": self.me}
         if force:
             arguments["force"] = True
-        answer = self.call("release_claim", arguments)
+        waits = list(retry_seconds())
+        while True:
+            try:
+                answer = self.call_once("release_claim", arguments)
+                break
+            except ToolError as error:
+                if not waits or not error.transient:
+                    raise
+                progress("DevStride did not answer release_claim (%s) — trying again in %ss" % (error.text, waits[0]))
+                time.sleep(waits.pop(0))
+                # The first try may have landed with its answer lost, and another release may hold
+                # the clearance by now: release again only the claim this release was sent for.
+                current = self.read()
+                if current is None:
+                    return  # it landed, and nothing holds the clearance
+                if unreadable(current) or unreadable(expected):
+                    if current.get("_version") == expected.get("_version"):
+                        continue  # the same record, still there: the release did not land
+                    if unreadable(current) and unreadable(expected):
+                        raise ToolError("the release was not answered, and the record now there cannot be read — "
+                                        "run status, then release again")
+                    return  # another record is in its place: this release landed
+                if current.get("holder") != expected.get("holder") or current.get("takenAt") != expected.get("takenAt"):
+                    return  # another holder's claim: this release landed, and theirs is left alone
         self.refuse_unless(answer)
         if not answer.get("released"):
             raise lost()
@@ -776,6 +876,7 @@ def write_local(record, me, keeper_pid=None):
         "machine": record.get("machine"), "session": record.get("session"), "branch": record.get("branch"), "pr": record.get("pr"),
         "takenAt": record.get("takenAt"),
         "keeperPid": keeper_pid if keeper_pid is not None else (current.get("keeperPid") if current.get("repo") == repo() else None),
+        "stuckAlerted": current.get("stuckAlerted") if current.get("repo") == repo() else None,
     }
     tmp = record_path() + ".tmp"
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | portable.flags(), 0o600)
@@ -785,13 +886,18 @@ def write_local(record, me, keeper_pid=None):
     os.replace(tmp, record_path())
 
 
-def remove_local(me=None):
+def remove_local(me=None, taken_at=None):
     """Remove this repository's record when it names `me` (None: whoever's it is — the owner's
-    --force, or a record with no holder), stopping its keeper; another holder's stays."""
+    --force, or a record with no holder), stopping its keeper; another holder's stays. With
+    `taken_at` (the local record's holder and claim time as they were before a forced release),
+    only that same record: a forced release never stops the keeper of a session on this machine
+    that claimed the clearance afterwards."""
     current = read_local()
     if current is None or current.get("repo") not in (None, repo()):
         return
     if me is not None and current.get("holder") not in (None, me):
+        return
+    if taken_at is not None and (current.get("holder"), current.get("takenAt")) != taken_at:
         return
     stop_keeper(current)
     try:
@@ -914,6 +1020,80 @@ def cmd_keeper(_args):
             STORE.beat(record)
         except ToolError:
             continue  # a failed stamp is retried next tick; the owner's death still ends it
+        if not stuck_label():
+            continue  # no alarm asked for: nothing more to read
+        try:
+            # Read again: the owner may have moved the phase on while the stamp was in flight.
+            fresh = STORE.read()
+            if fresh is not None and not unreadable(fresh) and STORE.holds(fresh, me):
+                stuck_alarm(fresh, now())
+        except Exception:  # noqa: BLE001 — the alarm is a courtesy; the keeper's beat is the lock
+            continue
+
+
+def stuck_label():
+    """release.clearance.stuckAlert.label: the GitHub issue label a stuck release is raised under;
+    None (no alarm) when the repository has not opted in."""
+    alert = CLEARANCE.get("stuckAlert")
+    label = alert.get("label") if isinstance(alert, dict) else None
+    return label.strip() if isinstance(label, str) and label.strip() else None
+
+
+def stuck_alarm(record, at):
+    """Raise a stuck release once per stuck phase, when the repository opted in: comment on the
+    open issue titled for this repository under the label, or open one. A failed send is tried
+    again at the next tick; nothing is taken over."""
+    label = stuck_label()
+    if not label or not is_stuck(record, at):
+        return
+    key = "%s|%s|%s" % (record.get("takenAt"), record.get("phase"), record.get("phaseStartedAt"))
+    local = read_local() or {}
+    if local.get("stuckAlerted") == key:
+        return
+    title = STUCK_TITLE % repo()
+    body = ("The release holding the clearance has been in phase `%s` for %d minutes (budget %d).\n\n"
+            "- Held by %s on %s%s, since %s\n- Branch %s, pull request %s\n- Phase started %s\n\n"
+            "Nothing was taken over, and a hotfix is never held. Once the original session is confirmed "
+            "stopped, the owner may adopt it: `adopt --yes --original-stopped`." % (
+                record.get("phase"), phase_minutes(record, at) or 0, PHASE_BUDGETS.get(record.get("phase") or "", 0),
+                record.get("user") or "?", record.get("machine") or "?",
+                (" (session %s)" % record["session"]) if record.get("session") else "", record.get("takenAt") or "?",
+                record.get("branch") or "none cut yet", ("#%s" % record["pr"]) if record.get("pr") else "none opened yet",
+                record.get("phaseStartedAt") or "?"))
+    # Every call is bounded and every failure swallowed: the keeper's next beat must never wait on
+    # GitHub, or the claim would lapse while its holder is alive.
+    try:
+        found = gh_json(["issue", "list", "--repo", repo(), "--state", "open", "--label", label,
+                         "--search", "in:title \"%s\"" % title, "--json", "number,title"], timeout=ALARM_SECONDS) or []
+        same = [i for i in found if isinstance(i, dict) and i.get("title") == title]
+        if same:
+            gh(["issue", "comment", str(same[0]["number"]), "--repo", repo(), "--body", body], timeout=ALARM_SECONDS)
+        else:
+            # A label nobody made yet would refuse the issue every tick, in silence: make it first.
+            try:
+                gh(["label", "create", label, "--repo", repo(),
+                    "--description", "A release holding the clearance is stuck"], timeout=ALARM_SECONDS)
+            except Exception:  # noqa: BLE001 — it may exist already, or this account may not make labels
+                pass
+            gh(["issue", "create", "--repo", repo(), "--title", title, "--label", label, "--body", body],
+               timeout=ALARM_SECONDS)
+        mark_local(stuckAlerted=key)
+    except Exception:  # noqa: BLE001 — tried again next tick, never the keeper's end
+        return
+
+
+def mark_local(**fields):
+    """Add fields to this repository's local record, keeping everything else in it."""
+    current = read_local()
+    if not current or current.get("repo") != repo():
+        return
+    current.update(fields)
+    tmp = record_path() + ".tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | portable.flags(), 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        json.dump(current, handle)
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, record_path())
 
 
 # ── output lines ──
@@ -980,7 +1160,30 @@ def keeper_for(me):
     return keeper if isinstance(keeper, int) and alive(keeper) else start_keeper(me)
 
 
+def version_tuple(text):
+    match = re.match(r"^([0-9]+)\.([0-9]+)\.([0-9]+)\Z", text if isinstance(text, str) else "")
+    return tuple(int(x) for x in match.groups()) if match else None
+
+
+def below_minimum():
+    """The refusal line when this repository names plugin.minVersion and the running plugin is
+    older; None when it names none, either version cannot be read, or the plugin is new enough."""
+    wanted = (CONFIG.get("plugin") or {}).get("minVersion") if isinstance(CONFIG.get("plugin"), dict) else None
+    running = claim_record.plugin_version()
+    if wanted is not None and version_tuple(wanted) is None:
+        progress("plugin.minVersion %r is not x.y.z, so nothing is checked — fix it in .claude/ds-config.json" % (wanted,))
+        return None
+    if version_tuple(wanted) is None or version_tuple(running) is None or version_tuple(running) >= version_tuple(wanted):
+        return None
+    return ("ERROR: REFUSED plugin %s is below this repository's minimum %s (plugin.minVersion) — update the "
+            "plugin, then reload it (/reload-plugins) or start a new session, and claim again" % (running, wanted))
+
+
 def cmd_claim(args):
+    refusal = below_minimum()
+    if refusal:
+        print(refusal)
+        return 1
     wait = "--wait" in args
     stop_on_stuck = wait and "--ignore-stuck" not in args
     purpose = option(args, "--purpose") or "release"
@@ -1004,8 +1207,8 @@ def cmd_claim(args):
             current = STORE.read()
         except ToolError as error:
             # A wait of hours must not end on one failed read; outside a wait it is the error.
-            if not wait or time.monotonic() >= deadline:
-                raise
+            if not wait or time.monotonic() >= deadline or error.denied:
+                raise  # a refused key is refused at every poll: say so now
             progress("UNKNOWN (%s) — polling again" % (error.text.splitlines()[0] if error.text else "the ref could not be read"))
             time.sleep(POLL_SECONDS)
             continue
@@ -1031,6 +1234,7 @@ def cmd_claim(args):
                 "purpose": purpose, "phase": "claimed", "branch": claim_branch or None,
                 "pr": pr_number(claim_pr) if claim_pr else None,
                 "takenAt": iso(at), "heartbeatAt": iso(at), "phaseStartedAt": iso(at),
+                "pluginVersion": claim_record.plugin_version(),
             }
             stamp_session(record)
             try:
@@ -1270,6 +1474,9 @@ def cmd_release(args):
         print("NOT HOLDER: " + describe(record, at) + " — the holder releases it, or the owner runs release --force")
         lost_holding(me)
         return 4
+    # What this machine's own record says now: after a forced release only that same record goes.
+    local = read_local() or {}
+    before = (local.get("holder"), local.get("takenAt"))
     if force:
         progress("forcing release of a clearance " + describe(record, at))
     stuck = 0
@@ -1290,7 +1497,7 @@ def cmd_release(args):
             # The keeper's own stamp moved it (or, forcing, anyone's): delete the object now there.
             stuck = lost_race(error, record["_version"], stuck)
             record["_version"] = current["_version"]
-    remove_local(None if force else me)
+    remove_local(None if force else me, before if force else None)
     print("RELEASED %s%s" % (record.get("branch") or record.get("purpose") or "release", " (stepped aside)" if step_aside else ""))
     record_owed(owed_items, record, me, at)
     return 0
@@ -1340,6 +1547,10 @@ def cmd_owed(args):
 def cmd_adopt(args):
     if "--yes" not in args:
         fail("adopt takes --yes: it rewrites the holder of a stale clearance", 1)
+    refusal = below_minimum()
+    if refusal:
+        print(refusal)
+        return 1
     me, print_token = whoami()
     at = now()
     record = STORE.read()
@@ -1374,7 +1585,7 @@ def cmd_adopt(args):
         progress("holder token %s — export it as CLEARANCE_HOLDER_TOKEN for heartbeat and release" % me)
     previous = dict(record)
     record.update({"holder": STORE.rid(me), "user": gh_user(), "machine": claim_record.machine_name(), "heartbeatAt": iso(at),
-                   "phaseStartedAt": iso(at)})
+                   "phaseStartedAt": iso(at), "pluginVersion": claim_record.plugin_version()})
     stamp_session(record)
     try:
         STORE.adopt(record, previous)
@@ -1382,8 +1593,10 @@ def cmd_adopt(args):
         if not error.rejected:
             raise
         current = STORE.read()
-        print("BUSY " + (describe(current, at) if current else "the clearance was released meanwhile — claim instead"))
-        return 2
+        if not (current and not unreadable(current) and STORE.holds(current, me)):
+            print("BUSY " + (describe(current, at) if current else "the clearance was released meanwhile — claim instead"))
+            return 2
+        record = current  # an adoption that landed, whose answer was lost: a retry saw it as taken
     write_local(record, me, start_keeper(me))
     print("ADOPTED %s %s" % (record.get("branch") or "-", ("#%s" % record["pr"]) if record.get("pr") else "-"))
     print("Resume: branch %s, pull request %s, phase %s" % (

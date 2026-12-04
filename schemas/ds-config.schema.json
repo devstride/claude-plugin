@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/devstride/claude-plugin/devstride--v6.0.0/schemas/ds-config.schema.json",
+  "$id": "https://raw.githubusercontent.com/devstride/claude-plugin/devstride--v6.1.0/schemas/ds-config.schema.json",
   "title": "DevStride delivery-loop repository config (.claude/ds-config.json)",
   "type": "object",
   "properties": {
@@ -977,6 +977,26 @@
                 "credentialsFile": {
                   "type": "string",
                   "description": "a KEY=VALUE file holding the DevStride API credentials for the devstride provider; must not be readable by group or others; needed only where neither the environment nor the machine's DevStride connection carries the key"
+                },
+                "stuckAlert": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "properties": {
+                    "label": {
+                      "type": "string",
+                      "description": "the label the stuck-release issue carries and is found by"
+                    }
+                  },
+                  "patternProperties": {
+                    "^_": {}
+                  },
+                  "additionalProperties": false,
+                  "description": "opt in to a stuck-release alarm: while this machine holds the clearance, its keeper opens (or comments on) one GitHub issue titled for the repository, once per phase that runs past its budget; absent or null, nothing is raised",
+                  "required": [
+                    "label"
+                  ]
                 }
               },
               "patternProperties": {
@@ -1715,6 +1735,10 @@
           ],
           "default": null,
           "description": "a version this repository holds at"
+        },
+        "minVersion": {
+          "type": "string",
+          "description": "the oldest plugin release this repository's releases may run: a release clearance claim or adoption from an older running plugin is refused; absent, nothing is checked"
         }
       },
       "patternProperties": {

@@ -432,6 +432,138 @@ if [ "$A" -eq 0 ] && [ "$P1" = False ] && [ "$N1" = wt2-9f ] && [ "$J" = wt2-9f 
   ok "(13) session name: sent as sessionName, never the reserved payload key; status shows it; a heartbeat keeps it; an adopter's name replaces it"
 else bad "(13) a=$A p1=$P1 n1=$N1 j=$J line=$LINE b=$B p2=$P2 n2=$N2 c=$C p3=$P3 n3=$N3"; fi
 
+# (14) a claim another tool took (its payload carries no takenAt) reads from the server's own columns:
+#      status shows it held, never unreadable, and a claim is BUSY
+fresh foreign
+python3 - "$DS/claims.json" <<'PY'
+import hashlib, json, sys
+digest = hashlib.sha256(b"claude:other").hexdigest()
+row = {"kind": "release-tower", "key": "o/r", "holderDigest": digest, "machine": "m7", "sessionName": "rel-x", "purpose": "release",
+       "phase": "deploy", "payload": {"branch": "release/26-10-18", "pr": 4001}, "takenAt": "2026-10-18T09:55:00Z",
+       "heartbeatAt": "2026-10-18T10:04:00Z", "phaseStartedAt": "2026-10-18T10:00:00Z", "expiresAt": "2026-10-18T10:24:00Z",
+       "releasedAt": None, "outcome": None}
+json.dump({"release-tower|o/r": row}, open(sys.argv[1], "w"))
+PY
+J="$(bash "$P" status --json 2>/dev/null | python3 -c 'import json,sys; d=json.load(sys.stdin); r=d.get("record") or {}; print(d.get("state"), r.get("takenAt"), r.get("phase"), r.get("machine"), r.get("branch"))')"
+run claim; A="$RC"; L="$(printf '%s' "$OUT" | head -1)"
+if [ "$J" = "held 2026-10-18T09:55:00Z deploy m7 release/26-10-18" ] && [ "$A" -eq 2 ] && printf '%s' "$L" | grep -q '^BUSY held by'; then
+  ok "(14) a claim whose payload names no takenAt reads from the server's columns: held, and a claim is BUSY"
+else bad "(14) status=$J rc=$A line=$L"; fi
+
+# (15) the claim records the running plugin's version
+fresh pluginver
+run claim; V="$(field pluginVersion)"; WANT="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$ROOT/.claude-plugin/plugin.json")"
+if [ "$RC" -eq 0 ] && [ "$V" = "$WANT" ]; then ok "(15) the claim's record names the running plugin's version ($V)"; else bad "(15) rc=$RC version=$V want=$WANT"; fi
+
+# (16) plugin.minVersion: a running plugin below it is refused as an ERROR line (exit 1), before any write;
+#      equal or absent claims as before; adopt refuses the same way
+fresh minver; mkdir -p .claude; printf '{"plugin": {"minVersion": "99.0.0"}}' > .claude/ds-config.json
+run claim; A="$RC"; L="$(printf '%s' "$OUT" | head -1)"; C1="$(claimfile "1")"
+run adopt --yes; B="$RC"
+printf '{"plugin": {"minVersion": "%s"}}' "$WANT" > .claude/ds-config.json; run claim; E="$RC"
+fresh minver2; run claim; N="$RC"
+if [ "$A" -eq 1 ] && printf '%s' "$L" | grep -q "^ERROR: REFUSED plugin $WANT is below this repository's minimum 99.0.0" \
+   && { [ "$C1" = "<no claim>" ] || [ -z "$C1" ]; } && [ "$B" -eq 1 ] && [ "$E" -eq 0 ] && [ "$N" -eq 0 ]; then
+  ok "(16) plugin.minVersion: below it claim and adopt are refused as ERROR before any write; equal or absent claim as before"
+else bad "(16) below=$A line=$L wrote=$C1 adopt=$B equal=$E absent=$N"; fi
+
+# (16b) a plugin.minVersion that is not x.y.z checks nothing, and says so
+fresh minvertypo; mkdir -p .claude; printf '{"plugin": {"minVersion": "v5.3"}}' > .claude/ds-config.json
+run claim
+if [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q "plugin.minVersion 'v5.3' is not x.y.z, so nothing is checked"; then
+  ok "(16b) a plugin.minVersion that is not x.y.z claims as before and says the check is off"
+else bad "(16b) rc=$RC out=$OUT"; fi
+
+# (17) a claim write the server could not answer (429, then a 5xx) is tried again after a short wait;
+#      a refusal (401) is not
+fresh retry; export CLEARANCE_RETRY_SECONDS=0.1,0.1,0.1
+printf '2 429' > "$DS/fail-times"; run claim; A="$RC"
+fresh retry5; printf '3 503' > "$DS/fail-times"; run claim; B="$RC"
+fresh retry401; printf '3 401' > "$DS/fail-times"; run claim; C="$RC"; T401="$(grep -c '"failed": 401' "$DS/calls.log" 2>/dev/null)"
+# the write itself, by name: the read before it answers, the claim write fails twice, then lands
+fresh retrywrite; printf 'claim_work 2 503' > "$DS/fail-tool"; run claim; D="$RC"
+TW="$(grep -c '"tool": "claim_work", "failed": 503' "$DS/calls.log" 2>/dev/null)"
+unset CLEARANCE_RETRY_SECONDS
+if [ "$A" -eq 0 ] && [ "$B" -eq 0 ] && [ "$C" -ne 0 ] && [ "$T401" = 1 ] && [ "$D" -eq 0 ] && [ "$TW" = 2 ]; then
+  ok "(17) a 429 or 5xx on a claim write is tried again until it lands (the write itself, twice); a 401 is not retried"
+else bad "(17) 429=$A 503=$B 401=$C tries401=$T401 write=$D writeTries=$TW"; fi
+
+# (17b) a release that landed with its answer lost is not sent again at whoever holds the clearance
+#       by then: the next release's claim stays, and this release still ends RELEASED with its owed work
+fresh lostrelease; export CLEARANCE_RETRY_SECONDS=0.1,0.1,0.1
+run claim; printf 'once' > "$DS/lose-release"; run release; A="$RC"; LA="$(printf '%s' "$OUT" | grep -c '^RELEASED')"
+NA="$(grep -c '"tool": "release_claim"' "$DS/calls.log")"
+fresh lostretake; run claim; printf 'retake' > "$DS/lose-release"; run release --force; B="$RC"
+LB="$(printf '%s' "$OUT" | grep -c '^RELEASED')"; NB="$(grep -c '"tool": "release_claim"' "$DS/calls.log")"
+OTHER="$(claimfile "r['machine']")"; STILL="$(released)"; GONE=yes; [ -e "$CLEARANCE_RECORD" ] && GONE=no
+unset CLEARANCE_RETRY_SECONDS
+if [ "$A" -eq 0 ] && [ "$LA" = 1 ] && [ "$NA" = 1 ] && [ "$B" -eq 0 ] && [ "$LB" = 1 ] && [ "$NB" = 1 ] \
+   && [ "$OTHER" = "m5-other" ] && [ "$STILL" = "False" ] && [ "$GONE" = yes ]; then
+  ok "(17b) a release whose answer was lost is released once; a forced one never releases the next holder's claim, and this machine's own record is cleaned up"
+else bad "(17b) plain=$A/$LA calls=$NA forced=$B/$LB calls=$NB other=$OTHER released=$STILL localGone=$GONE"; fi
+
+# (17c) the API's own outage or rate limit, as the server words it inside a tool error, is tried
+#       again; prose with a number in it is not; a refusal worded there ends a waiting claim at once
+fresh toolerr; export CLEARANCE_RETRY_SECONDS=0.1,0.1,0.1
+printf '2|An unexpected error occurred. Please try again later.' > "$DS/tool-error-times"; run claim; A="$RC"
+fresh toolthrottle; printf '2|DevStride throttled this request (HTTP 429 on http://127.0.0.1/v1/claims). Wait about a minute.' > "$DS/tool-error-times"; run claim; A2="$RC"
+fresh toolgw; printf '1|Service Unavailable' > "$DS/tool-error-times"; run claim; A3="$RC"
+fresh toolprose; printf '1|The title is over HTTP 500 characters' > "$DS/tool-error-times"; run claim; B="$RC"
+fresh toolrefused; printf '99|Unauthorized \342\200\224 this session sends every request to acme.' > "$DS/tool-error-times"
+run claim --wait; C="$RC"; N="$(grep -c '"tool": "get_claim"' "$DS/calls.log")"
+fresh toolgate; printf 'toolgateway' > "$DS/mode"; run claim --wait; D="$RC"; M="$(grep -c '"tool": "get_claim"' "$DS/calls.log")"
+unset CLEARANCE_RETRY_SECONDS
+if [ "$A" -eq 0 ] && [ "$A2" -eq 0 ] && [ "$A3" -eq 0 ] && [ "$B" -ne 0 ] && [ "$C" -ne 0 ] && [ "$N" -le 1 ] && [ "$D" -ne 0 ] && [ "$M" = 1 ]; then
+  ok "(17c) the server's own outage and rate-limit wordings are retried, prose with a number is not, and a refused key ends a wait at once"
+else bad "(17c) outage=$A throttle=$A2 gateway=$A3 prose=$B refused=$C reads=$N gatewayRefused=$D reads=$M"; fi
+
+# (16c) a plugin.minVersion written as a number checks nothing and says so, never a crash
+fresh numver; mkdir -p .claude; printf '{"plugin": {"minVersion": 5.9}}' > .claude/ds-config.json
+run claim
+if [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q "is not x.y.z" && ! printf '%s' "$OUT" | grep -q Traceback; then
+  ok "(16c) a plugin.minVersion written as a number checks nothing, says so, and claims"
+else bad "(16c) rc=$RC out=$OUT"; fi
+
+# (18) the keeper raises a stuck release once per stuck phase, only when release.clearance.stuckAlert
+#      names a label: an issue titled for the repository, opened once, nothing taken over
+stuckcase() { # NAME CONFIG BUDGETS RESULTFILE — run in this shell (never inside $(...): a bare
+  # wait there can spin forever on Linux bash), the owner's end watched with kill -0
+  # The keeper runs on the real clock (it drops CLEARANCE_NOW), so this session's own claim is
+  # planted in real time: in phase deploy for the last 10 minutes, heartbeat now.
+  fresh "$1"; mkdir -p .claude; printf '%s' "$2" > .claude/ds-config.json
+  # As on GitHub, an issue under a label the repository lacks is refused: the alarm makes the label.
+  : > "$STATE/gh-labels-strict"
+  export CLEARANCE_PHASE_BUDGETS="$3"; rm -f "$DS/now"; unset CLEARANCE_NOW
+  python3 - "$DS/claims.json" <<'PY'
+import hashlib, json, sys
+from datetime import datetime, timedelta, timezone
+at = datetime.now(timezone.utc).replace(microsecond=0)
+z = lambda t: t.isoformat().replace("+00:00", "Z")
+digest = hashlib.sha256(b"claude:me-1").hexdigest()
+payload = {"v": 1, "repo": "o/r", "holder": digest, "user": "alice", "machine": "m9-dan", "purpose": "release", "phase": "deploy",
+           "branch": "release/26-10-18", "pr": 4002, "takenAt": z(at - timedelta(minutes=15)), "heartbeatAt": z(at),
+           "phaseStartedAt": z(at - timedelta(minutes=10))}
+row = {"kind": "release-tower", "key": "o/r", "holderDigest": digest, "machine": "m9-dan", "purpose": "release", "phase": "deploy",
+       "payload": payload, "takenAt": payload["takenAt"], "heartbeatAt": z(at), "phaseStartedAt": payload["phaseStartedAt"],
+       "expiresAt": z(at + timedelta(minutes=20)), "releasedAt": None, "outcome": None}
+json.dump({"release-tower|o/r": row}, open(sys.argv[1], "w"))
+PY
+  unset CLEARANCE_NO_KEEPER; sleep 4 & OWNER=$!; export CLEARANCE_OWNER_PID=$OWNER CLEARANCE_KEEPER_SECONDS=1
+  run claim; while kill -0 "$OWNER" 2>/dev/null; do sleep 0.5; done; sleep 2
+  export CLEARANCE_NO_KEEPER=1 CLEARANCE_NOW=2026-10-18T10:05:00Z; unset CLEARANCE_OWNER_PID CLEARANCE_KEEPER_SECONDS CLEARANCE_PHASE_BUDGETS
+  python3 -c 'import json,sys
+try: i=json.load(open(sys.argv[1]))
+except OSError: i=[]
+print(len(i), len(i[0]["comments"]) if i else 0, i[0]["title"] if i else "-", i[0]["labels"][0] if i else "-")' "$STATE/issues.json" > "$4"
+}
+ON='{"release": {"clearance": {"stuckAlert": {"label": "deploy-alert"}}}}'
+stuckcase stuckon "$ON" '{"deploy": 1}' "$WORK/s1"; S1="$(cat "$WORK/s1")"
+stuckcase stuckunder "$ON" '{"deploy": 60}' "$WORK/s2"; S2="$(cat "$WORK/s2")"
+stuckcase stuckoff '{}' '{"deploy": 1}' "$WORK/s3"; S3="$(cat "$WORK/s3")"
+if [ "$S1" = "1 0 RELEASE TOWER STUCK — o/r deploy-alert" ] && [ "$S2" = "0 0 - -" ] && [ "$S3" = "0 0 - -" ]; then
+  ok "(18) a stuck phase raises one issue under the configured label; under budget, or with no stuckAlert, nothing"
+else bad "(18) on=[$S1] under=[$S2] off=[$S3]"; fi
+
 # (12) nothing a script printed, in any case above, contains the key, the secret or a holder
 LEAK=""
 for needle in test-key test-secret wrong-secret-xyz claude:me-1 claude:other claude:me-2 codex:c-9 tok-1 old-1; do

@@ -41,7 +41,8 @@ its provider commands, exit codes and "Where the release skill calls it".
      minutes, machine and session, then on the next attempt run `claim --wait --ignore-stuck`.
      Adopting a release that is still alive needs the owner's yes AND their word that its session
      has stopped: only then `adopt --yes --original-stopped`, `adopted: true`, `CLEARED`.
-   - `1`, or no verdict → `ERROR`, a release blocker. Never proceed uncleared.
+   - `1`, or no verdict → `ERROR`, a release blocker. Never proceed uncleared. A `REFUSED plugin …`
+     line (the repository's `plugin.minVersion`) is that `ERROR`, its fix the line's own.
 5. A yes is read only from the payload's `answer`, in the owner's own words; it is never written
    for them and never carried over from an earlier attempt.
 

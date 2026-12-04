@@ -33,6 +33,11 @@ Control files in the state dir (any may be absent):
              written down at once)
   any-key    its presence accepts any API key (the digest in presence.jsonl says which one arrived)
   fail-once  the file's presence makes the next call answer HTTP 500, then removes it
+  fail-times "<n> <status>": the next n calls answer that HTTP status, one fewer each call
+  fail-tool "<tool> <n> <status>": the next n calls of that one tool answer that HTTP status
+  tool-error-times "<n>|<text>": the next n calls answer as a tool error carrying that text
+  lose-release "once" | "retake": the next release lands and answers 503; with retake, another
+    holder's claim is in its place by the time the caller looks again
   sse        its presence answers as text/event-stream instead of JSON
   version    text sent as the X-DevStride-Version response header
 Expected credentials: headers must equal FAKE_DS_KEY / FAKE_DS_SECRET / FAKE_DS_ORG (defaults
@@ -67,6 +72,10 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 STATE = sys.argv[1]
 KEY, SECRET, ORG = (os.environ.get("FAKE_DS_KEY", "test-key"), os.environ.get("FAKE_DS_SECRET", "test-secret"),
                     os.environ.get("FAKE_DS_ORG", "org-1"))
+
+
+class LostReply(Exception):
+    """The call landed and its answer never reached the caller."""
 
 
 def control(name):
@@ -263,6 +272,16 @@ def call(tool, a):
         if row["holderDigest"] != me and not a.get("force"):
             return {"outcome": "NOT_HOLDER", "current": row}
         row["releasedAt"] = iso(now()); row["outcome"] = a.get("outcome")
+        lose = control("lose-release")
+        if lose:
+            # The release lands, its answer is lost; with "retake", another release holds it by then.
+            os.remove(os.path.join(STATE, "lose-release"))
+            if lose == "retake":
+                rows[slot] = fresh({"kind": row["kind"], "key": row["key"], "holder": "claude:someone-else",
+                                    "machine": "m5-other", "purpose": "release", "phase": "claimed",
+                                    "payload": {"v": 1, "repo": row["key"], "takenAt": iso(now()), "user": "bob"}})
+            save(rows)
+            raise LostReply()
         save(rows)
         return {"released": True, "claim": row}
     if tool == "adopt_claim":
@@ -413,6 +432,22 @@ class Handler(BaseHTTPRequestHandler):
         if os.path.exists(os.path.join(STATE, "fail-once")):
             os.remove(os.path.join(STATE, "fail-once"))
             return self.reply(500, "{}")
+        if control("fail-times"):
+            count, status = control("fail-times").split()
+            if int(count) > 0:
+                with open(os.path.join(STATE, "fail-times"), "w") as handle:
+                    handle.write("%d %s" % (int(count) - 1, status))
+                with open(os.path.join(STATE, "calls.log"), "a") as handle:
+                    handle.write(json.dumps({"tool": body["params"]["name"], "failed": int(status)}) + "\n")
+                return self.reply(int(status), "{}")
+        if control("fail-tool"):
+            name, count, status = control("fail-tool").split()
+            if name == body["params"]["name"] and int(count) > 0:
+                with open(os.path.join(STATE, "fail-tool"), "w") as handle:
+                    handle.write("%s %d %s" % (name, int(count) - 1, status))
+                with open(os.path.join(STATE, "calls.log"), "a") as handle:
+                    handle.write(json.dumps({"tool": name, "failed": int(status)}) + "\n")
+                return self.reply(int(status), "{}")
         mode = control("mode")
         tool = body["params"]["name"]
         args = body["params"].get("arguments") or {}
@@ -436,6 +471,12 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(403, '{"message":"forbidden"}')
         if mode == "echo-key":
             return self.text("Rejected: %s / %s" % (self.headers.get("X-DevStride-Api-Key"), self.headers.get("X-DevStride-Api-Secret")), is_error=True)
+        if control("tool-error-times"):  # the tool answers, with the API's own error text inside
+            count, text = control("tool-error-times").split("|", 1)
+            if int(count) > 0:
+                with open(os.path.join(STATE, "tool-error-times"), "w") as handle:
+                    handle.write("%d|%s" % (int(count) - 1, text))
+                return self.text(text, is_error=True)
         if mode == "unknown-tool":
             return self.text("Unknown tool: %s" % tool, is_error=True)
         if mode == "tool401":  # the hosted address passed the call on and the API did not know the key
@@ -490,6 +531,8 @@ class Handler(BaseHTTPRequestHandler):
             data = call(tool, args)
         except KeyError:
             return self.text("Unknown tool: %s" % tool, is_error=True)
+        except LostReply:
+            return self.reply(503, "{}")
         return self.text(json.dumps({"data": data}))
 
 
