@@ -42,10 +42,10 @@ In array order; no `preShipChecks` → `NOTHING TO RUN`.
 Re-select at this head. `--only` keeps just those names; one not selected → `FAIL <name>`, run
 nothing. `--skip` on `pr` or `train` → refuse; on `release` the entry does not run and prints `WAIVED
 <name> — the owner's explicit skip, recorded`: only on the owner's words, never assumed. Run the
-rest **sequentially, in array order** (no dedup, no short-circuit), each in the BACKGROUND with a
-long timeout (a foreground kill looks like a clean pass), `timeoutNote` first. `pr`: after
-`verify.test`. `release`: export `RELEASE_CLASS` as the class passed for this head, never an
-earlier head's.
+rest **sequentially, in array order** (no dedup, no short-circuit), each through
+`${CLAUDE_PLUGIN_ROOT}/skills/run-workflow/references/long-command.md` (a foreground kill looks
+like a clean pass), `timeoutNote` first. `pr`: after `verify.test`. `release`: this head's
+`RELEASE_CLASS` leads it.
 
 - All green → `PASS (<n> ran, <k> waived)`. **Any entry red, unresolvable or dead without a
   result → `FAIL` naming EVERY failed entry**, with its failing specs: a block (fixed → resume with

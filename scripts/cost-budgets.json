@@ -56,7 +56,7 @@
     "skills/build-item/references/plain-language-output.md": 2413,
     "skills/build-item/references/progress-table.md": 1572,
     "skills/build-item/references/release-train.md": 3326,
-    "skills/build-item/references/verification-receipts.md": 900,
+    "skills/build-item/references/verification-receipts.md": 1000,
     "skills/create-story/references/one-off-handoff.md": 1990,
     "skills/doctor/references/repairs.md": 2996,
     "skills/doctor/references/silent-failures.md": 3602,
@@ -229,12 +229,13 @@
     "skills/run-workflow/references/library-skills.md": 1400,
     "skills/run-workflow/references/unattended.md": 3000,
     "skills/doctor/references/skill-cache.md": 413,
-    "skills/run-workflow/references/step-agents.md": 3700,
+    "skills/run-workflow/references/step-agents.md": 3849,
+    "skills/run-workflow/references/long-command.md": 995,
     "skills/build-item/references/parallel-building.md": 3121
   },
   "paths": {
     "epicReleaseGate": {
-      "budget": 104072,
+      "budget": 104208,
       "files": [
         "skills/build-item/SKILL.md",
         "skills/build-item/references/epic-release.md",
@@ -279,7 +280,7 @@
       ]
     },
     "fastStoryLoop": {
-      "budget": 114810,
+      "budget": 114946,
       "files": [
         "skills/build-item/SKILL.md",
         "skills/build-item/references/next-unblocked.md",
@@ -342,7 +343,7 @@
       ]
     },
     "productionReleaseGate": {
-      "budget": 148070,
+      "budget": 148227,
       "files": [
         "skills/release/SKILL.md",
         "skills/build-item/references/plain-language-output.md",
@@ -446,7 +447,7 @@
       ]
     },
     "planRun": {
-      "budget": 22758,
+      "budget": 22908,
       "files": [
         "skills/plan/SKILL.md",
         "skills/plan-steps/SKILL.md",

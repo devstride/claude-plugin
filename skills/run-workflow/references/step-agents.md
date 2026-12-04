@@ -115,12 +115,17 @@ steps). Read the whole of this section; nothing above it is yours.
    through the Skill tool with `argument` unchanged (plus ` answer: <it>` when the payload carries
    a person's `answer` and the argument does not); `skill` null → follow `instructions.text` as
    that skill. A step that waits inside itself, or runs a command expected to take more than a few
-   minutes (a test suite, a review engine, a deploy: start it in the background) or that the tool
-   moved to the background, is reported with `wait` (`runId`, `stepId`, `attempt`, a one-line
-   `reason`) once that wait or command is under way, never before it, so the driver can tell it
-   from a stuck one: a command held at a prompt never starts, and its step stays `running`. After
-   `wait`, never end your turn while that command runs: watch it in the foreground until it ends,
-   then `done`.
+   minutes or that the tool moved to the background, is reported with `wait` (`runId`, `stepId`,
+   `attempt`, a one-line `reason`) once that wait or command is under way, never before it, so the
+   driver can tell it from a stuck one: a command held at a prompt never starts, and its step
+   stays `running`. A long check the config names runs through
+   `${CLAUDE_PLUGIN_ROOT}/skills/run-workflow/references/long-command.md` (read it first): repeat
+   its line until it ends, never ending your turn on `RUNNING`. Any other long command (a review
+   engine, a deploy, a command the helper refuses) is started once in the tool's own background;
+   then end your turn with no `done`, saying you wait on it: the tool's notice of its end wakes
+   you, and you finish the step then. Either way **never a loop, a `sleep` or a search of the
+   process list to wait**, only a command's end is followed by `done`, and nothing you started is
+   left running when the step is recorded.
 3. **`done`** with `runId`, `stepId`, `attempt` and `output`, the skill's WHOLE final answer. Its result
    block holds every field the contract's `result` requires, as the type it names (a missing or
    mistyped field fails the step): read that entry of `${CLAUDE_PLUGIN_ROOT}/schemas/step-contracts.json`

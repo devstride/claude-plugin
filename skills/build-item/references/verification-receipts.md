@@ -39,6 +39,13 @@ the review and the merge read it instead of asking for the same gate again at an
 or one rule 2 exempts; else checks run at the new tree. Review and release update receipts after their own
 fixes. Delete obsolete receipts with the script's `delete`; they are never committed.
 
+## Running a long gate
+
+A `verify.*` command that takes more than a couple of minutes, or may queue behind another run,
+is run once through `${CLAUDE_PLUGIN_ROOT}/skills/run-workflow/references/long-command.md`, with
+the head being checked as its `tree`: never by hand in the background, never with a wait loop of
+your own. Its `EXITED` answer is the result the receipt records. A single spec runs directly.
+
 ## Cited by
 
 - `skills/local-checks/SKILL.md` — the receipt it writes, read in full before the first command.
