@@ -47,11 +47,12 @@ next action. For each failure symptom, read
 
 - **Installed and enabled** — parse `claude plugin list --json`; report its disk version. Also name
   the running version (disk and runtime differ until reload/restart).
-- **Marketplace registered** — and where from: `version-currency.md` ("Plugin source").
+- **Marketplace registered** — and where from, here and in committed settings: `version-currency.md`
+  ("Plugin source", "Committed catalog").
 - **Version currency** — run
   `${CLAUDE_PLUGIN_ROOT}/skills/doctor/references/version-currency.md`: use its strict shared tag
   helper (not Releases) and report installed/newest. If behind, record `/devstride:update`
-  as the first next action (Doctor never runs it) and continue with every remaining section. If the
+  as the first next action (Doctor never runs it; a held move's own fix instead, "Plugin source") and continue with every remaining section. If the
   skill is unavailable, print exact id/scope bootstrap commands, then reload and check for errors.
 - **`python3` on PATH** — the session-start hook and the reviewer wait script need it. FAIL,
   a platform install hint.

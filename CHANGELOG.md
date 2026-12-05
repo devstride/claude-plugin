@@ -8,6 +8,138 @@ for what each version component means here and how a release is cut.
 
 ## [Unreleased]
 
+## [6.4.0] — 2026-12-05
+
+### Added
+
+- **Doctor tells a team when its shared settings still send new clones to GitHub.** When the
+  repository's committed `.claude/settings.json` names the public GitHub repository as the place to
+  get the plugin, doctor now warns and prints the exact entry to put there instead: DevStride's
+  catalog, with Claude Code's automatic updates on (a pinned entry gets that release's own
+  catalog). It says why it matters: fresh clones, CI runs and Claude Code on the web read that
+  file, and would keep installing GitHub's copy once it stops receiving updates. Doctor never edits
+  the file; the team makes the change and commits it.
+
+### Changed
+
+- **A repository pinned to a version older than 6.0.0 is told at every prompt that it is ending.**
+  While a repository's `.claude/ds-config.json` pins the plugin below 6.0.0, every prompt now
+  asks Claude to tell the person that this version is deprecated and will be discontinued fully
+  very soon, followed by the exact steps: the command that removes the pin, for Mac or Linux
+  (Terminal) and for Windows (PowerShell), or the same edit in any editor; then
+  `/devstride:update`, which moves the plugin to DevStride's catalog and updates it. It stops as
+  soon as the pin is removed or raised. The session-start move notice, `/devstride:update`'s stop
+  at the pin and doctor's advice for a committed entry pinned to an old GitHub tag say the same
+  instead of naming a DevStride address for that version, which does not exist (DevStride's
+  catalog holds 6.0.0 and later). Before, the only advice was to add that address, which failed. A
+  pin at 6.0.0 or later behaves as before.
+- **New installs come from DevStride's catalog.** The README's install, team rollout and pinning
+  instructions now add `https://api.devstride.com/v1/claude-plugin/marketplace.json` (or one
+  release's catalog, to pin) instead of the GitHub repository, need Claude Code 2.1.224 or newer,
+  say how to turn on automatic updates, and say that a filtering network must allow
+  `api.devstride.com` and its download host. Before, they told everyone to add the GitHub
+  repository, which is being retired.
+- **Setup points a team's shared settings at DevStride.** When setup writes the repository's
+  `.claude/settings.json` and finds no `devstride` catalog declared there, it now declares
+  DevStride's catalog with automatic updates on, so every clone gets the plugin from there. An
+  entry already there is left as it is.
+- **The plugin moves itself from GitHub to DevStride wherever it can.** While DevStride serves the
+  plugin, the first session start on a machine still getting it from GitHub now moves it, whether
+  the install is shared by the whole machine or belongs to one repository, and whether or not that
+  repository turned on automatic plugin updates. The person is then told once what changed and how
+  to go back. Before, only a repository install in a repository with automatic updates on moved by
+  itself; every other machine was told once, to Claude, and then never again.
+- **A move that cannot happen keeps asking, or keeps naming its fix.** When a move does not finish
+  (Claude Code did not answer, or could not add DevStride's catalog), the person is asked at every
+  session start whether to move and update now, and a yes runs `/devstride:update`, which does
+  both. When only the person or their administrator can unblock it (an administrator-managed
+  install or settings, a repository that pins a version, a Claude Code too old for DevStride's
+  catalog, no `claude` command on the path, a settings file that is a link or is tracked by git, an
+  older copy of the plugin elsewhere on the machine), the exact fix is said, and said again each
+  week until it is done. Before, each reason was said once and the machine stayed on GitHub for
+  good.
+- **Moved machines keep themselves up to date.** A move turns on Claude Code's own background
+  updates for DevStride's catalog, and keeps any other setting the person had on that catalog's
+  entry. Before, a move replaced the whole entry, dropping a person's automatic updates, so a moved
+  machine was only updated when someone asked.
+- **A machine still on GitHub hears of newer versions.** While DevStride serves the plugin, a
+  machine still getting it from GitHub reads the newest version from DevStride's catalog (GitHub's
+  tags only if the catalog cannot be read), so it keeps hearing that a newer version exists after
+  GitHub's last one. Doctor, the status line and the session-start check give that one answer, and
+  while the move waits on the person no update offer competes with its notice.
+
+### Fixed
+
+- **A move can no longer leave the plugin unloaded, or say it worked when it did not.** A move now
+  takes the catalog's entry out of the person's settings first, then has Claude Code add DevStride's
+  catalog (which writes its own entry and switches the machine at once), then merges the person's
+  other settings back; stopped at any point, the plugin keeps loading. A move is reported as done
+  only when Claude Code lists DevStride as the source afterwards: settings an administrator
+  manages that name GitHub are now reported as the reason, with what to ask for. Before, a move in
+  a repository wrote a file Claude Code read at the next start and reported success at once, even
+  when an administrator's settings kept the machine on GitHub.
+- **Every failed move says why.** A missing `claude` command, or one that does not answer, is no
+  longer reported as a catalog "from neither GitHub nor DevStride", and a move that fails now
+  always says so. Before, these were misreported, and a failed move said nothing.
+- **Fewer machines are held back from moving.** A repository's personal settings file that git
+  does not ignore is now ignored through the clone's own exclude file (never a committed file)
+  instead of stopping the move; an older copy of the plugin elsewhere holds the move only when it
+  is older than the first version that carries the move (6.0.0), and the hold names the command to
+  update it in each repository; and `/devstride:update` run in a linked worktree of the repository
+  the plugin is installed for moves the machine. Before, each of these stopped the move, and doctor
+  could send the person back to `/devstride:update`, which stopped again.
+
+### Cost
+
+<!-- scripts/measure-cost.sh --table --since f1970a8a51 @ a755668606, method: tokens = ceil(utf8_bytes / 3); bytes as `wc -c` -->
+| File | bytes@f1970a8a51 | tokens@f1970a8a51 | bytes now | tokens now | Δ tokens | budget |
+|---|---:|---:|---:|---:|---:|---:|
+| skills/setup/SKILL.md | 32,097 | 10,699 | 32,099 | 10,700 | +1 | 10,700 |
+| skills/doctor/SKILL.md | 23,894 | 7,965 | 23,997 | 7,999 | +34 | 8,000 |
+| skills/review/SKILL.md | 23,989 | 7,997 | 23,989 | 7,997 | +0 | 7,999 |
+| skills/build-item/SKILL.md | 23,923 | 7,975 | 23,923 | 7,975 | +0 | 8,000 |
+| skills/rationalize-gantt/SKILL.md | 12,332 | 4,111 | 12,332 | 4,111 | +0 | 4,200 |
+| skills/release/SKILL.md | 11,949 | 3,983 | 11,949 | 3,983 | +0 | 4,000 |
+| skills/pr/SKILL.md | 11,557 | 3,853 | 11,557 | 3,853 | +0 | 3,853 |
+| skills/ultracode-build/SKILL.md | 10,327 | 3,443 | 10,327 | 3,443 | +0 | 3,443 |
+| skills/rebalance/SKILL.md | 8,469 | 2,823 | 8,469 | 2,823 | +0 | 2,828 |
+| skills/plan/SKILL.md | 8,316 | 2,772 | 8,316 | 2,772 | +0 | 2,795 |
+| skills/ci-audit/SKILL.md | 7,570 | 2,524 | 7,570 | 2,524 | +0 | 2,600 |
+| skills/create-defect/SKILL.md | 6,730 | 2,244 | 6,730 | 2,244 | +0 | 2,500 |
+| skills/create-story/SKILL.md | 6,321 | 2,107 | 6,321 | 2,107 | +0 | 2,108 |
+| skills/comprehend-plan/SKILL.md | 6,073 | 2,025 | 6,073 | 2,025 | +0 | 2,100 |
+| skills/insert-defect/SKILL.md | 5,605 | 1,869 | 5,605 | 1,869 | +0 | 1,869 |
+| skills/insert-story/SKILL.md | 4,928 | 1,643 | 4,928 | 1,643 | +0 | 1,643 |
+| skills/branch-hotfix/SKILL.md | 4,882 | 1,628 | 4,882 | 1,628 | +0 | 1,636 |
+| skills/branch-feature/SKILL.md | 4,413 | 1,471 | 4,413 | 1,471 | +0 | 1,471 |
+| skills/risk-check/SKILL.md | 3,598 | 1,200 | 3,598 | 1,200 | +0 | 1,200 |
+| skills/hotfix-steps/SKILL.md | 3,596 | 1,199 | 3,596 | 1,199 | +0 | 1,200 |
+| skills/pre-ship/SKILL.md | 3,595 | 1,199 | 3,595 | 1,199 | +0 | 1,200 |
+| skills/plan-steps/SKILL.md | 3,578 | 1,193 | 3,578 | 1,193 | +0 | 1,200 |
+| skills/local-checks/SKILL.md | 3,523 | 1,175 | 3,523 | 1,175 | +0 | 1,200 |
+| skills/update/SKILL.md | 3,496 | 1,166 | 3,507 | 1,169 | +3 | 1,200 |
+| skills/run-workflow/SKILL.md | 3,501 | 1,167 | 3,501 | 1,167 | +0 | 1,200 |
+| skills/release-steps/SKILL.md | 3,288 | 1,096 | 3,288 | 1,096 | +0 | 1,200 |
+| skills/merge-story/SKILL.md | 3,266 | 1,089 | 3,266 | 1,089 | +0 | 1,090 |
+| skills/review-story/SKILL.md | 3,020 | 1,007 | 3,020 | 1,007 | +0 | 1,007 |
+| skills/push/SKILL.md | 3,005 | 1,002 | 3,005 | 1,002 | +0 | 1,100 |
+| skills/claim-story/SKILL.md | 2,875 | 959 | 2,875 | 959 | +0 | 1,000 |
+| skills/machine/SKILL.md | 2,831 | 944 | 2,831 | 944 | +0 | 950 |
+| skills/story-lifecycle/SKILL.md | 2,743 | 915 | 2,743 | 915 | +0 | 915 |
+| skills/capture-findings/SKILL.md | 2,696 | 899 | 2,696 | 899 | +0 | 900 |
+| skills/update-docs/SKILL.md | 2,614 | 872 | 2,614 | 872 | +0 | 900 |
+| skills/sync-knowledge-base/SKILL.md | 2,425 | 809 | 2,425 | 809 | +0 | 900 |
+| skills/post-deploy/SKILL.md | 2,203 | 735 | 2,203 | 735 | +0 | 735 |
+| skills/local-environment/SKILL.md | 2,083 | 695 | 2,083 | 695 | +0 | 700 |
+| skills/lease-checkout/SKILL.md | 1,892 | 631 | 1,892 | 631 | +0 | 700 |
+| skills/return-checkout/SKILL.md | 1,716 | 572 | 1,716 | 572 | +0 | 600 |
+| skills/sync-base/SKILL.md | 1,652 | 551 | 1,652 | 551 | +0 | 551 |
+| skills/pre-merge-check/SKILL.md | 1,589 | 530 | 1,589 | 530 | +0 | 600 |
+| skills/write-release-notes/SKILL.md | 1,563 | 521 | 1,563 | 521 | +0 | 600 |
+| skills/classify-release/SKILL.md | 1,423 | 475 | 1,423 | 475 | +0 | 500 |
+| alwaysOn.context (skill listing) | 6,573 | 2,191 | 6,573 | 2,191 | +0 | 2,200 |
+| **total (bodies)** | 281,146 | 93,733 | 281,262 | 93,771 | +38 | |
+
 ## [6.3.0] — 2026-12-04
 
 ### Added
@@ -8923,7 +9055,8 @@ holes found while fixing them.
 - Initial scaffold: plugin manifest, marketplace entry, MIT license, and repository conventions.
   Installed an empty plugin — no skills yet.
 
-[unreleased]: https://github.com/devstride/claude-plugin/compare/devstride--v6.3.0...HEAD
+[unreleased]: https://github.com/devstride/claude-plugin/compare/devstride--v6.4.0...HEAD
+[6.4.0]: https://github.com/devstride/claude-plugin/compare/devstride--v6.3.0...devstride--v6.4.0
 [6.3.0]: https://github.com/devstride/claude-plugin/compare/devstride--v6.2.0...devstride--v6.3.0
 [6.2.0]: https://github.com/devstride/claude-plugin/compare/devstride--v6.1.0...devstride--v6.2.0
 [6.1.0]: https://github.com/devstride/claude-plugin/compare/devstride--v6.0.0...devstride--v6.1.0

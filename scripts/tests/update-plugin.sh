@@ -242,9 +242,18 @@ else bad "(7b) rc=$RC out=$OUT calls=$(cat "$UP_LOG" 2>/dev/null)"; fi
 setup_case pinned devstride user 3.0.0 3.1.0 3.1.0 1 3.0.0
 OUT="$(run_apply)"; RC=$?
 if [ "$RC" -eq 3 ] && [ "$(field code)" = repository-pinned ] \
-   && [ "$(field pin)" = 3.0.0 ] && not_called 'marketplace update'; then
-  ok "(8) repository pin → never silently overridden"
+   && [ "$(field pin)" = 3.0.0 ] && not_called 'marketplace update' && [ "$(field retiredPin)" = 3.0.0 ] \
+   && printf '%s' "$(field pinNotice)" | grep -q 'Version 3.0.0 is deprecated and will be discontinued fully very soon.*run /devstride:update' \
+   && ! printf '%s' "$OUT" | grep -q 'releases/'; then
+  ok "(8) repository pin → never silently overridden; one older than 6.0.0 carries the ending notice, no address for it"
 else bad "(8) rc=$RC out=$OUT calls=$(cat "$UP_LOG" 2>/dev/null)"; fi
+# 8a. A pin DevStride's catalog holds (6.0.0 and later) stops as before, with no ending notice.
+setup_case pinned6 devstride user 3.0.0 3.1.0 3.1.0 1 6.0.0
+OUT="$(run_apply)"; RC=$?
+if [ "$RC" -eq 3 ] && [ "$(field code)" = repository-pinned ] && [ "$(field pin)" = 6.0.0 ] \
+   && [ -z "$(field retiredPin)$(field pinNotice)" ] && not_called 'marketplace update'; then
+  ok "(8a) a 6.0.0 pin stops the update as before, with no ending notice"
+else bad "(8a) rc=$RC out=$OUT"; fi
 
 # 9. Marketplace ref pins are a separate deliberate stop; never remove/re-add them.
 setup_case market-pin devstride user 3.0.0 3.1.0 3.1.0
@@ -908,6 +917,7 @@ worktree_case wt-pin 3.0.0
 OUT="$(CLAUDE_PLUGIN_ROOT="$PLUGIN" python3 "$HELPER" apply --root "$PLUGIN" --repo "$WT" 2>/dev/null)"; RC=$?
 if [ ! -e "$WT/.claude/ds-config.json" ] && [ "$RC" -eq 3 ] && [ "$(field code)" = repository-pinned ] \
    && printf '%s' "$(field pinSources)" | grep -qF "$REPO/.claude/ds-config.json" \
+   && [ "$(field pinFolder)" = "$REPO" ] && printf '%s' "$(field pinNotice)" | grep -qF "cd '$REPO';" \
    && not_called 'marketplace update'; then
   ok "(34) main checkout pins, update from a worktree → still pinned"
 else bad "(34) rc=$RC out=$OUT"; fi

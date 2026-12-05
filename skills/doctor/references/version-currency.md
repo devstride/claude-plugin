@@ -14,8 +14,8 @@ bash "${CLAUDE_PLUGIN_ROOT}/skills/update/scripts/latest-version.sh"
 ```
 
 It follows this machine's registration (`skills/build-item/scripts/plugin_source.py`): DevStride's
-catalog, else the public tags (`--json` adds `source`). For tags, three traps, each one a real
-misreport:
+catalog (for GitHub too while DevStride's move switch is on), else the public tags (`--json` adds
+`source`). For tags, three traps, each one a real misreport:
 
 - **Tags, not GitHub Releases.** This project tags every release and creates no Release objects, so
   a `releases` query returns empty and reads as "up to date" forever.
@@ -28,7 +28,15 @@ misreport:
 `python3 "${CLAUDE_PLUGIN_ROOT}/skills/build-item/scripts/plugin_source.py" classify --root "${CLAUDE_PLUGIN_ROOT}"`:
 `github` or `devstride` passes; `other` WARN (neither trusted source, or a `--plugin-dir` session);
 `missing` → no updates (fix: `claude plugin marketplace add` from the declared source). Report the
-record's `sourceMove` with it.
+record's `sourceMove` (its notice's `line`) with it: for `kind` `fix` that fix, not
+`/devstride:update`, is the next action.
+
+## Committed catalog
+
+`python3 "${CLAUDE_PLUGIN_ROOT}/skills/doctor/scripts/committed-catalog.py"` reads the `devstride`
+entry in the committed `.claude/settings.json`, which fresh clones, CI and Claude Code on the web
+read: `NONE` or `DEVSTRIDE` passes, `GITHUB` WARN with the replacement entry it prints (shown
+verbatim; the team commits it, doctor never edits the file), anything else is reported as it says.
 
 ## The running version — not the on-disk one
 
@@ -60,8 +68,7 @@ claude plugin update <installed-id> --scope <scope>
 
 Take both placeholders from `claude plugin list --json`; the installed id may be the `ds` alias and
 `update` otherwise defaults to user scope. Repository `autoUpdate` runs only at session start and
-may mutate only a project/local row recorded in that very checkout, and, while DevStride has the move
-switched on, move the registration there (`sourceMove` below). A checkout sharing a row
+may mutate only a project/local row recorded in that very checkout. A checkout sharing a row
 recorded in another checkout reports `shared-checkout-auto-deferred`, and one
 whose owning checkout pins the copy reports `bound-checkout-pinned` (`bound-checkout-pin-drift`
 when the copy is off that pin). Shared user rows hand off to update,
@@ -93,11 +100,11 @@ Written on every run:
 | `newest` | Newest tag seen, or `null` when unreachable |
 | `source` | `network` (fetched this run) or `cache` (within the 6-hour TTL) |
 | `mode` | `notify` (default), `auto-update`, `pinned`, or `invalid` when config/runtime could not be trusted |
-| `result` | `current`, `behind`, `behind-pinned`, `pin-drift`, `pinned-ahead`, `running-ahead`, `invalid-config`, `invalid-runtime`, `disk-current-unverified`, `disk-current-verified`, `installed-ahead`, `updated`, `update-failed`, `update-verification-failed`, `shared-scope-auto-refused`, `scope-binding-unverified`, `shared-checkout-auto-deferred`, `bound-checkout-pinned`, `bound-checkout-pin-drift`, `lookup-failed`, or `unreachable` |
+| `result` | `current`, `behind`, `behind-pinned`, `pin-drift`, `pinned-ahead`, `running-ahead`, `invalid-config`, `invalid-runtime`, `disk-current-unverified`, `disk-current-verified`, `installed-ahead`, `updated`, `update-failed`, `update-verification-failed`, `shared-scope-auto-refused`, `scope-binding-unverified`, `shared-checkout-auto-deferred`, `bound-checkout-pinned`, `bound-checkout-pin-drift`, `lookup-failed`, `source-held`, or `unreachable` |
 | `install` | The `id scope` identified from the enabled row whose `installPath` is the loaded copy — or `null` |
 | `notifiedFor` | What the pinned/drift line was last printed for; the same situation is said once, not every start |
 | `pluginSource` | `github`, `devstride`, `other` or `missing` |
-| `sourceMove` | The last move to DevStride (switch on): `result`, `reason` when `held`, `notifiedFor`, `pending`, `at` |
+| `sourceMove` | The last move to DevStride (switch on): `result`, `reason`, `notice` (`kind`, `key`, `line`), `kind`, `notifiedFor`, `notifiedAt`, `pending`, `at` |
 | `statusLine` | Independent `.claude/statusline.sh` result: `n/a`, `current`, `owner-managed`, `updated:<old>:<new>`, `on-upstream:<old>:<new>:<ref>` (upstream has it), `held:<old>:<new>` (detached or protected branch), or `update-refused`; each side is `launcher-<n>` or an older full copy's version |
 
 Absent per-repo file → the check has never run for this repository on this machine: the plugin predates it, hooks are disabled,

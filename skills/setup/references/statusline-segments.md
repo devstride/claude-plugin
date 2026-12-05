@@ -41,6 +41,19 @@ a non-empty bar. **An owner-managed script (no marker) that passes is reported a
 and working, and is not eligible for the personal-settings cleanup `doctor` offers:** the helper
 refuses it, so do not offer that cleanup.
 
+## The team's catalog
+
+When the merge into `.claude/settings.json` finds no `devstride` entry under
+`extraKnownMarketplaces`, it adds DevStride's catalog, so every clone, CI run and Claude Code on the
+web session gets the plugin from there, kept current by Claude Code:
+
+```json
+{ "extraKnownMarketplaces": { "devstride": { "source": { "source": "url", "url": "https://api.devstride.com/v1/claude-plugin/marketplace.json" }, "autoUpdate": true } } }
+```
+
+An existing `devstride` entry is never changed here. One naming GitHub is doctor's to report, with
+its replacement, for the team to commit.
+
 ## Markers, and moving a full copy
 
 | Line 2 of `.claude/statusline.sh` | It is | `doctor` |

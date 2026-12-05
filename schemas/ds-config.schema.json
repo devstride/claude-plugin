@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/devstride/claude-plugin/devstride--v6.3.0/schemas/ds-config.schema.json",
+  "$id": "https://raw.githubusercontent.com/devstride/claude-plugin/devstride--v6.4.0/schemas/ds-config.schema.json",
   "title": "DevStride delivery-loop repository config (.claude/ds-config.json)",
   "type": "object",
   "properties": {
@@ -1726,7 +1726,7 @@
         "autoUpdate": {
           "type": "boolean",
           "default": true,
-          "description": "update a repository-bound install at session start, and move it to DevStride while DevStride has switched that on"
+          "description": "update a repository-bound install at session start"
         },
         "pin": {
           "type": [

@@ -99,6 +99,48 @@ def declaration(catalog):
     return {"source": {"source": "url", "url": catalog}}
 
 
+# DevStride's catalog holds this release and every later one; an older release has no catalog of
+# its own there (its address answers 404), so a repository pinned below it is told to update instead.
+CATALOG_FLOOR = "6.0.0"
+VERSION_RULE = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+\Z")
+
+
+def below_catalog(version):
+    """True for an x.y.z version older than the oldest release DevStride's catalog holds."""
+    if not isinstance(version, str) or not VERSION_RULE.match(version):
+        return False
+    return tuple(int(part) for part in version.split(".")) < tuple(int(part) for part in CATALOG_FLOOR.split("."))
+
+
+def release_catalog(catalog, version):
+    """The catalog of one release on the host of `catalog`, or None for a release it does not hold."""
+    base = base_of(catalog)
+    if not base or not VERSION_RULE.match(str(version)) or below_catalog(version):
+        return None
+    return base + RELEASES_PATH + version + "/marketplace.json"
+
+
+def retired_pin_notice(pin, folder):
+    """What a repository pinned below the catalog's oldest release is told: the version is ending,
+    then the exact steps, with the commands for Mac or Linux and for Windows where they differ.
+    `folder` is the checkout whose .claude/ds-config.json holds the pin. Every command only edits
+    that one line or runs the plugin's own update; none names an address that does not exist."""
+    pattern = r'"pin"\s*:\s*"%s"' % pin.replace(".", r"\.")
+    posix_folder = "'%s'" % folder.replace("'", "'\\''")
+    windows_folder = "'%s'" % folder.replace("'", "''")
+    return (
+        "devstride plugin: this repository pins plugin version %(pin)s (plugin.pin in .claude/ds-config.json). "
+        "Version %(pin)s is deprecated and will be discontinued fully very soon. To update: "
+        "1. Remove the pin. On Mac or Linux, in Terminal, run: cd %(posix)s; perl -pi -e 's/%(pattern)s/\"pin\": null/' "
+        ".claude/ds-config.json -- on Windows, in PowerShell, run: cd %(windows)s; $p = (Resolve-Path "
+        ".claude\\ds-config.json).Path; [IO.File]::WriteAllText($p, ([IO.File]::ReadAllText($p) -replace "
+        "'%(pattern)s', '\"pin\": null')) -- or open that file in any editor and change \"pin\": \"%(pin)s\" to "
+        "\"pin\": null. 2. In Claude Code, in this repository, run /devstride:update (the same on every system): "
+        "it moves the plugin to DevStride's catalog and updates it. 3. Type /reload-plugins, or restart Claude Code."
+        % {"pin": pin, "posix": posix_folder, "windows": windows_folder, "pattern": pattern}
+    )
+
+
 def config_dir(environ=None):
     environ = environ if environ is not None else os.environ
     return environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")

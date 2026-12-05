@@ -54,18 +54,51 @@ printf 'claude:%s\n' "$*" >> "$SM_LOG"
 case "$*" in
   --version) echo "${SM_CLAUDE_VERSION:-2.1.330} (Claude Code)" ;;
   "plugin list --json") if [ -f "$SM_STATE/updated" ]; then cat "$SM_STATE/list-after.json"; else cat "$SM_STATE/list-before.json"; fi ;;
-  "plugin marketplace list --json") cat "$SM_STATE/marketplaces.json" ;;
+  "plugin marketplace list --json")
+    [ "${SM_LIST_HANG:-0}" = 1 ] && sleep 20
+    [ "${SM_LIST_HANG_AFTER_ADD:-0}" = 1 ] && [ -f "$SM_STATE/added" ] && sleep 20
+    cat "$SM_STATE/marketplaces.json" ;;
   "plugin marketplace update"*) : ;;
   "plugin marketplace add "*)
+    # What the person's own settings declared at the moment of the add: the move removes its entry first.
+    printf 'user-entry-at-add:%s\n' "$(python3 -c 'import json,sys
+try: print(json.dumps(json.load(open(sys.argv[1])).get("extraKnownMarketplaces",{}).get("devstride")))
+except Exception: print("no-file")' "$CLAUDE_CONFIG_DIR/settings.json")" >> "$SM_LOG"
     [ "${SM_ADD_FAIL:-0}" = 1 ] && exit 1
     [ "${SM_ADD_FAIL:-0}" = late ] && trap 'exit 1' EXIT   # registers, then exits with an error
-    # Claude Code adding the catalog from an address: the machine's registration follows it (F7).
-    python3 - "$4" "$SM_STATE/marketplaces.json" "$CLAUDE_CONFIG_DIR/plugins/known_marketplaces.json" <<'PY'
-import json, sys
-url = sys.argv[1]
-json.dump([{"name": "devstride", "source": "url", "url": url, "installLocation": "/x"}], open(sys.argv[2], "w"))
-json.dump({"devstride": {"source": {"source": "url", "url": url}, "installLocation": "/x"}}, open(sys.argv[3], "w"))
+    [ "${SM_ADD_FAIL:-0}" = silent ] && exit 0             # answers success, registers nothing
+    # Claude Code adding the catalog from an address (F7): refused when the person's or the
+    # administrator's settings declare the catalog with another source; otherwise it writes the
+    # declaration into the scope's settings file (user by default) and the registration follows it.
+    python3 - "$4" "${5:-}" "${6:-}" "$SM_STATE/marketplaces.json" "$CLAUDE_CONFIG_DIR/plugins/known_marketplaces.json" \
+      "$CLAUDE_CONFIG_DIR/settings.json" "${SM_MANAGED:-}" "$PWD" <<'PY' || exit 1
+import json, os, sys
+url, flag, scope, markets, known, user, managed, cwd = sys.argv[1:]
+scope = scope if flag == "--scope" else "user"
+want = {"source": "url", "url": url}
+def entry(path):
+    try:
+        return json.load(open(path)).get("extraKnownMarketplaces", {}).get("devstride")
+    except Exception:
+        return None
+for path in (user, managed):
+    found = entry(path) if path else None
+    if isinstance(found, dict) and found.get("source") != want:
+        print('Cannot add marketplace "devstride": its source doesn\'t match its extraKnownMarketplaces entry in user or managed settings', file=sys.stderr)
+        sys.exit(1)
+target = user if scope == "user" else os.path.join(cwd, ".claude", "settings.local.json")
+try:
+    data = json.load(open(target))
+except Exception:
+    data = {}
+data.setdefault("extraKnownMarketplaces", {})["devstride"] = {"source": want}
+os.makedirs(os.path.dirname(target), exist_ok=True)
+json.dump(data, open(target, "w"))
+json.dump([{"name": "devstride", "source": "url", "url": url, "installLocation": "/x"}], open(markets, "w"))
+json.dump({"devstride": {"source": want, "installLocation": "/x"}}, open(known, "w"))
 PY
+    : > "$SM_STATE/added"
+    [ "${SM_ADD_BREAK_KNOWN:-0}" = 1 ] && printf 'not json' > "$CLAUDE_CONFIG_DIR/plugins/known_marketplaces.json"
     ;;
   "plugin update"*) : > "$SM_STATE/updated" ;;
   *) exit 2 ;;
@@ -221,68 +254,94 @@ mk l1 project catalog; publish ok
 L1="$(CLAUDE_PLUGIN_ROOT="$PLUGIN" python3 "$HELPER" latest)"; L1S="$(CLAUDE_PLUGIN_ROOT="$PLUGIN" python3 "$HELPER" latest --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["source"])')"
 mk l2 project github; L2="$(SM_LATEST=9.0.5 python3 "$HELPER" latest)"
 [ "$L1/$L1S/$L2" = "9.2.0/$CATALOG/9.0.5" ] && ok "(8) latest follows the registration: the catalog, else the tags" || bad "(8) $L1/$L1S/$L2"
+# (8b) still on GitHub while DevStride serves the plugin: the catalog answers, so a machine on GitHub's
+# last version still hears of newer ones; the tags only when the catalog cannot be read
+switch on; L3="$(SM_LATEST=9.0.5 python3 "$HELPER" latest --json)"
+L4="$(SM_LATEST=9.0.5 python3 "$HELPER" latest --switch off)"
+mv "$WORK/www/v1/claude-plugin/marketplace.json" "$WORK/www/v1/claude-plugin/marketplace.json.away"
+L5="$(SM_LATEST=9.0.5 python3 "$HELPER" latest --switch on)"
+mv "$WORK/www/v1/claude-plugin/marketplace.json.away" "$WORK/www/v1/claude-plugin/marketplace.json"; switch off
+L3V="$(printf '%s' "$L3" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["version"], d["source"])')"
+[ "$L3V/$L4/$L5" = "9.2.0 $CATALOG/9.0.5/9.0.5" ] \
+  && ok "(8b) on GitHub with the switch on, the newest comes from DevStride's catalog; off or unreadable, from the tags" \
+  || bad "(8b) $L3V/$L4/$L5"
 
 # --- when a move may run, and what it writes ---------------------------------------------------
+entry_of() { python3 -c 'import json,sys
+try: print(json.dumps(json.load(open(sys.argv[1]))["extraKnownMarketplaces"]["devstride"],sort_keys=True))
+except Exception: print("absent")' "$1"; }
+WANT_LOCAL="{\"autoUpdate\": true, \"source\": {\"source\": \"url\", \"url\": \"$CATALOG\"}}"
 mk m1; printf '{"permissions":{"allow":["Bash(ls)"]},"extraKnownMarketplaces":{"other":{"source":{"source":"github","repo":"a/b"}}}}' \
   > "$REPO/.claude/settings.local.json"
 OUT="$(helper source --by session)"
 [ "$(get movable)" = True ] && [ "$(get registration)" = github ] && ok "(9) source: an eligible GitHub install is movable; nothing written" || bad "(9) $OUT"
 switch on; : > "$WORK/requests"; OUT="$(helper move-source --by session)"
 KEPT="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["permissions"]["allow"][0], sorted(d["extraKnownMarketplaces"]))' "$REPO/.claude/settings.local.json")"
-if [ "$(get result)" = declared ] && [ "$(declared)" = "{\"source\": {\"source\": \"url\", \"url\": \"$CATALOG\"}}" ] \
+if [ "$(get result)" = moved ] && [ "$(get autoUpdate)" = True ] && [ "$(declared)" = "$WANT_LOCAL" ] \
    && [ "$KEPT" = "Bash(ls) ['devstride', 'other']" ] && never_removed && grep -q '^/v1/claude-plugin/source-move$' "$WORK/requests" \
-   && ! grep -q 'marketplace add\|marketplace update' "$SM_LOG" && [ ! -e "$CLAUDE_CONFIG_DIR/settings.json" ]; then
-  ok "(10) the move writes only the devstride declaration, keeps every other key, reads the switch from the target's host"
+   && grep -q "marketplace add $CATALOG --scope local" "$SM_LOG" && [ ! -e "$CLAUDE_CONFIG_DIR/settings.json" ] \
+   && [ "$(CLAUDE_PLUGIN_ROOT="$PLUGIN" python3 "$CLASSIFIER" classify)" = devstride ]; then
+  ok "(10) a project install moves at once through the add (--scope local), with Claude Code's own updates on; every other key kept"
 else bad "(10) $OUT kept=$KEPT declared=$(declared)"; fi
-SUM1="$(cksum < "$REPO/.claude/settings.local.json")"; OUT="$(helper move-source --by session)"
-[ "$(get wrote)" = unchanged ] && [ "$SUM1" = "$(cksum < "$REPO/.claude/settings.local.json")" ] && ok "(11) a second run changes nothing" || bad "(11) $OUT"
-# Claude Code reads the local declaration at the next start; once registered from DevStride, nothing
-python3 - "$SM_STATE/marketplaces.json" "$CLAUDE_CONFIG_DIR/plugins/known_marketplaces.json" "$CATALOG" <<'PY'
-import json, sys
-json.dump([{"name": "devstride", "source": "url", "url": sys.argv[3], "installLocation": "/x"}], open(sys.argv[1], "w"))
-json.dump({"devstride": {"source": {"source": "url", "url": sys.argv[3]}}}, open(sys.argv[2], "w"))
-PY
 : > "$WORK/requests"; OUT="$(helper move-source --by session)"
-[ "$(get result)" = already ] && [ ! -s "$WORK/requests" ] && ok "(11b) a machine registered from DevStride is already moved: no switch read" || bad "(11b) $OUT"
+[ "$(get result)" = already ] && [ ! -s "$WORK/requests" ] && ok "(11) a machine registered from DevStride is already moved: no switch read" || bad "(11) $OUT"
 mk m2; switch off; OUT="$(helper move-source --by session)"
 [ "$(get result)" = switch-off ] && [ ! -e "$REPO/.claude/settings.local.json" ] && ok "(12) the switch off → nothing written" || bad "(12) $OUT"
 switch on
 mk m3; printf '{}' > "$REPO/.claude/settings.local.json"; "$REAL_GIT" -C "$REPO" add -f .claude/settings.local.json
-OUT="$(helper move-source --by session)"; R3="$(get reason):$(get why)"
+OUT="$(helper move-source --by session)"; R3="$(get reason):$(get why):$(get notice.kind)"
 mk m4; ln -s "$CASE/elsewhere.json" "$REPO/.claude/settings.local.json"; printf '{}' > "$CASE/elsewhere.json"
-OUT="$(helper move-source --by session)"; R4="$(get reason):$(get why)"
+OUT="$(helper move-source --by session)"; R4="$(get reason):$(get why)"; L4="$(get notice.line)"
 mk m5; printf '{not json' > "$REPO/.claude/settings.local.json"; OUT="$(helper move-source --by session)"; R5="$(get reason):$(get why)"
-mk m6; rm "$REPO/.gitignore"; OUT="$(helper move-source --by session)"; R6="$(get reason):$(get why)"
-if [ "$R3" = "settings-unsafe:it is not ignored by git" ] && [ "$R4" = "settings-unsafe:it is a link" ] \
-   && [ "$R5" = "settings-unsafe:it is not valid JSON" ] && [ "$R6" = "settings-unsafe:it is not ignored by git" ]; then
-  ok "(13) a tracked file, a link, bad JSON and an unignored file are refused, nothing written"
-else bad "(13) $R3 | $R4 | $R5 | $R6"; fi
-mk m7 user; OUT="$(helper move-source --by session)"; R7="$(get reason)"
-OUT="$(helper move-source --by person)"; R7b="$(get result)"; grep -q "marketplace add $CATALOG" "$SM_LOG" && R7f=add || R7f=no-add
-[ -e "$CLAUDE_CONFIG_DIR/settings.json" ] && R7f="$R7f+wrote"
-mk m8 managed; OUT="$(helper move-source --by person)"; R8="$(get reason)"
-[ "$R7/$R7b/$R7f/$R8" = "user-scope/moved/add/managed-install" ] \
-  && ok "(14) a user install moves only when the person asks (the catalog added from DevStride); a managed one never" || bad "(14) $R7/$R7b/$R7f/$R8"
-# (14b) the person's own settings declare the catalog: they decide (F3), so their entry changes and
-# the catalog is added from DevStride's address in one step; the repository's local file is untouched
-mk m8b; printf '{"theme":"dark","extraKnownMarketplaces":{"devstride":{"source":{"source":"github","repo":"devstride/claude-plugin"}}}}' > "$CLAUDE_CONFIG_DIR/settings.json"
+if [ "$R3" = "settings-unsafe:it is tracked by git:fix" ] && [ "$R4" = "settings-unsafe:it is a link" ] \
+   && [ "$R5" = "settings-unsafe:it is not valid JSON" ] && ! grep -q 'marketplace add' "$WORK"/m3/calls "$WORK"/m4/calls "$WORK"/m5/calls \
+   && printf '%s' "$L4" | grep -q "remove the devstride entry under extraKnownMarketplaces in the file it points to, then run: claude plugin marketplace add $CATALOG --scope local"; then
+  ok "(13) a tracked file, a link and bad JSON are refused with their exact fix, nothing written"
+else bad "(13) $R3 | $R4 | $R5 | $L4"; fi
+# (13b) a personal file git does not ignore is ignored through the clone's own exclude file, never a committed one
+mk m6; rm "$REPO/.gitignore"; OUT="$(helper move-source --by session)"
+EXCL="$("$REAL_GIT" -C "$REPO" rev-parse --git-path info/exclude)"; case "$EXCL" in /*) ;; *) EXCL="$REPO/$EXCL" ;; esac
+if [ "$(get result)" = moved ] && grep -qx '/.claude/settings.local.json' "$EXCL" && [ ! -e "$REPO/.gitignore" ] \
+   && [ -z "$("$REAL_GIT" -C "$REPO" status --porcelain --untracked-files=all -- .claude/settings.local.json)" ]; then
+  ok "(13b) an unignored personal file is excluded through .git/info/exclude, and the move goes ahead"
+else bad "(13b) $OUT | $(cat "$EXCL" 2>/dev/null)"; fi
+mk m6b; printf '!/.claude/settings.local.json\n' > "$REPO/.gitignore"; OUT="$(helper move-source --by session)"; R6b="$(get result)/$(get reason)"
+OUT="$(helper move-source --by session)"; R6c="$(get result)/$(get reason)"
+EXCL="$("$REAL_GIT" -C "$REPO" rev-parse --git-path info/exclude)"; case "$EXCL" in /*) ;; *) EXCL="$REPO/$EXCL" ;; esac
+if [ "$R6b/$R6c" = "failed/exclude-failed/failed/exclude-failed" ] && [ "$(get notice.kind)" = fix ] && [ "$(grep -cx '/.claude/settings.local.json' "$EXCL")" = 1 ] \
+   && ! grep -q 'marketplace add' "$SM_LOG"; then
+  ok "(13c) a project rule that un-ignores the personal file stops the move before any change, and is never appended twice"
+else bad "(13c) $R6b/$R6c | $(cat "$EXCL")"; fi
+# (14) a machine-wide install moves at session start (owner decision): the add at user scope; managed never
+mk m7 user; OUT="$(helper move-source --by session)"; R7="$(get result)"
+grep -q "marketplace add $CATALOG\$" "$SM_LOG" && R7f=add || R7f=no-add
+R7e="$(entry_of "$CLAUDE_CONFIG_DIR/settings.json")"
+mk m8 managed; OUT="$(helper move-source --by person)"; R8="$(get reason):$(get notice.kind)"
+if [ "$R7/$R7f/$R8" = "moved/add/managed-install:fix" ] && [ "$R7e" = "$WANT_LOCAL" ] && [ ! -e "$REPO/.claude/settings.local.json" ]; then
+  ok "(14) a machine-wide install moves at session start (added at user scope, updates on); a managed one never"
+else bad "(14) $R7/$R7f/$R8 | $R7e"; fi
+# (14b) the person's own settings declare the catalog: they decide (F3). Their entry is removed first,
+# so a move stopped part-way leaves nothing naming either source; the add writes the declaration;
+# their other keys come back, with Claude Code's own updates on
+mk m8b; printf '{"theme":"dark","extraKnownMarketplaces":{"devstride":{"source":{"source":"github","repo":"devstride/claude-plugin"},"autoUpdate":false,"note":"mine"}}}' > "$CLAUDE_CONFIG_DIR/settings.json"
 OUT="$(helper move-source --by session)"
-U="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["theme"], d["extraKnownMarketplaces"]["devstride"]["source"]["url"])' "$CLAUDE_CONFIG_DIR/settings.json" 2>/dev/null)"
-if [ "$(get result)" = moved ] && [ "$U" = "dark $CATALOG" ] && grep -q "marketplace add $CATALOG" "$SM_LOG" \
-   && [ ! -e "$REPO/.claude/settings.local.json" ] && never_removed; then
-  ok "(14b) the person's own declaration is changed and the catalog added again from DevStride; nothing else written"
-else bad "(14b) $OUT | $U"; fi
-# (14c) the add fails: the person's own entry is put back, so their settings and the registration
-# still agree and the plugin keeps loading (F3); a linked settings file is refused, said once
+U="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); e=d["extraKnownMarketplaces"]["devstride"]; print(d["theme"], e["source"]["url"], e["autoUpdate"], e["note"])' "$CLAUDE_CONFIG_DIR/settings.json" 2>/dev/null)"
+if [ "$(get result)" = moved ] && [ "$U" = "dark $CATALOG True mine" ] && grep -qx 'user-entry-at-add:null' "$SM_LOG" \
+   && grep -q "marketplace add $CATALOG\$" "$SM_LOG" && [ ! -e "$REPO/.claude/settings.local.json" ] && never_removed; then
+  ok "(14b) the person's entry is removed, the catalog added from DevStride, their other keys merged back with updates on"
+else bad "(14b) $OUT | $U | $(grep user-entry "$SM_LOG")"; fi
+# (14c) the add fails: the person's own entry is put back, so the plugin keeps loading (F3); a linked
+# settings file that declares the catalog is refused, with its exact fix
 mk m8c; ORIG='{"theme":"dark","extraKnownMarketplaces":{"devstride":{"source":{"source":"github","repo":"devstride/claude-plugin"}}}}'
 printf '%s' "$ORIG" > "$CLAUDE_CONFIG_DIR/settings.json"; OUT="$(SM_ADD_FAIL=1 helper move-source --by session)"
 BACK="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["extraKnownMarketplaces"]["devstride"]["source"]["source"])' "$CLAUDE_CONFIG_DIR/settings.json")"
+R8c="$(get result)/$(get wrote)/$(get reason)/$(get notice.kind)"
 mk m8d; printf '%s' "$ORIG" > "$CASE/dotfiles-settings.json"; ln -s "$CASE/dotfiles-settings.json" "$CLAUDE_CONFIG_DIR/settings.json"
-OUT2="$(helper move-source --by session)"; R8d="$(printf '%s' "$OUT2" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["reason"], d["why"])')"
-if [ "$(get result)/$(get wrote)/$BACK" = "failed/restored/github" ] && [ "$R8d" = "settings-unsafe it is a link" ] \
+OUT2="$(helper move-source --by session)"; R8d="$(printf '%s' "$OUT2" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["reason"], d["why"], d["notice"]["kind"])')"
+if [ "$R8c/$BACK" = "failed/restored/marketplace-add-failed/ask/github" ] && [ "$R8d" = "settings-unsafe it is a link fix" ] \
    && [ ! -e "$REPO/.claude/settings.local.json" ]; then
-  ok "(14c) a failed add puts the person's entry back; a linked settings file that declares the catalog is refused"
-else bad "(14c) $OUT | $BACK | $R8d"; fi
+  ok "(14c) a failed add puts the person's entry back and asks again; a linked settings file is refused with its fix"
+else bad "(14c) $R8c/$BACK | $R8d"; fi
 mk m8e; printf '%s' "$ORIG" > "$CLAUDE_CONFIG_DIR/settings.json"; OUT="$(SM_ADD_FAIL=late helper move-source --by session)"
 NOW_URL="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["extraKnownMarketplaces"]["devstride"]["source"].get("url"))' "$CLAUDE_CONFIG_DIR/settings.json")"
 mk m8f; printf '{"extraKnownMarketplaces":{"devstride":null}}' > "$CLAUDE_CONFIG_DIR/settings.json"; OUT2="$(SM_ADD_FAIL=1 helper move-source --by session)"
@@ -290,41 +349,113 @@ NULL_BACK="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["ex
 if [ "$(get result)" = moved ] && [ "$NOW_URL" = "$CATALOG" ] && [ "$NULL_BACK" = None ]; then
   ok "(14d) an add that registered and then failed counts as moved; an empty entry is put back as it was"
 else bad "(14d) $OUT | $NOW_URL | $OUT2 | $NULL_BACK"; fi
+# (14e) the administrator's managed settings name GitHub: Claude Code refuses the add (F7); never a
+# false success, and the fix is said; (14f) an add that answers success but registers nothing is a failure
+mk m8g; printf '%s' '{"extraKnownMarketplaces":{"devstride":{"source":{"source":"github","repo":"devstride/claude-plugin"}}}}' > "$CASE/managed.json"
+OUT="$(SM_MANAGED="$CASE/managed.json" helper move-source --by session)"; R8g="$(get result)/$(get reason)/$(get notice.kind)"
+L8g="$(get notice.line)"; E8g="$(entry_of "$REPO/.claude/settings.local.json")"
+mk m8h; OUT2="$(SM_ADD_FAIL=silent helper move-source --by session)"
+R8h="$(printf '%s' "$OUT2" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["result"], d["reason"], d["notice"]["kind"])')"
+# (14g) the add ran but Claude Code's record cannot be read afterwards: never 'moved', never a GitHub
+# entry put back beside an unknown registration, and the one command that finishes it is said
+mk m8j; printf '%s' "$ORIG" > "$CLAUDE_CONFIG_DIR/settings.json"; OUT4="$(SM_ADD_BREAK_KNOWN=1 helper move-source --by session)"
+R8j="$(printf '%s' "$OUT4" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["result"], d["reason"], d["notice"]["kind"], "marketplace add" in d["notice"]["line"])')"
+E8j="$(entry_of "$CLAUDE_CONFIG_DIR/settings.json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["source"]["source"])')"
+# (14f) the add switched the machine but Claude Code stops answering afterwards: still moved, never
+# rolled back (a GitHub entry beside a DevStride registration would unload the plugin, F3)
+mk m8i; printf '%s' "$ORIG" > "$CLAUDE_CONFIG_DIR/settings.json"
+OUT3="$(SM_LIST_HANG_AFTER_ADD=1 helper move-source --by session --switch on --total-timeout 10)"
+R8i="$(printf '%s' "$OUT3" | python3 -c 'import json,sys; print(json.load(sys.stdin)["result"])')/$(entry_of "$CLAUDE_CONFIG_DIR/settings.json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["source"]["source"])')"
+if [ "$R8i" = "moved/url" ] && [ "$R8j/$E8j" = "failed registration-unknown fix True/url" ] && [ "$R8g" = "failed/managed-settings/fix" ] && [ "$E8g" = absent ] && printf '%s' "$L8g" | grep -q "administrator's managed settings" \
+   && [ "$R8h" = "failed not-moved ask" ]; then
+  ok "(14e) a refusal from managed settings is a failure with its fix, never 'moved'; a silent add that moves nothing asks again; a slow answer after a good add is still moved"
+else bad "(14e) $R8i | $R8j/$E8j | $R8g | $E8g | $L8g | $R8h"; fi
+# (14h) a catalog registered from GitHub pinned to one tag is left as it is, its pin named; one that
+# cannot be identified points to doctor, never to an add
+mk m8k; python3 - "$SM_STATE/marketplaces.json" <<'PY'
+import json, sys
+json.dump([{"name": "devstride", "source": "github", "repo": "devstride/claude-plugin", "ref": "devstride--v5.8.0", "installLocation": "/m"}], open(sys.argv[1], "w"))
+PY
+OUT="$(helper move-source --by session --switch on)"; L8k="$(get notice.line)"
+mk m8l; printf '[]' > "$SM_STATE/marketplaces.json"; OUT="$(helper move-source --by session --switch on)"; L8l="$(get notice.line)"
+if printf '%s' "$L8k" | grep -q 'pinned to devstride--v5.8.0' && printf '%s' "$L8l" | grep -q 'Run /devstride:doctor' \
+   && ! printf '%s' "$L8l" | grep -q 'marketplace add'; then
+  ok "(14h) a catalog pinned to a tag names its pin; one that cannot be identified points to doctor"
+else bad "(14h) $L8k | $L8l"; fi
 mk m9 project github '{"plugin":{"autoUpdate":true,"pin":"9.1.0"}}'; OUT="$(helper move-source --by session)"; R9="$(get reason):$(get pinCatalog)"
-mk m10; OUT="$(SM_CLAUDE_VERSION=2.1.100 helper move-source --by session)"; R10="$(get reason):$(get minimum)"
-mk m11 project github '{"plugin":{"autoUpdate":false}}'; OUT="$(helper move-source --by session)"; R11="$(get reason)"
-OUT="$(helper source --by person)"; R11b="$(get movable)"
-if [ "$R9" = "repository-pinned:$BASE/v1/claude-plugin/releases/9.1.0/marketplace.json" ] && [ "$R10" = "claude-code-too-old:2.1.224" ] \
-   && [ "$R11/$R11b" = "autoupdate-off/True" ]; then
-  ok "(15) a pinned repository (its one-version address named), an old Claude Code and autoUpdate off are held"
+mk m10; OUT="$(SM_CLAUDE_VERSION=2.1.100 helper move-source --by session)"; R10="$(get reason):$(get minimum):$(get notice.kind)"
+mk m11 project github '{"plugin":{"autoUpdate":false}}'; OUT="$(helper move-source --by session)"; R11="$(get result)"
+mk m11b project github '{}'; OUT="$(helper move-source --by session)"; R11b="$(get result)"
+if [ "$R9" = "repository-pinned:$BASE/v1/claude-plugin/releases/9.1.0/marketplace.json" ] && [ "$R10" = "claude-code-too-old:2.1.224:fix" ] \
+   && [ "$R11/$R11b" = "moved/moved" ]; then
+  ok "(15) a pinned repository and an old Claude Code are held; automatic updates off or no plugin block moves (owner decision)"
 else bad "(15) $R9 | $R10 | $R11/$R11b"; fi
-mk m12; mkdir -p "$CASE/older-repo"; python3 - "$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json" "$CASE/older-repo" <<'PY'
+# (15a) a pin older than the catalog's oldest release (6.0.0) is held with the ending notice and its
+# steps, never with an address for that version, which does not exist
+mk m9b project github '{"plugin":{"autoUpdate":true,"pin":"5.8.0"}}'; OUT="$(helper move-source --by session)"
+R9b="$(get reason):$(get retiredPin):$(get pinCatalog):$(get notice.kind)"; L9b="$(get notice.line)"
+if [ "$R9b" = "repository-pinned:5.8.0:None:fix" ] && printf '%s' "$L9b" | grep -q 'Version 5.8.0 is deprecated and will be discontinued fully very soon' \
+   && printf '%s' "$L9b" | grep -qF "cd '$REPO'; perl -pi -e" && printf '%s' "$L9b" | grep -qF 'Resolve-Path .claude\ds-config.json' \
+   && ! printf '%s' "$L9b" | grep -qE 'releases/|marketplace add'; then
+  ok "(15a) a 5.8.0 pin is held with the ending notice and the Mac/Linux and Windows steps, no address for 5.8.0"
+else bad "(15a) $R9b | $L9b"; fi
+# (15b) the claude command missing, or not answering, each has its own reason, never "another source"
+mk m10b; PY3="$(command -v python3)"; mkdir -p "$CASE/nobin"; ln -s "$REAL_GIT" "$CASE/nobin/git"
+OUT="$(PATH="$CASE/nobin:/usr/bin:/bin" CLAUDE_PLUGIN_ROOT="$PLUGIN" "$PY3" "$HELPER" move-source --by session --switch on --root "$PLUGIN" --repo "$REPO" 2>/dev/null)"
+R10b="$(get result)/$(get reason)/$(get notice.kind)"; L10b="$(get notice.line)"
+T0="$(date +%s)"; OUT="$(SM_LIST_HANG=1 helper move-source --by session --switch on --total-timeout 3)"; T1="$(date +%s)"
+R10c="$(get result)/$(get reason)/$(get notice.kind)"
+if [ "$R10b" = "held/claude-missing/fix" ] && printf '%s' "$L10b" | grep -q 'not on this machine.s PATH' \
+   && [ "$R10c" = "held/claude-unresponsive/ask" ] && [ $((T1 - T0)) -le 10 ]; then
+  ok "(15b) a missing claude command and one that does not answer each say so, not 'another source'"
+else bad "(15b) $R10b | $L10b | $R10c in $((T1 - T0))s"; fi
+mk m12; mkdir -p "$CASE/older-repo" "$CASE/bridge-repo"; python3 - "$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json" "$CASE/older-repo" <<'PY'
 import json, sys
 d = json.load(open(sys.argv[1])); d["plugins"]["ds@devstride"] = [{"scope": "project", "projectPath": sys.argv[2], "version": "5.0.0"}]
 json.dump(d, open(sys.argv[1], "w"))
 PY
-OUT="$(helper move-source --by session)"
-if [ "$(get reason)" = older-install-elsewhere ] && [ "$(get where)" = "[\"$CASE/older-repo\"]" ] && [ ! -e "$REPO/.claude/settings.local.json" ]; then
-  ok "(16) an older install elsewhere on the machine holds the move, naming that repository"
+OUT="$(helper move-source --by session)"; L12="$(get notice.line)"
+if [ "$(get reason)" = older-install-elsewhere ] && [ "$(get where)" = "[\"$CASE/older-repo\"]" ] && [ ! -e "$REPO/.claude/settings.local.json" ] \
+   && printf '%s' "$L12" | grep -q "in $CASE/older-repo, run: claude plugin update ds@devstride --scope project"; then
+  ok "(16) a copy before 6.0.0 elsewhere on the machine holds the move, naming that repository and the command to run there"
 else bad "(16) $OUT"; fi
+python3 - "$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json" "$CASE/bridge-repo" <<'PY'
+import json, sys  # a copy at 6.x elsewhere carries the move itself (F16): it holds nothing back
+d = json.load(open(sys.argv[1])); d["plugins"]["ds@devstride"] = [{"scope": "project", "projectPath": sys.argv[2], "version": "6.1.0"}]
+json.dump(d, open(sys.argv[1], "w"))
+PY
+OUT="$(helper move-source --by session)"
+[ "$(get result)" = moved ] && ok "(16a) a copy at 6.0.0 or later elsewhere, though older than this one, does not hold the move" || bad "(16a) $OUT"
 mk m12b; python3 - "$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json" "$CASE/deleted-repo" "$CASE/unmounted/repo" <<'PY'
 import json, sys
 d = json.load(open(sys.argv[1])); d["plugins"]["ds@devstride"] = [{"scope": "project", "projectPath": sys.argv[2], "version": "5.0.0"}]
 json.dump(d, open(sys.argv[1], "w"))
 PY
 FIXTURE=$?; OUT="$(helper move-source --by session)"
-python3 - "$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json" "$CASE/unmounted/repo" <<'PY'
+mk m12c; python3 - "$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json" "$CASE/unmounted/repo" <<'PY'
 import json, sys
 d = json.load(open(sys.argv[1])); d["plugins"]["ds@devstride"] = [{"scope": "project", "projectPath": sys.argv[2], "version": "5.0.0"}]
 json.dump(d, open(sys.argv[1], "w"))
 PY
-FIXTURE2=$?; rm -f "$REPO/.claude/settings.local.json"; OUT2="$(helper move-source --by session)"
-if [ "$FIXTURE/$FIXTURE2" = 0/0 ] && [ "$(get reason)" != older-install-elsewhere ] && [ "$(get result)" = declared ] \
+FIXTURE2=$?; OUT2="$(helper move-source --by session)"
+if [ "$FIXTURE/$FIXTURE2" = 0/0 ] && [ "$(get reason)" != older-install-elsewhere ] && [ "$(get result)" = moved ] \
    && [ "$(printf '%s' "$OUT2" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("reason"))')" = older-install-elsewhere ]; then
   ok "(16b) an older install recorded for a folder since deleted does not hold the move; one on a disk not mounted still does"
 else bad "(16b) $FIXTURE/$FIXTURE2 | $OUT | $OUT2"; fi
+# (16c) a linked worktree of the repository the install is recorded in moves too, writing its own personal file
+mk m13; "$REAL_GIT" -C "$REPO" -c user.email=t@t -c user.name=t commit -q --allow-empty -m init
+"$REAL_GIT" -C "$REPO" worktree add -q "$CASE/linked" 2>/dev/null; LINKED="$(cd "$CASE/linked" && pwd -P)"
+OUT="$(CLAUDE_PLUGIN_ROOT="$PLUGIN" python3 "$HELPER" move-source --by person --root "$PLUGIN" --repo "$LINKED" 2>/dev/null)"
+if [ "$(get result)" = moved ] && [ "$(entry_of "$LINKED/.claude/settings.local.json")" = "$WANT_LOCAL" ]; then
+  ok "(16c) /devstride:update in a linked worktree of the install's repository moves the machine"
+else bad "(16c) $OUT"; fi
 for f in "$WORK"/m*/calls; do grep -qE 'marketplace remove|plugin uninstall' "$f" && bad "(17) a move ran $f"; done
 ok "(17) no move ever removes a catalog or uninstalls"
+# (17b) /devstride:update moves first, then updates from DevStride in the same run
+mk m14 user; publish ok; OUT="$(helper apply --allow-source-move)"
+if [ "$(get status)" = updated ] && [ "$(get sourceMove.result)" = moved ] && [ "$(get sourceMove.notice.kind)" = told ] && [ "$(get diskAfter)" = 9.2.0 ]; then
+  ok "(17b) one yes (/devstride:update) moves a GitHub install and updates it from DevStride's catalog"
+else bad "(17b) $OUT"; fi
 
 # --- what the session-start check does and says -------------------------------------------------
 # hk NAME [CONFIG]: an install of this working copy, loaded from Claude Code's plugin cache.
@@ -351,28 +482,91 @@ if [ $RC -eq 0 ] && [ -z "$OUT" ] && ! grep -qE 'claude:' "$SM_LOG" && [ ! -e "$
    && [ "$(record pluginSource)" = github ]; then
   ok "(18) switch off: nothing said, nothing written, no call to Claude Code"
 else bad "(18) rc=$RC out=$OUT calls=$(cat "$SM_LOG")"; fi
-hk h2; switch on; OUT="$(hook)"; OUT2="$(hook)"
+prompt() { printf '{"session_id":"%s","cwd":"%s","prompt":"%s"}' "$1" "$REPO" "$2" \
+  | CLAUDE_PLUGIN_ROOT="$PLUGIN" python3 "$PLUGIN/hooks/session-runtime.py" prompt; }
+age() {  # age(FIELD, SECONDS): the record's sourceMove FIELD moved that far into the past
+  KEY="$(printf '%s' "$REPO" | python3 -c 'import hashlib,sys; print(hashlib.sha1(sys.stdin.read().encode()).hexdigest()[:12])')"
+  python3 - "$XDG_CACHE_HOME/devstride-plugin/repo-$KEY.json" "$1" "$2" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1])); d["sourceMove"][sys.argv[2]] -= int(sys.argv[3]); json.dump(d, open(sys.argv[1], "w"))
+PY
+}
+hk h2; switch on; OUT="$(hook)"; : > "$WORK/requests"; OUT2="$(hook)"; P1="$(prompt s1 hello)"; P2="$(prompt s1 again)"
+if printf '%s' "$OUT" | grep -q 'now gets the devstride plugin from DevStride instead of GitHub, and Claude Code keeps it up to date by itself' \
+   && printf '%s' "$OUT" | grep -q 'To go back to GitHub, .*claude plugin marketplace add devstride/claude-plugin --scope local' \
+   && [ -z "$OUT2" ] && ! grep -q source-move "$WORK/requests" && [ "$(record pluginSource)" = devstride ] \
+   && printf '%s' "$P1" | grep -q 'now gets the devstride plugin from DevStride.*Tell the user so' && [ -z "$P2" ]; then
+  ok "(19) switch on: a project install is moved at session start and the person told once, with how to undo it"
+else bad "(19) out=$OUT | $OUT2 | $P1 | $P2"; fi
+hk h2b '{"plugin":{"autoUpdate":false}}'
+python3 - "$SM_STATE" "$CLAUDE_CONFIG_DIR" "$PLUGIN" <<'PY'
+import json, os, sys  # the same copy installed machine-wide, in a repository with automatic updates off
+state, config, plugin = sys.argv[1:]
+row = {"id": "devstride@devstride", "version": "9.1.0", "scope": "user", "enabled": True, "installPath": plugin}
+json.dump([row], open(os.path.join(state, "list-before.json"), "w"))
+json.dump({"version": 2, "plugins": {"devstride@devstride": [{"scope": "user", "version": "9.1.0", "installPath": plugin}]}},
+          open(os.path.join(config, "plugins", "installed_plugins.json"), "w"))
+PY
+OUT="$(hook)"
+if printf '%s' "$OUT" | grep -q 'now gets the devstride plugin from DevStride' && [ "$(record pluginSource)" = devstride ] \
+   && grep -q "marketplace add $CATALOG\$" "$SM_LOG"; then
+  ok "(19b) a machine-wide install in a repository with automatic updates off is moved at session start too"
+else bad "(19b) $OUT"; fi
+# (19c) a session outside any repository: the notice reaches the person at the first prompt too
+hk h2c; python3 - "$SM_STATE" "$CLAUDE_CONFIG_DIR" "$PLUGIN" <<'PY'
+import json, os, sys
+state, config, plugin = sys.argv[1:]
+row = {"id": "devstride@devstride", "version": "9.1.0", "scope": "user", "enabled": True, "installPath": plugin}
+json.dump([row], open(os.path.join(state, "list-before.json"), "w"))
+json.dump({"version": 2, "plugins": {"devstride@devstride": [{"scope": "user", "version": "9.1.0", "installPath": plugin}]}},
+          open(os.path.join(config, "plugins", "installed_plugins.json"), "w"))
+PY
+PLAIN="$CASE/plain"; mkdir -p "$PLAIN"; PLAIN="$(cd "$PLAIN" && pwd -P)"
+OUT="$(printf '{"cwd":"%s"}' "$PLAIN" | CLAUDE_PLUGIN_ROOT="$PLUGIN" bash "$PLUGIN/hooks/version-check.sh" 2>/dev/null)"
+P1="$(printf '{"session_id":"s9","cwd":"%s","prompt":"hello"}' "$PLAIN" | CLAUDE_PLUGIN_ROOT="$PLUGIN" python3 "$PLUGIN/hooks/session-runtime.py" prompt)"
+if printf '%s' "$OUT" | grep -q 'now gets the devstride plugin from DevStride' && printf '%s' "$P1" | grep -q 'now gets the devstride plugin from DevStride.*Tell the user'; then
+  ok "(19c) outside a repository, the move is made and the person told at the first prompt"
+else bad "(19c) $OUT | $P1"; fi
+hk h3 '{"plugin":{"autoUpdate":true,"pin":"9.1.0"}}'; switch on; rm -f "$XDG_CACHE_HOME/devstride-plugin/source-move.json"
+OUT="$(hook)"; OUT2="$(hook)"; age notifiedAt 691200; OUT3="$(hook)"
+if printf '%s' "$OUT" | grep -q 'pins version 9.1.0.*claude plugin marketplace add' && [ -z "$OUT2" ] && [ "$OUT3" = "$OUT" ] \
+   && [ "$(record sourceMove.reason)" = repository-pinned ] && [ "$(record sourceMove.kind)" = fix ]; then
+  ok "(20) a reason only the person can fix is said with its fix, not at the next start, and again a week later"
+else bad "(20) $OUT | $OUT2 | $OUT3"; fi
+P1="$(prompt s1 hello)"; P2="$(prompt s1 again)"; P3="$(prompt s2 '/loop 5m x')"
+if printf '%s' "$P1" | grep -q 'pins version 9.1.0.*Tell the user so in one short line' && ! printf '%s' "$P2$P3" | grep -q 'pins version'; then
+  ok "(21) the first prompt passes the fix on once; never again in that week, never on a loop prompt"
+else bad "(21) $P1 | $P2 | $P3"; fi
+# (21a) a 5.8.0 pin: the session start says the ending notice in full (longer than other lines), and
+# every prompt after it repeats it, not only the first
+hk h3a '{"plugin":{"autoUpdate":true,"pin":"5.8.0"}}'; switch on; rm -f "$XDG_CACHE_HOME/devstride-plugin/source-move.json"
+OUT="$(hook)"; P1="$(prompt s1 hello)"; P2="$(prompt s1 again)"
+if printf '%s' "$OUT" | grep -q 'Version 5.8.0 is deprecated.*3. Type /reload-plugins' && [ "$(record sourceMove.reason)" = repository-pinned ] \
+   && [ -n "$P1" ] && [ "$P1" = "$P2" ] && printf '%s' "$P1" | grep -q 'Version 5.8.0 is deprecated.*every time' \
+   && ! printf '%s' "$OUT$P1" | grep -q 'releases/'; then
+  ok "(21a) a 5.8.0 pin: the session start gives the whole ending notice, and every prompt repeats it"
+else bad "(21a) $OUT | $P1 | $P2"; fi
+# (21b) held on GitHub while DevStride's catalog has a newer version: the move's notice is the one thing
+# said; no update offer competes with it (it would only find GitHub's last version)
+hk h3b; switch on; rm -f "$XDG_CACHE_HOME/devstride-plugin/source-move.json" "$XDG_CACHE_HOME/devstride-plugin/newest.json"
+sed 's/"version":"9.1.0"/"version":"9.3.0"/' "$WORK/www/v1/claude-plugin/marketplace.json" > "$CASE/m.json" && cp "$CASE/m.json" "$WORK/www/v1/claude-plugin/marketplace.json"
+OUT="$(SM_CLAUDE_VERSION=2.1.100 hook)"; P1="$(prompt s1 hello)"; P2="$(prompt s1 again)"
+if printf '%s' "$OUT" | grep -q 'needs Claude Code 2.1.224 or newer' && ! printf '%s' "$OUT" | grep -q 'available' \
+   && [ "$(record result)" = source-held ] && [ "$(record newest)" = 9.3.0 ] \
+   && printf '%s' "$P1" | grep -q 'needs Claude Code' && [ -z "$P2" ]; then
+  ok "(21b) held on GitHub with a newer version on DevStride: the fix is said, no update offered beside it"
+else bad "(21b) $OUT | $(record result) $(record newest) | $P1 | $P2"; fi
+# (21c) moved since (a yes in another session): the held fix no longer applies, and the update is offered again
 python3 - "$CLAUDE_CONFIG_DIR/plugins/known_marketplaces.json" "$CATALOG" <<'PY'
-import json, sys  # Claude Code fetching the declaration at the next session start (F4)
+import json, sys
 json.dump({"devstride": {"source": {"source": "url", "url": sys.argv[2]}}}, open(sys.argv[1], "w"))
 PY
-: > "$WORK/requests"; OUT3="$(hook)"
-if printf '%s' "$OUT" | grep -q 'gets the devstride plugin from DevStride instead of GitHub from its next session start' \
-   && [ -z "$OUT2$OUT3" ] && ! grep -q source-move "$WORK/requests" && [ "$(record pluginSource)" = devstride ]; then
-  ok "(19) switch on: an eligible install is moved and told once; a moved machine reads no switch"
-else bad "(19) out=$OUT | $OUT2 | $OUT3 | $(cat "$WORK/requests")"; fi
-hk h3 '{"plugin":{"autoUpdate":false}}'; switch on; rm -f "$XDG_CACHE_HOME/devstride-plugin/source-move.json"
-OUT="$(hook)"; OUT2="$(hook)"
-if printf '%s' "$OUT" | grep -q 'not turned on automatic plugin updates.*Run /devstride:update' && [ -z "$OUT2" ] \
-   && [ "$(record sourceMove.reason)" = autoupdate-off ]; then
-  ok "(20) a reason it cannot move is said once, not again at the next start"
-else bad "(20) $OUT | $OUT2"; fi
-P1="$(printf '{"session_id":"s1","cwd":"%s","prompt":"hello"}' "$REPO" | CLAUDE_PLUGIN_ROOT="$PLUGIN" python3 "$PLUGIN/hooks/session-runtime.py" prompt)"
-P2="$(printf '{"session_id":"s1","cwd":"%s","prompt":"again"}' "$REPO" | CLAUDE_PLUGIN_ROOT="$PLUGIN" python3 "$PLUGIN/hooks/session-runtime.py" prompt)"
-P3="$(printf '{"session_id":"s2","cwd":"%s","prompt":"/loop 5m x"}' "$REPO" | CLAUDE_PLUGIN_ROOT="$PLUGIN" python3 "$PLUGIN/hooks/session-runtime.py" prompt)"
-if printf '%s' "$P1" | grep -q 'automatic plugin updates.*Tell the user so in one short line' && ! printf '%s' "$P2$P3" | grep -q 'automatic plugin updates'; then
-  ok "(21) the first prompt passes the reason on once; never again, never on a loop prompt"
-else bad "(21) $P1 | $P2 | $P3"; fi
+OUT="$(hook)"; P3="$(prompt s3 hello)"
+if [ "$(record sourceMove.kind)" = None ] && [ "$(record pluginSource)" = devstride ] && ! printf '%s' "$OUT" | grep -q 'needs Claude Code' \
+   && printf '%s' "$P3" | grep -q '9.3.0 is published'; then
+  ok "(21c) once the machine has moved, a held notice is dropped and the update is offered again"
+else bad "(21c) $OUT | $(record sourceMove.kind) $(record pluginSource) | $P3"; fi
+rm -f "$XDG_CACHE_HOME/devstride-plugin/newest.json"
 hk h4; printf '500' > "$WORK/www/v1/claude-plugin/source-move.status"; OUT="$(hook)"; RC=$?
 hk h5; printf '{"move":"ON"}' > "$WORK/www/v1/claude-plugin/source-move"; OUT5="$(hook)"; RC5=$?
 if [ $RC -eq 0 ] && [ $RC5 -eq 0 ] && [ -z "$OUT$OUT5" ] && ! grep -q 'claude:' "$WORK/h4/calls" "$WORK/h5/calls"; then
@@ -382,15 +576,19 @@ hk h6; switch on; rm -f "$XDG_CACHE_HOME/devstride-plugin/source-move.json"
 printf '%s' '{"extraKnownMarketplaces":{"devstride":{"source":{"source":"github","repo":"devstride/claude-plugin"}}}}' > "$CLAUDE_CONFIG_DIR/settings.json"
 OUT="$(SM_ADD_FAIL=1 hook)"; N1="$(grep -c 'marketplace add' "$SM_LOG")"; C1="$(wc -l < "$SM_LOG")"
 OUT2="$(SM_ADD_FAIL=1 hook)"; N2="$(grep -c 'marketplace add' "$SM_LOG")"; C2="$(wc -l < "$SM_LOG")"
-KEY="$(printf '%s' "$REPO" | python3 -c 'import hashlib,sys; print(hashlib.sha1(sys.stdin.read().encode()).hexdigest()[:12])')"
-python3 - "$XDG_CACHE_HOME/devstride-plugin/repo-$KEY.json" <<'PY'
-import json, sys  # the failure recorded 31 minutes ago
-d = json.load(open(sys.argv[1])); d["sourceMove"]["at"] -= 1860; json.dump(d, open(sys.argv[1], "w"))
-PY
-AGED=$?; OUT3="$(SM_ADD_FAIL=1 hook)"; N3="$(grep -c 'marketplace add' "$SM_LOG")"
-if [ "$(record sourceMove.result)" = failed ] && [ "$N1/$N2/$N3" = 1/1/2 ] && [ "$C1" = "$C2" ] && [ "$AGED" = 0 ] && [ -z "$OUT$OUT2$OUT3" ]; then
-  ok "(23) a move that failed is not tried again at a start within 30 minutes, and is tried again after"
-else bad "(23) $(record sourceMove.result) | $N1/$N2/$N3 | $C1/$C2 | $AGED | $OUT | $OUT2 | $OUT3"; fi
+P1="$(prompt s1 hello)"; age at 1860; AGED=$?; OUT3="$(SM_ADD_FAIL=1 hook)"; N3="$(grep -c 'marketplace add' "$SM_LOG")"
+if [ "$(record sourceMove.result)" = failed ] && [ "$N1/$N2/$N3" = 1/1/2 ] && [ "$C1" = "$C2" ] && [ "$AGED" = 0 ] \
+   && printf '%s' "$OUT" | grep -q 'did not finish' && [ "$OUT2" = "$OUT" ] && [ "$OUT3" = "$OUT" ] \
+   && printf '%s' "$P1" | grep -q 'Ask the user once whether to move the plugin to DevStride and update it now: on yes, run /devstride:update'; then
+  ok "(23) a failed move is asked about at every start, tried again only after 30 minutes, and a yes runs /devstride:update"
+else bad "(23) $(record sourceMove.result) | $N1/$N2/$N3 | $C1/$C2 | $AGED | $OUT | $OUT2 | $OUT3 | $P1"; fi
+# (23b) the move ran but Claude Code's record cannot be read afterwards: its fix is said and kept for the first prompt
+hk h7; switch on; rm -f "$XDG_CACHE_HOME/devstride-plugin/source-move.json"
+OUT="$(SM_ADD_BREAK_KNOWN=1 hook)"; P1="$(prompt s7 hello)"
+if printf '%s' "$OUT" | grep -q 'could not confirm where Claude Code now gets it' && [ "$(record sourceMove.kind)" = fix ] \
+   && printf '%s' "$P1" | grep -q 'could not confirm where Claude Code now gets it'; then
+  ok "(23b) a move whose result cannot be read keeps its fix for the person, not cleared as moved"
+else bad "(23b) $OUT | $(record sourceMove.kind) | $P1"; fi
 switch off
 
 exit "$FAIL"

@@ -148,18 +148,20 @@ bootstrap commands on an older copy. Say which rather than assuming it propagate
 ### Pinning
 
 Users hold one repository with `plugin.pin` in its `.claude/ds-config.json`. Pinning the marketplace
-(append `@<tag>` to its source; there is no `--ref` flag) holds every repository on the machine, and
+(adding DevStride's catalog of one release, `https://api.devstride.com/v1/claude-plugin/releases/<version>/marketplace.json`,
+in place of the main one) holds every repository on the machine, and
 **`marketplace remove` uninstalls every plugin that came from that marketplace, in every repository
 and scope, and re-adding it does not bring them back** — so note each row first and reinstall each:
 
 ```bash
 claude plugin list --json                 # note every DevStride row: id, scope, projectPath
 claude plugin marketplace remove devstride
-claude plugin marketplace add devstride/claude-plugin@devstride--v<version>
+claude plugin marketplace add https://api.devstride.com/v1/claude-plugin/releases/<version>/marketplace.json
 claude plugin install <id> --scope <scope>   # once per row: its id and scope, from its projectPath
 ```
 
-Unpinning is the same three commands with the bare `devstride/claude-plugin` as the source.
+Unpinning is the same commands with the main catalog,
+`https://api.devstride.com/v1/claude-plugin/marketplace.json`, as the source.
 
 This is one reason to tag every release: **the tag is the pin**, and an untagged release is one
 nobody can hold still on. Treat tagging as part of publishing rather than a bookkeeping extra —

@@ -39,12 +39,25 @@ The full explanation, with the reason behind each choice, is
 
 ## Install
 
-From the root of each repository you use it in:
+You need Claude Code 2.1.224 or newer. From the root of each repository you use it in:
 
 ```bash
-claude plugin marketplace add devstride/claude-plugin
+claude plugin marketplace add https://api.devstride.com/v1/claude-plugin/marketplace.json
 claude plugin install devstride@devstride --scope project
 ```
+
+The plugin comes from DevStride's own catalog, so a network that filters traffic must allow
+`api.devstride.com` and the download host it redirects to (the documentation site's install page
+names it).
+
+**Then turn on automatic updates for it**, so Claude Code keeps the plugin current by itself: in
+Claude Code run `/plugin`, open Marketplaces, choose `devstride` and enable auto-update, or add
+`"autoUpdate": true` beside its `source` in the `devstride` entry the first command wrote to your
+`~/.claude/settings.json`.
+
+Installed from the public GitHub repository (`devstride/claude-plugin`) before? That copy is being
+retired. The plugin moves your machine to DevStride's catalog by itself at a session start, or when
+you run `/devstride:update`, and tells you when it has.
 
 **Install at project scope — strongly recommended.** It binds the copy to that repository and its
 linked git worktrees:
@@ -114,11 +127,20 @@ You can declare the marketplace and enable the plugin for a whole repository by 
 ```json
 {
   "extraKnownMarketplaces": {
-    "devstride": { "source": { "source": "github", "repo": "devstride/claude-plugin" } }
+    "devstride": {
+      "source": { "source": "url", "url": "https://api.devstride.com/v1/claude-plugin/marketplace.json" },
+      "autoUpdate": true
+    }
   },
   "enabledPlugins": { "devstride@devstride": true }
 }
 ```
+
+`"autoUpdate": true` lets Claude Code keep the plugin current by itself for everyone who clones the
+repository. If your committed file still names the GitHub repository (`"source": "github"`), change
+that entry to the one above and commit it: fresh clones, CI runs and Claude Code on the web read
+this file, and would otherwise keep installing GitHub's retired copy. `/devstride:doctor` reports
+such an entry with the exact replacement; it never edits the file for you.
 
 **This registers and enables the plugin — it does not install it.** Each person still runs
 `claude plugin install devstride@devstride --scope project` once, in the repository. Worth saying out loud in your
@@ -752,7 +774,7 @@ jq -n --slurpfile c .claude/ds-config.json '{config: $c[0], heads: ["develop"], 
 under a committed token budget, with rationale moved to per-skill references loaded only at
 the step that needs them; the full before/after table is in the CHANGELOG.
 
-Current version: **6.3.0** — see [CHANGELOG.md](CHANGELOG.md) for what changed, and
+Current version: **6.4.0** — see [CHANGELOG.md](CHANGELOG.md) for what changed, and
 [RELEASING.md](RELEASING.md) for how releases are cut.
 
 The public repository, `devstride/claude-plugin`, is a published copy written only by the release
@@ -808,7 +830,14 @@ PATCH.
 **Pinning.** To hold one repository on a release, set `plugin.pin` in its `.claude/ds-config.json`:
 this plugin's own updaters then leave that repository's copy alone (Claude Code's marketplace
 auto-update does not read it). Pinning the marketplace itself holds *every* repository on the
-machine: append `@<tag>` to the marketplace source — there is no `--ref` flag.
+machine: add DevStride's catalog of that one release in place of the main one —
+`https://api.devstride.com/v1/claude-plugin/releases/<version>/marketplace.json`, for any release
+from 6.0.0 on. Claude Code's automatic updates then keep that release.
+
+A pin older than 6.0.0 has no catalog of its own: those versions are deprecated and will be
+discontinued fully very soon. While a repository pins one, the plugin tells the person at every
+prompt, with the steps to remove the pin (for Mac or Linux, and for Windows) and run
+`/devstride:update`, even where the update check is switched off.
 
 > **`marketplace remove` also uninstalls every plugin that came from it, in every repository and
 > scope.** Re-adding the marketplace does *not* bring them back. Note each DevStride row
@@ -819,12 +848,14 @@ machine: append `@<tag>` to the marketplace source — there is no `--ref` flag.
 ```bash
 claude plugin list --json                 # note every DevStride row: id, scope, projectPath
 claude plugin marketplace remove devstride
-claude plugin marketplace add devstride/claude-plugin@devstride--v<version>
+claude plugin marketplace add https://api.devstride.com/v1/claude-plugin/releases/<version>/marketplace.json
 claude plugin install <id> --scope <scope>   # once per row: its id and scope, from its projectPath
 ```
 
-Every release is tagged, so any version in the [changelog](CHANGELOG.md) is pinnable. To unpin, run
-the same three commands with the bare `devstride/claude-plugin` as the source. Reload the plugin
+To unpin, run the same commands with the main catalog,
+`https://api.devstride.com/v1/claude-plugin/marketplace.json`, as the source. If `marketplace add`
+is refused because your settings name another source, change the `url` of the `devstride` entry in
+`~/.claude/settings.json` to the new address first, then run it again. Reload the plugin
 afterwards; restart only if reload fails.
 
 ### The plugin tells you when it is behind

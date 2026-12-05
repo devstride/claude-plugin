@@ -24,9 +24,12 @@ plugin data, so the loaded copy writes down what it is:
            plugin than it could, prints ONE context line asking Claude to tell or ask the person:
            once per session per target version (`nudged`), never on a loop or scheduled prompt,
            never with the check switched off, and in a pinning repository only a reload onto
-           the pinned version. Before that, when the session-start check left a line saying why it
-           could not move this machine's plugin to DevStride, the first prompt that is not a loop
-           prompt passes it on once and clears it, so the person is told once, not every session.
+           the pinned version. Before that, when the session-start check left a line about moving
+           this machine's plugin to DevStride, the first prompt that is not a loop prompt passes it
+           on once and clears it: a move made is told, a move a yes would finish is asked (yes runs
+           `/devstride:update`), a fix only the person can make is told with it. The check decides
+           how often a line comes back (a question at every session start, a fix weekly), and while
+           it waits on either no update is offered, since that would only find GitHub's last version.
            It changes nothing itself:
            an update stays the person's own `/devstride:update`, a reload their `/reload-plugins`.
   refresh-newest  the background half of `prompt`: one bounded `update-plugin.py latest` and an
@@ -635,35 +638,82 @@ def nudge_text(result):
     return None, None, None
 
 
-def take_source_notice(top):
-    """(reason, line) the session-start check left for the person when it could not move this
-    machine's plugin to DevStride, taken once: it is cleared from the repository's record on a fresh
-    read, so the person is told once, not at every session. (None, None) when there is none."""
+def source_record_path(top, from_git=True):
+    """The session-start check's record for this repository. It names the record after
+    `git rev-parse --show-toplevel`, which writes forward slashes on Windows too; outside a
+    repository, after the folder exactly as the session reports it."""
+    key = top.replace(os.sep, "/") if from_git else top
+    name = "repo-%s.json" % hashlib.sha1(key.encode()).hexdigest()[:12]
+    return name, os.path.join(cache_dir(), name)
+
+
+def source_move(top, from_git=True):
+    """The record's sourceMove, or {}."""
     if not top:
-        return None, None
-    # The session-start check names the record after `git rev-parse --show-toplevel`, which writes
-    # forward slashes on Windows too.
-    name = "repo-%s.json" % hashlib.sha1(top.replace(os.sep, "/").encode()).hexdigest()[:12]
-    path = os.path.join(cache_dir(), name)
-    value = read_json(path, limit=16384)
+        return {}
+    value = read_json(source_record_path(top, from_git)[1], limit=16384)
     move = value.get("sourceMove") if isinstance(value, dict) else None
-    pending = move.get("pending") if isinstance(move, dict) else None
-    reason = move.get("reason") if isinstance(move, dict) else None
-    if not isinstance(pending, str) or not pending or len(pending) > 1024 \
-            or not isinstance(reason, str) or not re.match(r"^[a-z-]{1,40}$", reason):
+    return move if isinstance(move, dict) else {}
+
+
+def take_source_notice(top, from_git=True):
+    """(kind, line) the session-start check left for the person about moving this machine's plugin
+    to DevStride, taken once: it is cleared from the repository's record on a fresh read, so each
+    line the check says reaches the person once (the check decides how often it says it). (None,
+    None) when there is none."""
+    move = source_move(top, from_git)
+    pending, kind = move.get("pending"), move.get("kind")
+    if not isinstance(pending, str) or not pending or len(pending) > 2048 or kind not in ("told", "ask", "fix"):
         return None, None
+    name, path = source_record_path(top, from_git)
     fresh = read_json(path, limit=16384)
     if not isinstance(fresh, dict) or not isinstance(fresh.get("sourceMove"), dict):
         return None, None
     fresh["sourceMove"] = dict(fresh["sourceMove"], pending=None)
     write_atomic(private_dir(cache_dir()), name, fresh)
-    return reason, pending
+    return kind, pending
 
 
-def source_text(line):
+def source_text(kind, line):
+    unattended = ("If no person is at the keyboard (a scheduled or unattended run), do not ask: carry on and "
+                  "mention it in your final report.")
+    if kind == "ask":
+        return ("%s Ask the user once whether to move the plugin to DevStride and update it now: on yes, run "
+                "/devstride:update and follow its handoff (they then type /reload-plugins); on no, carry on. If you "
+                "are part-way through a multi-step task, finish the step you are on and ask before the next one. %s"
+                % (line, unattended))
     return ("%s Tell the user so in one short line at the start of your reply, with what to run. Then carry on with "
             "their request; if no person is at the keyboard (a scheduled or unattended run), just mention it in your "
             "final report." % line)
+
+
+def retired_pin_text(top, pin):
+    """The context line for a repository pinned below the oldest release DevStride's catalog holds:
+    the version is ending and the exact steps to update, for Claude to show the person at every
+    prompt. None for no repository, no pin, or a pin the catalog holds."""
+    try:
+        if not top or not sources().below_catalog(pin):
+            return None
+        notice = sources().retired_pin_notice(pin, top)
+    except Exception:
+        return None
+    return ("%s Show the user this notice at the start of your reply, every time, with every step and both sets "
+            "of commands exactly as written (they may ask you to make the change for them). Then carry on with "
+            "their request. If no person is at the keyboard (a scheduled or unattended run), put it in your "
+            "final report instead." % notice)
+
+
+def source_held(top, from_git=True):
+    """True while this machine is still on GitHub and the session-start check is asking the person to
+    move it to DevStride, or naming a fix only they can make: an update offer then only leads back to
+    GitHub's last version."""
+    if not top:
+        return False
+    value = read_json(source_record_path(top, from_git)[1], limit=16384)
+    if not isinstance(value, dict) or value.get("pluginSource") != "github":
+        return False
+    move = value.get("sourceMove")
+    return isinstance(move, dict) and move.get("kind") in ("ask", "fix")
 
 
 def prompt():
@@ -682,15 +732,27 @@ def prompt():
         if isinstance(text, str) and LOOP_PROMPT.match(text):
             return
         plugin = plugin_block(top)
+        # The session-start check names its record after the repository root, or the folder itself
+        # outside a repository, as here.
+        record_top = top or (cwd if isinstance(cwd, str) and cwd else None)
+        retired = retired_pin_text(top, plugin.get("pin"))
+        if retired:
+            # Said at every prompt while the pin stays, whatever the update-check settings say: the
+            # version is ending. It stands in for the move's own line about the same pin.
+            take_source_notice(record_top, bool(top))
+            print(retired)
+            return
         if not check_enabled() or plugin.get("updateCheck", True) is False:
             return
-        reason, pending = take_source_notice(top)
-        if reason:
-            print(source_text(pending))  # taken once: cleared from the record above
+        kind, pending = take_source_notice(record_top, bool(top))
+        if kind:
+            print(source_text(kind, pending))  # taken once: cleared from the record above
             return
         kind, target, line = nudge_text(check(sid, cwd))
         if not line or not isinstance(target, str) or not SEMVER.match(target):
             return
+        if kind == "update" and source_held(record_top, bool(top)):
+            return  # the move's own notice is what the person acts on
         if kind == "reload" and plugin.get("pin") is not None and plugin.get("pin") != target:
             return  # a pinned repository is told to reload only onto its pinned version
         marker = "%s:%s" % (kind, target)

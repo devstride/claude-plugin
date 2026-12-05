@@ -6,7 +6,7 @@ load: contract
 Generated from `schemas/seam-registry.json` by `scripts/build-config-schema.py --write`;
 never edit it by hand. The same registry generates `schemas/ds-config.schema.json`, which
 `${CLAUDE_PLUGIN_ROOT}/skills/doctor/scripts/validate-config.py` checks a repository's
-`.claude/ds-config.json` against. Schema version: 6.3.0.
+`.claude/ds-config.json` against. Schema version: 6.4.0.
 
 A key written `a[].b` is the field `b` of each entry in the array `a`. `since` is the first
 release that carries the key, `pre-registry` for every key older than the registry, and
@@ -278,7 +278,7 @@ starting with `_` and `$schema` are never reported as unknown.
 | `docs.updateOnEpicRelease` | boolean | — | `false` | update docs after each epic release | pre-registry |
 | `plugin` | object | — | — | plugin update behaviour | pre-registry |
 | `plugin.updateCheck` | boolean | — | `true` | check for a newer release at session start | pre-registry |
-| `plugin.autoUpdate` | boolean | — | `true` | update a repository-bound install at session start, and move it to DevStride while DevStride has switched that on | pre-registry |
+| `plugin.autoUpdate` | boolean | — | `true` | update a repository-bound install at session start | pre-registry |
 | `plugin.pin` | string, null | — | `null` | a version this repository holds at | pre-registry |
 | `plugin.minVersion` | string | — | — | the oldest plugin release this repository's releases may run: a release clearance claim or adoption from an older running plugin is refused; absent, nothing is checked | 6.1.0 |
 | `session` | object, null | — | — | session job classes and the session's display name; null reads as absent | pre-registry |

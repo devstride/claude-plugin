@@ -2231,7 +2231,7 @@
       "key": "plugin.autoUpdate",
       "type": "boolean",
       "default": true,
-      "description": "update a repository-bound install at session start, and move it to DevStride while DevStride has switched that on",
+      "description": "update a repository-bound install at session start",
       "since": "pre-registry"
     },
     {

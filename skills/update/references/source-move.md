@@ -6,24 +6,25 @@ load: contract
 Read by `skills/update/SKILL.md` when the helper's result carries a `sourceMove` other than
 `already` or `switch-off`.
 
-**What a move is.** One declaration of the `devstride` catalog naming DevStride's address, in one
-settings file. When the person's own Claude Code settings declare the catalog (or the install is a
-user install), those settings decide: their entry is changed and the catalog is added again from
-DevStride's address with `claude plugin marketplace add` (if that fails, their old entry is put back).
-Otherwise the repository's git-ignored `.claude/settings.local.json` gets the declaration, and
-Claude Code reads it at the next session start. A move never removes a catalog, never uninstalls,
-and never edits a committed file.
+**What a move is.** Claude Code's own `claude plugin marketplace add` points this machine's one
+registration of the `devstride` catalog at DevStride's address, with Claude Code's background
+updates for it turned on. Its declaration lives in one personal settings file: the person's own
+when they declare the catalog or the install is machine-wide, else the checkout's
+`.claude/settings.local.json`, which the clone's own exclude file makes git ignore. The person's
+other settings on that entry are put back. It never removes a catalog, uninstalls, or edits a
+committed file.
 
-**Its results.** `moved` (registered from DevStride now) or `declared` (written; Claude Code reads it
-at the next start); `failed` (say it, and that the next session start tries again); or `held` with
-a reason, said in plain words:
+**Its results.** Each carries a `notice` with a `line`: say it in plain words, never pasted raw.
 
-- `managed-install`: ask the administrator to point the catalog at the DevStride address it names.
-- `repository-pinned`: the pin holds; name the one-version address it gives.
-- `claude-code-too-old`: update Claude Code to the version named, then start a new session.
-- `settings-unsafe`: the file named cannot be written, and why.
-- `older-install-elsewhere`: update the plugin in the repository named first.
-- `other-checkout`, `install-unknown`, `marketplace-other`: run `/devstride:doctor`.
+- `moved`: say how to go back, as the line does.
+- the notice's `kind` is `ask`: nothing was left half-done; the next session start, or
+  `/devstride:update` again, retries.
+- its `kind` is `fix`: give the line's fix as the next step (an administrator, a pin, Claude Code's
+  version or command, a settings file, an older copy elsewhere). Never suggest `/devstride:update`
+  again for these: it meets the same hold. A pin older than any release DevStride's catalog holds
+  (the result carries `retiredPin`) is the exception: its line says the version is ending and gives
+  the steps, which remove the pin first and then run `/devstride:update`; give every step and both
+  sets of commands exactly as written.
 
 A held or failed move never stops the update itself.
 

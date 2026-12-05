@@ -37,11 +37,15 @@
 #   - The newest release comes from where this machine's registration points: the public
 #     repository's tags, or DevStride's catalog (skills/build-item/scripts/plugin_source.py decides,
 #     one local read). While the registration is GitHub it reads DevStride's on/off answer (kept 30
-#     minutes); only when that says on is the registration moved, under the same repository opt-in an
-#     automatic update needs, and anything it cannot move is said once. The move writes one
-#     declaration: in the person's own Claude Code settings (then `claude plugin marketplace add`)
-#     when they declare the catalog, which then decide; otherwise in the checkout's git-ignored
-#     .claude/settings.local.json, which Claude Code reads at the next session start.
+#     minutes), and the newest release comes from DevStride's catalog while that says on. Only then
+#     is the registration moved, whatever the install's scope and whether or not the repository
+#     turned on automatic updates (updateCheck false, or the variable below, stops it like any check):
+#     `claude plugin marketplace add` from DevStride's address, its declaration kept in the person's
+#     own Claude Code settings when they declare the catalog or the install is machine-wide, else in
+#     the checkout's personal .claude/settings.local.json (`--scope local`, ignored through the
+#     clone's own exclude file), with Claude Code's own updates for the catalog turned on. A move is
+#     said once; one a yes would finish is asked at every start; one only the person or an
+#     administrator can fix is said weekly, with the fix.
 # DEVSTRIDE_PLUGIN_UPDATE_CHECK=0 disables only the plugin check; status-line refresh remains an
 # independent repository opt-in.
 
@@ -671,8 +675,8 @@ fi
 # GitHub source, a DevStride catalog, something else, or missing. Only on GitHub is DevStride's
 # on/off answer read: one GET on the move target's own host, three seconds at most, nothing that
 # identifies the machine, kept for 30 minutes in source-move.json. Only when it answers `on` is the
-# updater asked to judge (the one slow call to Claude Code) and, where the repository's own opt-in
-# allows it, to move the registration. Each outcome is said once, through the record's sourceMove.
+# updater asked to move the registration (the slow calls to Claude Code), judged exactly as a
+# person's own /devstride:update would be. What it says is kept in the record's sourceMove.
 SOURCE_HELPER="$ROOT/skills/build-item/scripts/plugin_source.py"
 PLUGIN_SOURCE=$(python3 "$SOURCE_HELPER" classify --root "$ROOT" 2>/dev/null | tr -d '\r')
 case "$PLUGIN_SOURCE" in github|devstride|other|missing) ;; *) PLUGIN_SOURCE="missing" ;; esac
@@ -708,50 +712,52 @@ PY
     SWITCH_PAYLOAD=$(python3 -c 'import json,sys,time; t=json.loads(sys.argv[1]).get("switch"); print(json.dumps({"switch":t,"move":sys.argv[2],"readAt":int(time.time())}))' "$SWITCH_TARGET" "$SWITCH" 2>/dev/null)
     [ -n "$SWITCH_PAYLOAD" ] && state_write "$SWITCH_CACHE" "$SWITCH_PAYLOAD"
   fi
-  # A move that did not finish (held for a reason, declared and waiting for Claude Code to read it
-  # at a start, or failed) is tried again only after 30 minutes, so the slow calls to Claude Code
-  # do not run at every start.
+  # A move that did not finish (held for a reason, or failed) is tried again only after 30 minutes,
+  # so the slow calls to Claude Code do not run at every start; what it said is still said below.
   RECENT=$(python3 -c 'import json,sys
 try:
   d=json.loads(sys.argv[1]); at=d.get("at")
   print("1" if d.get("result") not in (None,"moved","already") and type(at) is int and 0<=int(sys.argv[2])-at<1800 else "0")
 except Exception: print("0")' "$SOURCE_MOVE_JSON" "$NOW" 2>/dev/null)
+  MOVE="-"
   if [ "$SWITCH" = "on" ] && [ "$RECENT" != "1" ]; then
     MOVE=$(python3 "$UPDATE_HELPER" move-source --by session --switch on --root "$ROOT" --repo "$REPO" \
       --total-timeout 60 2>/dev/null)
+  fi
+  if [ "$SWITCH" = "on" ]; then
+    # What the person hears (the updater words each outcome, skills/update/scripts/update-plugin.py
+    # move_notice): a move that happened once (`told`); one a yes would finish at every session start
+    # (`ask`); one only the person or their administrator can fix once a week (`fix`). The line is also
+    # left `pending` for the first prompt (hooks/session-runtime.py), which asks or tells the person.
     SOURCE_MOVE_OUT=$(python3 - "$MOVE" "$SOURCE_MOVE_JSON" "$NOW" <<'PY' 2>/dev/null
 import json,sys
-try: d=json.loads(sys.argv[1])
-except Exception: d={}
-prev=json.loads(sys.argv[2]) if sys.argv[2] else {}
-result=d.get("result") or ("failed" if d.get("status")=="failed" or not d else d.get("code","failed"))
-reason=d.get("reason"); target=d.get("target") or "the DevStride catalog"
-head="devstride plugin: DevStride now serves this plugin"
-lines={
- "user-scope": head+", but this install is shared by every project on this machine, so it is not moved by itself. Run /devstride:update to move it.",
- "autoupdate-off": head+", but this repository has not turned on automatic plugin updates, so the install is not moved by itself. Run /devstride:update to move it.",
- "managed-install": head+", but your administrator manages this install. Ask them to point the devstride catalog at %s." % target,
- "repository-pinned": head+", but this repository pins version %s, so the install stays as it is. To take that version from DevStride, point the devstride catalog at %s." % (d.get("pin"), d.get("pinCatalog")),
- "claude-code-too-old": head+", but installing from it needs Claude Code %s or newer (this machine runs %s). Update Claude Code, then start a new session." % (d.get("minimum"), d.get("claudeVersion") or "an older one"),
- "settings-unsafe": head+", but %s cannot be written: %s. Nothing was changed." % (d.get("settingsFile") or "the local settings file", d.get("why") or "it is not safe"),
- "older-install-elsewhere": head+", but %s still holds an older version of the plugin. Update the plugin there first (start a session there, or run /devstride:update there); this machine moves at a later session start." % ", ".join(d.get("where") or ["another repository"]),
- "marketplace-other": head+", but the devstride catalog on this machine comes from neither GitHub nor DevStride, so nothing was changed. Run /devstride:doctor.",
- "other-checkout": head+", but this install is recorded in another checkout (%s), so it moves at a session start there." % d.get("projectPath"),
- "install-unknown": head+", but the install this session runs could not be identified, so nothing was changed. Run /devstride:doctor.",
-}
-key=""; line=""; pending=None
-if result in ("moved","declared"):
-  key="moved:%s" % target
-  line=("devstride plugin: this machine now gets the devstride plugin from DevStride instead of GitHub; nothing to do, and running sessions are unaffected." if result=="moved"
-        else "devstride plugin: this machine gets the devstride plugin from DevStride instead of GitHub from its next session start; nothing to do, and running sessions are unaffected.")
-elif result=="failed" and d.get("wrote")=="restore-failed":
-  key="restore-failed:%s" % d.get("settingsFile"); line="devstride plugin: moving this machine's plugin to DevStride stopped half-way, and %s now names DevStride's catalog while Claude Code still has GitHub's. Run: claude plugin marketplace add %s" % (d.get("settingsFile"), target)
-elif result=="held" and reason in lines:
-  key="%s:%s" % (reason, json.dumps([d.get(k) for k in ("pin","claudeVersion","settingsFile","why","where","projectPath")],sort_keys=True)); line=lines[reason]; pending=line
-notified=prev.get("notifiedFor","") if isinstance(prev.get("notifiedFor"),str) else ""
-say=bool(key) and key!=notified
-keep=prev.get("pending") if not say and key and key==notified else None
-record={"result":result,"reason":reason,"notifiedFor":key or notified,"pending":(pending if say else keep),"at":int(sys.argv[3])}
+raw,now=sys.argv[1],int(sys.argv[3]); WEEK=604800
+try: prev=json.loads(sys.argv[2]) if sys.argv[2] else {}
+except Exception: prev={}
+prev=prev if isinstance(prev,dict) else {}
+if raw=="-":   # not tried this start: what was last found still stands
+  record=dict(prev)
+else:
+  try: d=json.loads(raw)
+  except Exception: d={}
+  d=d if isinstance(d,dict) else {}
+  result=d.get("result") or "failed"; notice=d.get("notice")
+  if result not in ("already","switch-off") and not isinstance(notice,dict):
+    notice={"kind":"ask","key":"ask:no-answer","line":"devstride plugin: this machine still gets the devstride plugin from GitHub, and moving it to DevStride did not finish at this session start: the move gave no answer. Nothing was left half-done."}
+  record={"result":result,"reason":d.get("reason") or (None if d.get("result") else d.get("code")),
+          "notice":notice if isinstance(notice,dict) else None,"at":now}
+notice=record.get("notice") if isinstance(record.get("notice"),dict) else {}
+kind,key,line=notice.get("kind"),notice.get("key") or "",notice.get("line") or ""
+notified=prev.get("notifiedFor") if isinstance(prev.get("notifiedFor"),str) else ""
+said_at=prev.get("notifiedAt") if type(prev.get("notifiedAt")) is int else None
+if not line or len(line)>2048 or kind not in ("told","ask","fix"): say=False
+elif kind=="ask": say=True
+elif kind=="fix": say=key!=notified or said_at is None or not 0<=now-said_at<WEEK
+else: say=key!=notified
+record["kind"]=kind if kind in ("told","ask","fix") else None
+record["notifiedFor"]=key if say else notified
+record["notifiedAt"]=now if say else said_at
+record["pending"]=line if say else (prev.get("pending") if key and key==notified else None)
 print(json.dumps(record,separators=(",",":")))
 print(line if say else "")
 PY
@@ -760,7 +766,20 @@ PY
     SOURCE_LINE=$(printf '%s\n' "$SOURCE_MOVE_OUT" | sed -n 2p)
     [ -n "$SOURCE_MOVE_JSON" ] || SOURCE_MOVE_JSON='{}'
     [ -n "$SOURCE_LINE" ] && echo "$SOURCE_LINE"
+    PLUGIN_SOURCE=$(python3 "$SOURCE_HELPER" classify --root "$ROOT" 2>/dev/null | tr -d '\r')
+    case "$PLUGIN_SOURCE" in github|devstride|other|missing) ;; *) PLUGIN_SOURCE="missing" ;; esac
   fi
+fi
+
+# Moved since, or DevStride's switch off: a question or fix left from an earlier start no longer
+# applies, so it is neither repeated nor passed on. A move's own notice (`told`) stays to be said, and
+# so does one about a registration that could not be read (neither source).
+if [ "$PLUGIN_SOURCE" = "devstride" ] || { [ "$PLUGIN_SOURCE" = "github" ] && [ "${SWITCH:-}" != "on" ]; }; then
+  SOURCE_MOVE_JSON=$(python3 -c 'import json,sys
+d=json.loads(sys.argv[1])
+if isinstance(d,dict) and d.get("kind") in ("ask","fix"): d.update(kind=None,pending=None,notice=None)
+print(json.dumps(d if isinstance(d,dict) else {},separators=(",",":")))' "$SOURCE_MOVE_JSON" 2>/dev/null)
+  [ -n "$SOURCE_MOVE_JSON" ] || SOURCE_MOVE_JSON='{}'
 fi
 
 NEWEST=""; SOURCE="cache"
@@ -787,7 +806,12 @@ PY
 fi
 if [ -z "$NEWEST" ]; then
   SOURCE="network"
-  LATEST_JSON=$(bash "$LATEST_HELPER" --json 2>/dev/null | tr -d '\r')
+  # On GitHub the switch already read above is passed on, so the catalog is not asked for it twice.
+  if [ "$PLUGIN_SOURCE" = "github" ] && [ -n "${SWITCH:-}" ]; then
+    LATEST_JSON=$(bash "$LATEST_HELPER" --json --switch "$SWITCH" 2>/dev/null | tr -d '\r')
+  else
+    LATEST_JSON=$(bash "$LATEST_HELPER" --json 2>/dev/null | tr -d '\r')
+  fi
   read -r NEWEST NEWEST_SOURCE <<EOF
 $(printf '%s' "$LATEST_JSON" | python3 -c 'import json,re,sys
 try:
@@ -830,6 +854,7 @@ print(json.dumps({"checkedAt":int(time.time()),"repo":sys.argv[1],"running":sys.
 }
 [ -z "$NEWEST" ] && { RESULT="unreachable"; finish; }          # offline: quiet; doctor shows it
 
+
 # A version beyond the newest signed-off tag is never "current," even when a repository pin
 # happens to name it. The hook cannot prove where that code came from, so it must not bless it.
 if newer "$NEWEST" "$RUNNING"; then
@@ -850,6 +875,16 @@ if [ "$PIN" != "-" ]; then
     RESULT="current"
   fi
   finish
+fi
+
+# Still on GitHub while DevStride serves the plugin, and the move is waiting on the person (asked at
+# each start) or on a fix only they can make (said weekly): that notice is the one thing to do, so no
+# update line competes with it. An update from GitHub here would only find GitHub's last version.
+SOURCE_HELD=$(python3 -c 'import json,sys
+try: print("1" if json.loads(sys.argv[1]).get("kind") in ("ask","fix") else "0")
+except Exception: print("0")' "$SOURCE_MOVE_JSON" 2>/dev/null)
+if [ "$PLUGIN_SOURCE" = "github" ] && [ "${SWITCH:-}" = "on" ] && [ "$SOURCE_HELD" = "1" ] && newer "$RUNNING" "$NEWEST"; then
+  RESULT="source-held"; finish
 fi
 
 if [ "$RUNNING" = "$NEWEST" ]; then RESULT="current"; finish; fi

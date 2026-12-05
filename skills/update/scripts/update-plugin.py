@@ -1372,7 +1372,8 @@ def apply_update_locked(root: str, repo: str, before: dict[str, Any]) -> dict[st
     }
     if before["pin"]:
         raise UpdateProblem(
-            "repository-pinned", **base, pin=before["pin"], pinSources=before["pinSources"]
+            "repository-pinned", **base, pin=before["pin"], pinSources=before["pinSources"],
+            **(retired_pin(before["pinSources"]) or {})
         )
     if before["scope"] == "managed":
         raise UpdateProblem("managed-install", **base)
@@ -1527,11 +1528,8 @@ def apply_update(root: str, repo: str, allow_source_move: bool = False) -> dict[
         if allow_source_move:
             # The person typed the update: with the staff switch on, a move to DevStride runs
             # first, then the update reads from whichever source is registered after it.
-            try:
-                moved = move_source(root, repo, by="person")
-            except Exception as exc:  # a held or failed move never stops the update
-                moved = {"result": "failed", "reason": getattr(exc, "code", "move-failed")}
-            if moved.get("result") in {"moved", "declared"}:
+            moved = noticed_move(root, repo, "person")  # a held or failed move never stops the update
+            if moved.get("result") == "moved":
                 before = inspect_install(root, repo)
         try:
             result = apply_update_locked(root, repo, before)
@@ -1543,9 +1541,10 @@ def apply_update(root: str, repo: str, allow_source_move: bool = False) -> dict[
 
 
 # --- moving the registration to DevStride --------------------------------------------------------
-# A move writes one declaration of the devstride catalog, naming the DevStride address, into one
-# settings file, then lets Claude Code fetch the catalog again. It never removes a catalog, never
-# uninstalls, never edits a committed file and never touches the folder a session runs from.
+# A move points this machine's one registration of the devstride catalog at DevStride's address
+# through Claude Code's own `claude plugin marketplace add`, with the declaration it writes kept in
+# one personal settings file. It never removes a catalog, never uninstalls, never edits a committed
+# file and never touches the folder a session runs from.
 
 
 def claude_version(cwd: str) -> Optional[str]:
@@ -1557,26 +1556,35 @@ def claude_version(cwd: str) -> Optional[str]:
     return match.group(1).decode() if code == 0 and match else None
 
 
-def repository_plugin_config(repo: str) -> dict[str, Any]:
-    path = Path(repo, ".claude", "ds-config.json")
-    if not os.path.lexists(path):
-        return {}
-    try:
-        data = safe_json_file(path, "repository-config", within=repo)
-    except UpdateProblem:
-        return {}
-    plugin = data.get("plugin") if isinstance(data, dict) else None
-    return plugin if isinstance(plugin, dict) else {}
+# The first version that carries the move to DevStride. A copy older than it, installed for another
+# repository on this machine, never learns the new source once the registration moves, so it holds
+# the move until it is updated; a copy at or past it moves with the machine (fact F16).
+BRIDGE_VERSION = "6.0.0"
+GITHUB_ADD = "devstride/claude-plugin"   # what `claude plugin marketplace add` takes for the GitHub source
 
 
-def older_installs(bridge: str) -> list[str]:
-    """Where this machine holds an install of the plugin older than `bridge`: each one's checkout
-    (or its scope for a machine-wide one), read from Claude Code's installed_plugins.json."""
+def retired_pin(pin_sources: Any) -> Optional[dict[str, str]]:
+    """For a repository pinned below the oldest release DevStride's catalog holds: that pin, the
+    checkout whose config holds it, and the notice that tells the person the version is ending and
+    how to update. None for no pin, or pins the catalog holds."""
+    for source in pin_sources if isinstance(pin_sources, list) else []:
+        if not isinstance(source, dict) or not isinstance(source.get("path"), str):
+            continue
+        pin = source.get("pin")
+        if sources().below_catalog(pin):
+            folder = str(Path(source["path"]).parent.parent)
+            return {"retiredPin": pin, "pinFolder": folder, "pinNotice": sources().retired_pin_notice(pin, folder)}
+    return None
+
+
+def older_installs(bridge: str) -> list[dict[str, str]]:
+    """The installs on this machine older than `bridge`, read from Claude Code's
+    installed_plugins.json: each one's checkout (or its scope for a machine-wide one), id and scope."""
     data = sources().read_json(os.path.join(sources().config_dir(), "plugins", "installed_plugins.json"))
     plugins = data.get("plugins") if isinstance(data, dict) else None
     if not isinstance(plugins, dict):
         return []
-    found = []
+    found: dict[tuple[str, str, str], dict[str, str]] = {}
     for plugin_id in sources().PLUGIN_IDS:
         records = plugins.get(plugin_id)
         for record in records if isinstance(records, list) else []:
@@ -1594,8 +1602,10 @@ def older_installs(bridge: str) -> list[str]:
                 # parent is missing too (a disk not mounted now) still does
                 older = False
             if older:
-                found.append(where if isinstance(where, str) and where else f"{record.get('scope', 'unknown')} install")
-    return sorted(set(found))
+                scope = record.get("scope") if record.get("scope") in SCOPES else "user"
+                place = where if isinstance(where, str) and where else f"{scope} install"
+                found[(place, plugin_id, scope)] = {"where": place, "id": plugin_id, "scope": scope}
+    return [found[key] for key in sorted(found)]
 
 
 def user_settings() -> Path:
@@ -1611,11 +1621,16 @@ def user_declares() -> bool:
 def previous_user_entry() -> Any:
     """The person's own devstride declaration as it stands, or _ABSENT. Read through a link (a
     dotfile manager's), so a linked file that declares the catalog is seen, and then refused."""
+    return declared_entry(user_settings(), follow=True)
+
+
+def declared_entry(path: Path, follow: bool = False) -> Any:
+    """The devstride entry of extraKnownMarketplaces in `path` as it stands, or _ABSENT."""
     try:
-        info = os.stat(user_settings())  # through a link; never open a FIFO or a device
+        info = os.stat(path) if follow else os.lstat(path)  # never open a FIFO or a device
         if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_OUTPUT:
             return _ABSENT
-        with open(user_settings(), "rb") as handle:
+        with open(path, "rb") as handle:
             data = json.loads(handle.read(MAX_OUTPUT + 1))
     except (OSError, ValueError):
         return _ABSENT
@@ -1626,15 +1641,36 @@ def previous_user_entry() -> Any:
 def settings_file(info: dict[str, Any], repo: str) -> tuple[Path, bool]:
     """(the one file a move writes, whether it is the person's own settings). The person's own
     settings when they declare the catalog (they win) or the install is a user install; otherwise
-    the untracked settings.local.json of the checkout the session started in."""
+    the personal settings.local.json of the checkout the session started in."""
     if user_declares() or info.get("scope") == "user":
         return user_settings(), True
     return Path(repo, ".claude", "settings.local.json"), False
 
 
+def git_output(repo: str, args: list[str]) -> tuple[int, str]:
+    try:
+        done = subprocess.run(["git", "-C", repo, *args], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL, timeout=5, check=False)
+        return done.returncode, done.stdout.decode("utf-8", "replace").strip()
+    except (OSError, subprocess.TimeoutExpired):
+        return 1, ""
+
+
+def git_state(path: Path, repo: str) -> str:
+    """`no-git` (not in a repository), `tracked`, `ignored` or `untracked` for `path`."""
+    code, _ = git_output(repo, ["rev-parse", "--git-dir"])
+    if code != 0:
+        return "no-git"
+    relative = os.path.relpath(path, repo)
+    if git_output(repo, ["ls-files", "--error-unmatch", "--", relative])[0] == 0:
+        return "tracked"
+    return "ignored" if git_output(repo, ["check-ignore", "-q", "--", relative])[0] == 0 else "untracked"
+
+
 def settings_problem(path: Path, repo: Optional[str]) -> Optional[str]:
     """Why `path` may not be written, in plain words, or None. It must be absent or a plain file
-    this user owns that holds a JSON object, and inside a repository it must be ignored by git."""
+    this user owns that holds a JSON object, and inside a repository it must not be tracked by git
+    (an untracked one is ignored first, through the clone's own exclude file)."""
     try:
         info = os.lstat(path)
     except FileNotFoundError:
@@ -1653,19 +1689,38 @@ def settings_problem(path: Path, repo: Optional[str]) -> Optional[str]:
         markets = data.get("extraKnownMarketplaces") if isinstance(data, dict) else None
         if not isinstance(data, dict) or (markets is not None and not isinstance(markets, dict)):
             return "it is not valid JSON settings"
-    if repo is not None:
-        relative = os.path.relpath(path, repo)
-        try:
-            ignored = subprocess.run(
-                ["git", "-C", repo, "check-ignore", "-q", "--", relative],
-                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                timeout=5, check=False,
-            ).returncode == 0
-        except (OSError, subprocess.TimeoutExpired):
-            ignored = False
-        if not ignored:
-            return "it is not ignored by git"
+    if repo is not None and git_state(path, repo) == "tracked":
+        return "it is tracked by git"
     return None
+
+
+def ensure_excluded(path: Path, repo: str) -> None:
+    """Make git ignore `path` through the clone's own info/exclude (shared by its linked worktrees
+    and never committed), so the personal file a move writes never shows as a change to commit."""
+    if git_state(path, repo) != "untracked":
+        return
+    code, where = git_output(repo, ["rev-parse", "--git-path", "info/exclude"])
+    if code != 0 or not where:
+        raise UpdateProblem("exclude-failed", status="failed")
+    exclude = Path(where if os.path.isabs(where) else os.path.join(repo, where))
+    pattern = "/" + os.path.relpath(path, repo).replace(os.sep, "/")
+    try:
+        exclude.parent.mkdir(parents=True, exist_ok=True)
+        current = b""
+        if os.path.lexists(exclude):
+            info = os.lstat(exclude)
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > MAX_OUTPUT:
+                raise UpdateProblem("exclude-failed", status="failed")
+            current = exclude.read_bytes()
+        if pattern.encode() not in current.splitlines():  # a rule a project file overrides is added once
+            lead = b"" if not current or current.endswith(b"\n") else b"\n"
+            with open(exclude, "ab") as handle:
+                handle.write(lead + b"# Personal Claude Code settings (added by the devstride plugin)\n"
+                             + pattern.encode() + b"\n")
+    except OSError as exc:
+        raise UpdateProblem("exclude-failed", status="failed") from exc
+    if git_state(path, repo) != "ignored":
+        raise UpdateProblem("exclude-failed", status="failed")
 
 
 _ABSENT = object()   # no devstride entry in a settings file
@@ -1674,8 +1729,8 @@ _NEW = object()      # write_declaration's default: the declaration naming the c
 
 def write_declaration(path: Path, catalog: str, entry: Any = _NEW) -> str:
     """Set extraKnownMarketplaces.devstride in `path` to the declaration naming `catalog` (or to
-    `entry` when given, which puts back what a failed move replaced), read fresh and written
-    atomically, keeping every other key. `written` or `unchanged`."""
+    `entry` when given: _ABSENT removes it, any other value is written as it is), read fresh and
+    written atomically, keeping every other key. `written` or `unchanged`."""
     path.parent.mkdir(parents=True, exist_ok=True)
     current: dict[str, Any] = {}
     mode = 0o600
@@ -1720,13 +1775,27 @@ def write_declaration(path: Path, catalog: str, entry: Any = _NEW) -> str:
     return "written"
 
 
+def registered_kind() -> Optional[str]:
+    """`github`, `devstride` or `other` for the registration Claude Code records, or None."""
+    try:
+        entry = sources().registration()
+        return sources().kind_of(entry.get("source")) if isinstance(entry, dict) else None
+    except Exception:
+        return None
+
+
+def unresponsive(code: str) -> bool:
+    return code in {"command-timeout", "update-deadline-exceeded", "command-start-failed"}
+
+
 def judge_move(root: str, repo: str, by: str) -> dict[str, Any]:
-    """Whether the registration may move to DevStride now, and if not the reason code. `by` is
-    `session` (the session-start check, under the repository's own opt-in) or `person` (a typed
-    /devstride:update, the person's own authority). Reads only: nothing is written."""
+    """Whether the registration may move to DevStride now, and if not the reason code. `by` says
+    who asked (`session`, the session-start check, or `person`, a typed /devstride:update); both are
+    judged alike, so the session-start check sees exactly what a person's yes would meet. Reads
+    only: nothing is written."""
     catalog, _ = sources().move_target()
     result: dict[str, Any] = {
-        "registration": None, "movable": False, "reason": None, "target": catalog,
+        "registration": None, "movable": False, "reason": None, "target": catalog, "by": by,
         "install": None, "claudeVersion": None, "settingsFile": None,
     }
 
@@ -1740,29 +1809,30 @@ def judge_move(root: str, repo: str, by: str) -> dict[str, Any]:
         if exc.code == "marketplace-managed":
             result["registration"] = "managed"
             return refuse("managed-install", catalog=catalog)
+        if exc.code == "command-missing":
+            return refuse("claude-missing")
+        if unresponsive(exc.code) or exc.code == "marketplace-list-failed":
+            return refuse("claude-unresponsive", code=exc.code)
         result["registration"] = "other" if exc.code in {"marketplace-untrusted", "marketplace-pinned"} else "missing"
-        return refuse("marketplace-other")
+        return refuse("marketplace-other", code=exc.code, ref=exc.fields.get("ref"))
     result["registration"] = row["kind"]
     if row["kind"] == "devstride":
         return result  # already moved: nothing to do and nothing to say
     try:
         info = inspect_install(root, repo)
     except UpdateProblem as exc:
+        if unresponsive(exc.code) or exc.code == "plugin-list-failed":
+            return refuse("claude-unresponsive", code=exc.code)
         return refuse("install-unknown", code=exc.code)
     result["install"] = {key: info.get(key) for key in ("id", "scope", "projectPath", "repoBound", "pin")}
     if info["scope"] == "managed":
         return refuse("managed-install", catalog=catalog)
     if info.get("pin"):
-        version_catalog = f"{sources().base_of(catalog)}{sources().RELEASES_PATH}{info['pin'].split('|')[0]}/marketplace.json"
-        return refuse("repository-pinned", pin=info["pin"], pinCatalog=version_catalog)
-    if info["scope"] == "user" and by != "person":
-        return refuse("user-scope")
-    if info["scope"] in {"project", "local"} and not (info.get("repoBound") and info.get("bindingExact")):
-        return refuse("other-checkout", projectPath=info.get("projectPath"))
-    if by != "person":
-        plugin = repository_plugin_config(repo)
-        if plugin.get("autoUpdate") is not True or plugin.get("updateCheck") is False:
-            return refuse("autoupdate-off")
+        retired = retired_pin(info.get("pinSources"))
+        if retired:  # no catalog of that release exists: the person is told to update instead
+            return refuse("repository-pinned", pin=info["pin"], **retired)
+        return refuse("repository-pinned", pin=info["pin"],
+                      pinCatalog=sources().release_catalog(catalog, info["pin"].split("|")[0]))
     version = claude_version(repo)
     result["claudeVersion"] = version
     try:
@@ -1771,15 +1841,18 @@ def judge_move(root: str, repo: str, by: str) -> dict[str, Any]:
         too_old = True
     if too_old:
         return refuse("claude-code-too-old", minimum=MIN_ARCHIVE_CLAUDE)
-    older = older_installs(info["runningVersion"])
+    older = older_installs(BRIDGE_VERSION)
     if older:
-        return refuse("older-install-elsewhere", where=older[:5])
+        return refuse("older-install-elsewhere", where=[found["where"] for found in older[:5]], older=older[:5],
+                      olderCount=len(older))
     path, personal = settings_file(info, repo)
     result["settingsFile"] = str(path)
     result["personalSettings"] = personal
     problem = settings_problem(path, None if personal else repo)
     if problem:
         return refuse("settings-unsafe", why=problem)
+    if not personal:
+        result["excludeNeeded"] = git_state(path, repo) == "untracked"
     result["movable"] = True
     return result
 
@@ -1787,8 +1860,16 @@ def judge_move(root: str, repo: str, by: str) -> dict[str, Any]:
 def move_source(root: str, repo: str, by: str, switch: Optional[str] = None) -> dict[str, Any]:
     """Move the registration to DevStride when the staff switch reads on and judge_move allows it.
     `switch` is the answer the caller already read (the session-start check keeps one); else it is
-    read here. Results: moved, declared (written; Claude Code reads it at the next start), held
-    (with the judge's reason), switch-off, or already."""
+    read here. Results: moved (registered from DevStride now, with Claude Code's own updates for the
+    catalog on), held (with the judge's reason), failed (with its reason; nothing is left half-done),
+    switch-off, or already.
+
+    The order keeps the plugin loading if the move is stopped at any point (fact F3): the devstride
+    entry is first removed from the one settings file, so nothing names either source and the
+    GitHub registration keeps loading; then `claude plugin marketplace add` from DevStride's address
+    writes its own declaration and moves the registration at once (F7; `--scope local` for a
+    checkout's personal file); then the person's other keys of that entry are merged back with
+    `autoUpdate` on. A refused or failed add puts the old entry back."""
     catalog, switch_url = sources().move_target()
     if sources().classify(root) == "devstride":
         return {"result": "already", "registration": "devstride", "target": catalog, "reason": None}
@@ -1800,44 +1881,144 @@ def move_source(root: str, repo: str, by: str, switch: Optional[str] = None) -> 
         return dict(judged, result="already")
     if not judged["movable"]:
         return dict(judged, result="held")
-    path = Path(judged["settingsFile"])
-    written = "unchanged"
-    if judged["personalSettings"]:
-        # The person's own settings decide: their entry is changed and the catalog added again
-        # from the new address in one step, which Claude Code accepts once the two agree (F7).
-        # A user install declared nowhere is moved by the add alone.
-        previous = previous_user_entry()
-        if previous is not _ABSENT:
-            written = write_declaration(path, judged["target"])
+    path, personal, target = Path(judged["settingsFile"]), judged["personalSettings"], judged["target"]
+    if judged.get("excludeNeeded"):
         try:
-            add = [claude(), "plugin", "marketplace", "add", judged["target"]]
-            code, _, _ = run_command(add, cwd=repo, timeout=30)
+            ensure_excluded(path, repo)
+        except UpdateProblem:
+            return dict(judged, result="failed", reason="exclude-failed", wrote="unchanged")
+    previous = declared_entry(path, follow=personal)
+    written = "unchanged"
+    if previous is not _ABSENT:
+        written = write_declaration(path, target, entry=_ABSENT)
+
+    def put_back(reason: str, **detail: Any) -> dict[str, Any]:
+        wrote = written
+        try:
+            if write_declaration(path, target, entry=previous) == "written" or wrote == "written":
+                wrote = "restored"
         except Exception:
-            code = 1
-        if code != 0:
-            try:  # an add that registered the address and then failed has still moved it
-                if marketplace_row("devstride", repo)["kind"] == "devstride":
-                    return dict(judged, result="moved", wrote=written)
-            except UpdateProblem:
-                pass
-            # The person's entry must not name an address Claude Code never registered: that
-            # leaves the plugin unloaded everywhere (F3). Put back what was there.
-            if written == "written":
-                try:
-                    write_declaration(path, judged["target"], entry=previous)
-                    written = "restored"
-                except Exception:
-                    written = "restore-failed"
-            return dict(judged, result="failed", reason="marketplace-add-failed", wrote=written)
-    else:
-        # A changed declaration in the local file is fetched by Claude Code at the next session
-        # start (F4); `marketplace update` would only read the source already registered.
-        written = write_declaration(path, judged["target"])
+            wrote = "restore-failed"
+        return dict(judged, result="failed", reason=reason, wrote=wrote, **detail)
+
+    add = [claude(), "plugin", "marketplace", "add", target] + ([] if personal else ["--scope", "local"])
     try:
-        after = marketplace_row("devstride", repo)["kind"]
-    except UpdateProblem:
-        after = None
-    return dict(judged, result="moved" if after == "devstride" else "declared", wrote=written)
+        code, _, err = run_command(add, cwd=repo, timeout=30)
+    except UpdateProblem as exc:
+        code, err = 1, exc.code.encode()
+    after = registered_kind()   # Claude Code's own record, read locally: no call that can time out
+    if after == "github":
+        if code != 0 and b"extraKnownMarketplaces" in err:
+            # Settings this plugin never changes (an administrator's managed settings) name another
+            # source, and Claude Code refuses a catalog that does not match them (F7).
+            return put_back("managed-settings")
+        return put_back("marketplace-add-failed" if code != 0 else "not-moved")
+    if after != "devstride":
+        # Registered from neither source, or unreadable: putting GitHub's entry back could contradict
+        # whatever is registered, and an entry naming no registered source unloads the plugin (F3),
+        # so the entry stays out and the next session start judges the machine again.
+        return dict(judged, result="failed", reason="registration-unknown", wrote="removed" if written == "written" else written)
+    # Registered from DevStride: merge back what the person had on the entry beside its source, and
+    # turn on Claude Code's own background updates for this catalog (third-party catalogs default
+    # to off, F14), so the machine keeps itself current from here on.
+    entry = declared_entry(path, follow=personal)
+    merged = dict(entry) if isinstance(entry, dict) and "source" in entry else sources().declaration(target)
+    if isinstance(previous, dict):
+        merged = {**{key: value for key, value in previous.items() if key != "source"}, **merged}
+    merged["autoUpdate"] = True
+    try:
+        write_declaration(path, target, entry=merged)
+        auto = True
+    except Exception:
+        auto = False  # moved all the same; the notice says what was not put back
+    return dict(judged, result="moved", wrote="written", autoUpdate=auto)
+
+
+# --- what the person is told about a move -------------------------------------------------------
+# kind `told` is said once (a move that happened); `ask` at every session start until it is done
+# (one yes, /devstride:update, finishes it); `fix` names what only the person or their
+# administrator can change, repeated weekly by the session-start check.
+
+def move_notice(moved: dict[str, Any]) -> Optional[dict[str, str]]:
+    result, reason = moved.get("result"), moved.get("reason")
+    target = moved.get("target") or "DevStride's catalog"
+    path = moved.get("settingsFile") or "your Claude Code settings"
+    local = "" if moved.get("personalSettings", True) else " --scope local"
+    head = "devstride plugin: DevStride now serves this plugin"
+    if result == "moved":
+        kept = ("and Claude Code keeps it up to date by itself" if moved.get("autoUpdate")
+                else "but turning on Claude Code's own updates for it, and putting back any other setting you had on "
+                     "its entry in %s, failed (run /devstride:update for new versions)" % path)
+        # Going back has to stop this check too, or the next session start moves the machine again.
+        line = ("devstride plugin: this machine now gets the devstride plugin from DevStride instead of GitHub, %s; "
+                "running sessions are unaffected. To go back to GitHub, set DEVSTRIDE_PLUGIN_UPDATE_CHECK=0 in your "
+                "environment, remove the devstride entry under extraKnownMarketplaces in %s, then run: claude plugin "
+                "marketplace add %s%s" % (kept, path, GITHUB_ADD, local))
+        return {"kind": "told", "key": "moved:%s" % target, "line": line[:1000]}
+    if result not in {"held", "failed"}:
+        return None
+    unlink = ("remove the devstride entry under extraKnownMarketplaces in the file it points to, then run: "
+              "claude plugin marketplace add %s%s" % (target, local))
+    fixes = {
+        "it is a link": unlink,
+        "it is tracked by git": "stop tracking it (git rm --cached .claude/settings.local.json), then start a new session",
+        "it is not valid JSON": "correct the JSON in it, then start a new session",
+        "it is not valid JSON settings": "correct the JSON in it, then start a new session",
+    }
+    older = [o for o in moved.get("older") or [] if isinstance(o, dict)]
+    steps = "; ".join("in %s, run: claude plugin update %s --scope %s" % (o.get("where"), o.get("id"), o.get("scope"))
+                      for o in older[:3])
+    count = moved.get("olderCount") if type(moved.get("olderCount")) is int else len(older)
+    if older and (len(steps) > 500 or count > 3):  # one line the person can act on: the rest via doctor
+        steps = "in %s, run: claude plugin update %s --scope %s (and %d more: /devstride:doctor lists them)" % (
+            older[0].get("where"), older[0].get("id"), older[0].get("scope"), count - 1)
+    pinned = moved.get("code") == "marketplace-pinned"
+    fix_lines = {
+        "managed-install": head + ", but your administrator manages this install, so it is not moved here. Ask them to point the devstride catalog at %s." % target,
+        "managed-settings": head + ", but your administrator's managed settings name another source for the devstride catalog, so Claude Code refuses the move. Ask them to change that entry's source to {\"source\": \"url\", \"url\": \"%s\"}." % target,
+        "repository-pinned": head + ", but this repository pins version %s, so the install stays as it is. To take that version from DevStride, remove any devstride entry under extraKnownMarketplaces in your Claude Code settings, then run: claude plugin marketplace add %s (or remove plugin.pin from .claude/ds-config.json)." % (moved.get("pin"), moved.get("pinCatalog")),
+        "claude-code-too-old": head + ", but installing from it needs Claude Code %s or newer (this machine runs %s). Run: claude update, then start a new session." % (moved.get("minimum"), moved.get("claudeVersion") or "an older one"),
+        "claude-missing": head + ", but the claude command is not on this machine's PATH (an editor extension or the desktop app does not add it), so nothing can move it. Install Claude Code's command line or add it to the PATH, then start a new session.",
+        "settings-unsafe": head + ", but %s cannot be changed safely: %s. To move it, %s." % (path, moved.get("why") or "it is not safe", fixes.get(moved.get("why"), "make it a plain JSON file of yours, then start a new session")),
+        "older-install-elsewhere": head + ", but an older copy of the plugin (before %s) is installed elsewhere on this machine and would stop updating if this machine moved. Update it first: %s. This machine then moves at its next session start." % (BRIDGE_VERSION, steps or "update it there"),
+        "marketplace-other": (head + ", but this machine's devstride catalog is pinned to %s, so it is left as it is. To take the plugin from DevStride instead, remove any devstride entry under extraKnownMarketplaces in your Claude Code settings, then run: claude plugin marketplace add %s" % (moved.get("ref") or "one version", target)) if pinned
+            else (head + ", but this machine's devstride catalog comes from neither GitHub nor DevStride (%s), so it is left as it is. Run /devstride:doctor to see where it comes from." % (moved.get("code") or "unknown")),
+        "install-unknown": head + ", but the install this session runs could not be identified (%s), so nothing was changed. Run /devstride:doctor to see which installs conflict and how to keep one." % (moved.get("code") or "unknown"),
+        "exclude-failed": head + ", but git in this repository does not ignore .claude/settings.local.json (a project rule makes it visible), so the move will not write it. Add it to your own git ignore rules, or remove that rule, then start a new session.",
+        "registration-unknown": "devstride plugin: moving this machine's plugin to DevStride could not confirm where Claude Code now gets it, and the devstride entry was taken out of %s. To finish, run: claude plugin marketplace add %s%s" % (path, target, local),
+    }
+    if result == "failed" and moved.get("wrote") == "restore-failed":
+        line = ("devstride plugin: moving this machine's plugin to DevStride stopped half-way, and the devstride entry "
+                "removed from %s could not be put back. Run: claude plugin marketplace add %s%s" % (path, target, local))
+        return {"kind": "fix", "key": "restore-failed:%s" % path, "line": line}
+    if reason == "repository-pinned" and moved.get("retiredPin") and moved.get("pinFolder"):
+        # No catalog of that release exists. The prompt hook repeats this at every prompt
+        # (hooks/session-runtime.py), so it is never cut short.
+        line = sources().retired_pin_notice(moved["retiredPin"], moved["pinFolder"])
+        return {"kind": "fix", "key": "retired-pin:%s:%s" % (moved["retiredPin"], moved["pinFolder"]), "line": line}
+    if reason in fix_lines:
+        detail = [moved.get(k) for k in ("pin", "claudeVersion", "settingsFile", "why", "where", "code")]
+        return {"kind": "fix", "key": "%s:%s" % (reason, json.dumps(detail, sort_keys=True)), "line": fix_lines[reason][:1000]}
+    why = {
+        "claude-unresponsive": "Claude Code did not answer in time",
+        "marketplace-add-failed": "Claude Code could not add DevStride's catalog",
+        "not-moved": "Claude Code still lists GitHub as the source afterwards",
+    }.get(reason, "it stopped (%s)" % (reason or "no reason given"))
+    line = ("devstride plugin: this machine still gets the devstride plugin from GitHub, and moving it to DevStride "
+            "did not finish at this session start: %s. Nothing was left half-done." % why)
+    return {"kind": "ask", "key": "ask:%s" % reason, "line": line}
+
+
+def noticed_move(root: str, repo: str, by: str, switch: Optional[str] = None) -> dict[str, Any]:
+    """move_source with its notice, where any error becomes a failed move with a reason: a move
+    always answers with something to say."""
+    try:
+        moved = move_source(root, repo, by, switch)
+    except UpdateProblem as exc:
+        moved = {"result": "failed", "reason": exc.code, "target": sources().move_target()[0]}
+    except Exception:
+        moved = {"result": "failed", "reason": "internal-error", "target": sources().move_target()[0]}
+    return dict(moved, notice=move_notice(moved))
 
 
 def main() -> None:
@@ -1856,20 +2037,33 @@ def main() -> None:
             command.add_argument("--switch", choices=("on", "off"))
     latest = subparsers.add_parser("latest")
     latest.add_argument("--json", action="store_true")
+    latest.add_argument("--switch", choices=("on", "off"))
     args = parser.parse_args()
     if args.action == "latest":
         # The newest release where this machine's registration points: the catalog for a
-        # DevStride registration, the public tags otherwise (a local read decides which).
+        # DevStride registration, the public tags otherwise (a local read decides which). While a
+        # GitHub registration waits to move (DevStride's switch on), DevStride's catalog answers, so
+        # a machine on GitHub's last version still hears of newer ones; its tags if that fails.
         try:
             entry = sources().registration()
             source = entry.get("source") if isinstance(entry, dict) else None
-            from_catalog = sources().kind_of(source) == "devstride"
+            kind = sources().kind_of(source)
         except Exception:
-            from_catalog = False  # a registration that cannot be read keeps today's source
+            kind, source = "other", None  # a registration that cannot be read keeps today's source
+        catalog_url = source["url"] if kind == "devstride" else None
+        if kind == "github":
+            target, switch_url = sources().move_target()
+            if (args.switch or sources().read_switch(switch_url)) == "on":
+                catalog_url = target
+        release = None
         try:
-            if from_catalog:
-                release = dict(catalog_release(source["url"]), source=source["url"])
-            else:
+            if catalog_url:
+                release = dict(catalog_release(catalog_url), source=catalog_url)
+        except UpdateProblem:
+            if kind == "devstride":
+                raise SystemExit(1)
+        try:
+            if release is None:
                 release = dict(newest_release(os.getcwd()), source=GITHUB_URL)
         except UpdateProblem:
             raise SystemExit(1)
@@ -1890,7 +2084,7 @@ def main() -> None:
         elif args.action == "source":
             result = dict(judge_move(root, repo, args.by), status="ok", code="source")
         elif args.action == "move-source":
-            moved = move_source(root, repo, args.by, args.switch)
+            moved = noticed_move(root, repo, args.by, args.switch)
             result = dict(moved, status="ok", code="source-" + moved["result"])
         else:
             result = apply_update(root, repo, allow_source_move=args.allow_source_move)

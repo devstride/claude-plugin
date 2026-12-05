@@ -483,7 +483,8 @@ plugin (`${CLAUDE_PLUGIN_ROOT}/skills/release/references/clearance.md`); absent,
 `pin` — a version this repository is deliberately holding at (an incident, a known-good
 baseline): the check reports "pinned at X, newest is Y" once and never nags. Setting the
 environment variable `DEVSTRIDE_PLUGIN_UPDATE_CHECK=0` disables the check regardless, for CI and
-headless runs. The recipe and the record it writes are in
+headless runs. Except: a pin older than 6.0.0 (those versions are ending) is told at every
+prompt how to update, whatever `updateCheck` or that variable say. The recipe and the record it writes are in
 `skills/doctor/references/version-currency.md`.
 
 ## Session job classes and the session's name

@@ -10,9 +10,8 @@ disable-model-invocation: true
 This is a standalone user-authorized update, never a build-loop step. It may change the active
 user/project/local install. It may not change config, override a pin, guess between installs,
 remove/re-add a marketplace, or change an administrator-managed install. The one exception is the
-move to DevStride below, only while DevStride has switched it on: one declaration of the
-`devstride` catalog in one settings file (with `claude plugin marketplace add` from DevStride's
-address where the person's own settings decide), never a removal.
+move to DevStride below, only while DevStride has switched it on: `claude plugin marketplace add`
+from DevStride's address, its declaration kept in one personal settings file, never a removal.
 
 Run exactly:
 
@@ -39,7 +38,8 @@ Translate its one JSON result; never paste it raw:
   keeping the project one (the recommended scope) and removing the other with
   `claude plugin uninstall <id> --scope user --keep-data`; other repositories then need their own.
   For `marketplace-shallow-lock`: once no `git` or `claude plugin` process works in that marketplace
-  folder, the user removes the named file and reruns `/devstride:update`.
+  folder, the user removes the named file and reruns `/devstride:update`. A `pinNotice`: give it
+  in full, every step and command as written.
 - `failed`: say which stage failed and that success is unproved. If `manualInspectionRequired`,
   give no mutation command: Claude cannot prove which copy is safe to change. If
   `repairRequired`, **do not reload or invoke another DevStride skill**; separately ask permission

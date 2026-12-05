@@ -35,7 +35,7 @@ verdict() { python3 "$HELPER" check --session "$1" --repo "$2" | python3 -c 'imp
 iso() { python3 -c 'import datetime,sys,time; print(datetime.datetime.fromtimestamp(time.time()+int(sys.argv[1]),datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z"))' "$1"; }
 reload_line() { printf '{"type":"system","subtype":"local_command","content":"<local-command-stdout>Reloaded: 1 plugin</local-command-stdout>","timestamp":"%s","commandRun":{"command":"reload-plugins","args":""}}\n' "$1"; }
 
-P15="$(plugin_copy 3.15.0)"; P16="$(plugin_copy 3.16.0)"; plugin_copy 3.16.1 >/dev/null
+P15="$(plugin_copy 6.15.0)"; P16="$(plugin_copy 6.16.0)"; plugin_copy 6.16.1 >/dev/null
 R="$(mkrepo repo)"; T="$WORK/transcript.jsonl"; : > "$T"
 
 # (1) the hook writes the record from the loaded copy and the payload, owner-only
@@ -44,7 +44,7 @@ REC="$SESSIONS/s1.json"
 if [ $RC -eq 0 ] && [ -z "$OUT" ] && python3 - "$REC" "$P15" "$T" <<'PY'
 import json, os, stat, sys
 r = json.load(open(sys.argv[1]))
-assert r["schema"] == 1 and r["running"] == "3.15.0" and r["root"] == os.path.realpath(sys.argv[2])
+assert r["schema"] == 1 and r["running"] == "6.15.0" and r["root"] == os.path.realpath(sys.argv[2])
 assert r["transcript"] == sys.argv[3] and isinstance(r["at"], (int, float))
 assert stat.S_IMODE(os.stat(sys.argv[1]).st_mode) == 0o600
 PY
@@ -85,8 +85,8 @@ PY
 then ok "(5) hooks.json records on every SessionStart (no matcher) and runs the prompt mode on every UserPromptSubmit, 5 s timeout"; else bad "(5) hooks.json registration"; fi
 
 # --- check ---------------------------------------------------------------------------------
-registry "\"devstride@devstride\":[$(project_row "$R" 3.16.0)]"
-newest 3.16.0 0
+registry "\"devstride@devstride\":[$(project_row "$R" 6.16.0)]"
+newest 6.16.0 0
 # (6) no record and a malformed record are unknown
 printf 'not json' > "$SESSIONS/broken.json"
 if [ "$(verdict nosuch "$R")" = unknown ] && [ "$(verdict broken "$R")" = unknown ] && [ "$(verdict '../x' "$R")" = unknown ]; then
@@ -97,8 +97,8 @@ record "$P15" r1 SessionStart "$T" >/dev/null
 git -C "$R" worktree add -q "$WORK/repo-wt" -b side 2>/dev/null
 JSON="$(python3 "$HELPER" check --session r1 --repo "$R")"
 if [ "$(verdict r1 "$R")" = reload ] && [ "$(verdict r1 "$WORK/repo-wt")" = reload ] \
-   && printf '%s' "$JSON" | grep -q '"installed": "3.16.0"' && printf '%s' "$JSON" | grep -q '"running": "3.15.0"'; then
-  ok "(7) running 3.15.0, installed 3.16.0 (project row of the main checkout) → reload, from the worktree too"; else bad "(7) $JSON"; fi
+   && printf '%s' "$JSON" | grep -q '"installed": "6.16.0"' && printf '%s' "$JSON" | grep -q '"running": "6.15.0"'; then
+  ok "(7) running 6.15.0, installed 6.16.0 (project row of the main checkout) → reload, from the worktree too"; else bad "(7) $JSON"; fi
 
 # (8) a /reload-plugins after the record was written reads as running the install (current, the
 #     installed version as running); one before it does not
@@ -106,42 +106,42 @@ reload_line "$(iso 60)" >> "$T"
 V1="$(verdict r1 "$R")"; RUN1="$(python3 "$HELPER" check --session r1 --repo "$R" | python3 -c 'import json,sys; print(json.load(sys.stdin)["running"])')"
 : > "$T"; reload_line "$(iso -60)" >> "$T"
 V2="$(verdict r1 "$R")"
-if [ "$V1" = current ] && [ "$RUN1" = 3.16.0 ] && [ "$V2" = reload ]; then
-  ok "(8) reload after the record → running the installed 3.16.0 (current) until the next prompt; reload before it → still reload"; else bad "(8) $V1 $RUN1 $V2"; fi
+if [ "$V1" = current ] && [ "$RUN1" = 6.16.0 ] && [ "$V2" = reload ]; then
+  ok "(8) reload after the record → running the installed 6.16.0 (current) until the next prompt; reload before it → still reload"; else bad "(8) $V1 $RUN1 $V2"; fi
 # (8b) a failed reload: the next prompt rewrites the record with what is still loaded → reload again
 : > "$T"; reload_line "$(iso -1)" >> "$T"; record "$P15" r1 UserPromptSubmit "$T" >/dev/null
 [ "$(verdict r1 "$R")" = reload ] && ok "(8b) the prompt after a failed reload shows the warning again" || bad "(8b) $(verdict r1 "$R")"
 # (8c) after a reload onto the install, a newer published release reads as update, as it would for
 #      a session that started on that install
-T8C="$WORK/transcript-8c.jsonl"; : > "$T8C"; record "$P15" r8c SessionStart "$T8C" >/dev/null; reload_line "$(iso 60)" >> "$T8C"; newest 3.16.1 0
+T8C="$WORK/transcript-8c.jsonl"; : > "$T8C"; record "$P15" r8c SessionStart "$T8C" >/dev/null; reload_line "$(iso 60)" >> "$T8C"; newest 6.16.1 0
 V8C="$(verdict r8c "$R")"; rm -f "$XDG_CACHE_HOME/devstride-plugin/newest.json"
-[ "$V8C" = update ] && ok "(8c) reloaded onto 3.16.0 with 3.16.1 published → update" || bad "(8c) $V8C"
+[ "$V8C" = update ] && ok "(8c) reloaded onto 6.16.0 with 6.16.1 published → update" || bad "(8c) $V8C"
 # (8d) a copy outside the plugin cache (claude --plugin-dir) reloads itself: after a reload it keeps
 #      its own version and reads as current, never as the registry's install
-PD="$(plugin_copy 3.15.0 "$WORK/dev-copy")"; T8D="$WORK/transcript-8d.jsonl"; : > "$T8D"
+PD="$(plugin_copy 6.15.0 "$WORK/dev-copy")"; T8D="$WORK/transcript-8d.jsonl"; : > "$T8D"
 record "$PD" r8d SessionStart "$T8D" >/dev/null; reload_line "$(iso 60)" >> "$T8D"
 J8D="$(python3 "$HELPER" check --session r8d --repo "$R")"
-if printf '%s' "$J8D" | grep -q '"running": "3.15.0"' && printf '%s' "$J8D" | grep -q '"verdict": "current"'; then
-  ok "(8d) a --plugin-dir copy after a reload keeps its own 3.15.0 and reads current"; else bad "(8d) $J8D"; fi
+if printf '%s' "$J8D" | grep -q '"running": "6.15.0"' && printf '%s' "$J8D" | grep -q '"verdict": "current"'; then
+  ok "(8d) a --plugin-dir copy after a reload keeps its own 6.15.0 and reads current"; else bad "(8d) $J8D"; fi
 
 # (9) running the installed copy, newer release published → update; stale newest, a pin, or the
 #     check switched off → current; newest equal → current
 record "$P16" u1 SessionStart >/dev/null
-newest 3.16.1 0; V1="$(verdict u1 "$R")"
-P="$(mkrepo pinned '{"plugin":{"pin":"3.16.0"}}')"; OFF="$(mkrepo off '{"plugin":{"updateCheck":false}}')"
-registry "\"devstride@devstride\":[$(project_row "$R" 3.16.0),$(project_row "$P" 3.16.0),$(project_row "$OFF" 3.16.0)]"
+newest 6.16.1 0; V1="$(verdict u1 "$R")"
+P="$(mkrepo pinned '{"plugin":{"pin":"6.16.0"}}')"; OFF="$(mkrepo off '{"plugin":{"updateCheck":false}}')"
+registry "\"devstride@devstride\":[$(project_row "$R" 6.16.0),$(project_row "$P" 6.16.0),$(project_row "$OFF" 6.16.0)]"
 V2="$(verdict u1 "$P")"; V3="$(verdict u1 "$OFF")"
-newest 3.16.1 30000; V4="$(verdict u1 "$R")"
-newest 3.16.0 0; V5="$(verdict u1 "$R")"
+newest 6.16.1 30000; V4="$(verdict u1 "$R")"
+newest 6.16.0 0; V5="$(verdict u1 "$R")"
 if [ "$V1" = update ] && [ "$V2" = current ] && [ "$V3" = current ] && [ "$V4" = current ] && [ "$V5" = current ]; then
   ok "(9) update only when running == installed < a fresh newest and the repo neither pins nor opts out"; else bad "(9) $V1 $V2 $V3 $V4 $V5"; fi
 
 # (10) no single applicable install → unknown: a project row plus a user row, or only another repo's row
-registry "\"devstride@devstride\":[$(project_row "$R" 3.16.0)],\"ds@devstride\":[{\"scope\":\"user\",\"installPath\":\"$P16\",\"version\":\"3.16.0\"}]"
+registry "\"devstride@devstride\":[$(project_row "$R" 6.16.0)],\"ds@devstride\":[{\"scope\":\"user\",\"installPath\":\"$P16\",\"version\":\"6.16.0\"}]"
 V1="$(verdict r1 "$R")"
-O="$(mkrepo elsewhere)"; registry "\"devstride@devstride\":[$(project_row "$O" 3.16.0)]"
+O="$(mkrepo elsewhere)"; registry "\"devstride@devstride\":[$(project_row "$O" 6.16.0)]"
 V2="$(verdict r1 "$R")"
-registry "\"devstride@devstride\":[{\"scope\":\"user\",\"installPath\":\"$P16\",\"version\":\"3.16.0\"}]"
+registry "\"devstride@devstride\":[{\"scope\":\"user\",\"installPath\":\"$P16\",\"version\":\"6.16.0\"}]"
 V3="$(verdict r1 "$R")"
 if [ "$V1" = unknown ] && [ "$V2" = unknown ] && [ "$V3" = reload ]; then
   ok "(10) project + user rows → unknown; only another repository's row → unknown; one user row applies"; else bad "(10) $V1 $V2 $V3"; fi
@@ -158,45 +158,45 @@ prompt() {
   printf '{"session_id":"%s","cwd":"%s","prompt":"%s","hook_event_name":"UserPromptSubmit"}' "$2" "$3" "${4:-hello}" \
     | CLAUDE_PLUGIN_ROOT="$1" DEVSTRIDE_PLUGIN_UPDATE_CHECK="${UC:-1}" python3 "${RUNTIME:-$HELPER}" prompt 2>&1
 }
-: > "$T"; registry "\"devstride@devstride\":[$(project_row "$R" 3.16.0),$(project_row "$P" 3.16.0),$(project_row "$OFF" 3.16.0)]"
-newest 3.16.0 0   # fresh: no background fetch from these cases
+: > "$T"; registry "\"devstride@devstride\":[$(project_row "$R" 6.16.0),$(project_row "$P" 6.16.0),$(project_row "$OFF" 6.16.0)]"
+newest 6.16.0 0   # fresh: no background fetch from these cases
 # (12) running older than installed → ONE reload line, then silence for the same version; the
 #      marker survives the record rewrite every prompt does
 N1="$(prompt "$P15" n1 "$R")"; N2="$(prompt "$P15" n1 "$R")"
-if printf '%s' "$N1" | grep -q 'still running 3.15.0, and 3.16.0 is installed' && printf '%s' "$N1" | grep -q '/reload-plugins' \
-   && [ -z "$N2" ] && grep -q '"nudged":"reload:3.16.0"' "$SESSIONS/n1.json"; then
+if printf '%s' "$N1" | grep -q 'still running 6.15.0, and 6.16.0 is installed' && printf '%s' "$N1" | grep -q '/reload-plugins' \
+   && [ -z "$N2" ] && grep -q '"nudged":"reload:6.16.0"' "$SESSIONS/n1.json"; then
   ok "(12) reload: one context line naming /reload-plugins, then silent for that version (nudged kept)"; else bad "(12) [$N1] [$N2]"; fi
 
 # (13) a loop or scheduled prompt, and /devstride:update itself, never get the line
 L1="$(prompt "$P15" n2 "$R" '/loop /devstride:build-item')"; L2="$(prompt "$P15" n2 "$R" '<<autonomous-loop-dynamic>>')"
 L3="$(prompt "$P15" n2 "$R" '/devstride:update')$(prompt "$P15" n2 "$R" '<task-notification><task-id>x</task-id></task-notification>')"; L4="$(prompt "$P15" n2 "$R" 'what does <task-notification> mean here')"
-if [ -z "$L1$L2$L3" ] && printf '%s' "$L4" | grep -q '3.16.0 is installed'; then
+if [ -z "$L1$L2$L3" ] && printf '%s' "$L4" | grep -q '6.16.0 is installed'; then
   ok "(13) /loop, an autonomous-loop wakeup, a background-task report and /devstride:update → no line; a prompt that only mentions one gets it"; else bad "(13) [$L1|$L2|$L3|$L4]"; fi
 
 # (14) running the installed copy with a newer release → ONE ask to update; never for a pinned or
 #      opted-out repository, nor with DEVSTRIDE_PLUGIN_UPDATE_CHECK=0; a newer target asks again
-newest 3.16.1 0
+newest 6.16.1 0
 U1="$(prompt "$P16" n3 "$R")"; U2="$(prompt "$P16" n3 "$R")"
 U3="$(prompt "$P16" n4 "$P")$(prompt "$P16" n5 "$OFF")$(UC=0 prompt "$P16" n6 "$R")"
-newest 3.16.2 0; U4="$(prompt "$P16" n3 "$R")"
-if printf '%s' "$U1" | grep -q 'runs 3.16.0 and 3.16.1 is published' && printf '%s' "$U1" | grep -q '/devstride:update' \
-   && printf '%s' "$U1" | grep -q 'do not ask' && [ -z "$U2" ] && [ -z "$U3" ] && printf '%s' "$U4" | grep -q '3.16.2 is published'; then
+newest 6.16.2 0; U4="$(prompt "$P16" n3 "$R")"
+if printf '%s' "$U1" | grep -q 'runs 6.16.0 and 6.16.1 is published' && printf '%s' "$U1" | grep -q '/devstride:update' \
+   && printf '%s' "$U1" | grep -q 'do not ask' && [ -z "$U2" ] && [ -z "$U3" ] && printf '%s' "$U4" | grep -q '6.16.2 is published'; then
   ok "(14) update: asked once per published version; pinned, opted-out and check-off repos are never asked"; else bad "(14) [$U1] [$U2] [$U3] [$U4]"; fi
 
 # (14b) the reload line obeys the same switches: none with the check off (setting or variable),
 #       and in a pinning repository only a reload onto the pinned version
-registry "\"devstride@devstride\":[$(project_row "$R" 3.16.0),$(project_row "$P" 3.16.0),$(project_row "$OFF" 3.16.0)]"
-P17="$(mkrepo pinned17 '{"plugin":{"pin":"3.17.0"}}')"
-registry "\"devstride@devstride\":[$(project_row "$R" 3.16.0),$(project_row "$P" 3.16.0),$(project_row "$OFF" 3.16.0),$(project_row "$P17" 3.16.0)]"
-newest 3.16.0 0
+registry "\"devstride@devstride\":[$(project_row "$R" 6.16.0),$(project_row "$P" 6.16.0),$(project_row "$OFF" 6.16.0)]"
+P17="$(mkrepo pinned17 '{"plugin":{"pin":"6.17.0"}}')"
+registry "\"devstride@devstride\":[$(project_row "$R" 6.16.0),$(project_row "$P" 6.16.0),$(project_row "$OFF" 6.16.0),$(project_row "$P17" 6.16.0)]"
+newest 6.16.0 0
 B1="$(prompt "$P15" r20 "$OFF")$(UC=0 prompt "$P15" r21 "$R")$(prompt "$P15" r22 "$P17")"
 B2="$(prompt "$P15" r23 "$P")"
-if [ -z "$B1" ] && printf '%s' "$B2" | grep -q '3.16.0 is installed'; then
-  ok "(14b) reload line: none with updateCheck false, the variable at 0, or a pin on another version; pinned onto 3.16.0 → told"
+if [ -z "$B1" ] && printf '%s' "$B2" | grep -q '6.16.0 is installed'; then
+  ok "(14b) reload line: none with updateCheck false, the variable at 0, or a pin on another version; pinned onto 6.16.0 → told"
 else bad "(14b) [$B1] [$B2]"; fi
 
 # (15) current → silent; no record (no plugin root) → silent, exit 0
-newest 3.16.0 0
+newest 6.16.0 0
 C1="$(prompt "$P16" n7 "$R")"; C2="$(printf '{"session_id":"n8"}' | python3 "$HELPER" prompt 2>&1)"; RC=$?
 if [ -z "$C1$C2" ] && [ $RC -eq 0 ]; then ok "(15) current, or nothing to record → silent, exit 0"; else bad "(15) [$C1|$C2] rc=$RC"; fi
 
@@ -206,23 +206,23 @@ if [ -z "$C1$C2" ] && [ $RC -eq 0 ]; then ok "(15) current, or nothing to record
 #      tree fetches from a fake, so nothing reaches the network.
 FP="$WORK/fakeplugin"; mkdir -p "$FP/hooks" "$FP/skills/update/scripts" "$FP/skills/build-item/scripts"; cp "$HELPER" "$FP/hooks/"
 cp "$ROOT/skills/build-item/scripts/portable.py" "$FP/skills/build-item/scripts/"   # the helper it imports
-printf 'print("{\\"version\\": \\"3.17.0\\", \\"source\\": \\"https://github.com/devstride/claude-plugin\\"}")\n' > "$FP/skills/update/scripts/update-plugin.py"   # `latest --json`
+printf 'print("{\\"version\\": \\"6.17.0\\", \\"source\\": \\"https://github.com/devstride/claude-plugin\\"}")\n' > "$FP/skills/update/scripts/update-plugin.py"   # `latest --json`
 NJ="$XDG_CACHE_HOME/devstride-plugin/newest.json"; LOCK="$XDG_CACHE_HOME/devstride-plugin/newest.refresh"
 wait_newest() { for _ in $(seq 1 30); do grep -q "$1" "$NJ" 2>/dev/null && [ ! -e "$LOCK" ] && return 0; sleep 0.1; done; return 1; }
-newest 3.16.0 4000; RUNTIME="$FP/hooks/session-runtime.py" prompt "$P16" n9 "$R" >/dev/null
-wait_newest 3.17.0 && FETCHED=1 || FETCHED=0
+newest 6.16.0 4000; RUNTIME="$FP/hooks/session-runtime.py" prompt "$P16" n9 "$R" >/dev/null
+wait_newest 6.17.0 && FETCHED=1 || FETCHED=0
 FMT="$(python3 -c '
 import json, os, stat, sys, time
 v = json.load(open(sys.argv[1]))
-ok = (v["schema"] == 2 and v["source"] == "https://github.com/devstride/claude-plugin" and v["newest"] == "3.17.0"
+ok = (v["schema"] == 2 and v["source"] == "https://github.com/devstride/claude-plugin" and v["newest"] == "6.17.0"
       and abs(time.time() - v["fetchedAt"]) < 60 and stat.S_IMODE(os.stat(sys.argv[1]).st_mode) == 0o600)
 print("1" if ok else "0")' "$NJ")"
-newest 3.16.0 4000; : > "$LOCK"; RUNTIME="$FP/hooks/session-runtime.py" prompt "$P16" n9 "$R" >/dev/null; sleep 1; grep -q 3.16.0 "$NJ" && D1=1 || D1=0
-rm -f "$LOCK"; RUNTIME="$FP/hooks/session-runtime.py" prompt "$P16" n10 "$P" >/dev/null; sleep 1; grep -q 3.16.0 "$NJ" && D2=1 || D2=0
+newest 6.16.0 4000; : > "$LOCK"; RUNTIME="$FP/hooks/session-runtime.py" prompt "$P16" n9 "$R" >/dev/null; sleep 1; grep -q 6.16.0 "$NJ" && D1=1 || D1=0
+rm -f "$LOCK"; RUNTIME="$FP/hooks/session-runtime.py" prompt "$P16" n10 "$P" >/dev/null; sleep 1; grep -q 6.16.0 "$NJ" && D2=1 || D2=0
 UC=0 RUNTIME="$FP/hooks/session-runtime.py" prompt "$P16" n11 "$R" >/dev/null; sleep 1
-grep -q '3.16.0' "$NJ" && NONE=1 || NONE=0
-newest 3.16.0 600; RUNTIME="$FP/hooks/session-runtime.py" prompt "$P16" n12 "$R" >/dev/null; sleep 1
-grep -q '3.16.0' "$NJ" && FRESH=1 || FRESH=0
+grep -q '6.16.0' "$NJ" && NONE=1 || NONE=0
+newest 6.16.0 600; RUNTIME="$FP/hooks/session-runtime.py" prompt "$P16" n12 "$R" >/dev/null; sleep 1
+grep -q '6.16.0' "$NJ" && FRESH=1 || FRESH=0
 if [ $FETCHED = 1 ] && [ "$FMT" = 1 ] && [ "$D1$D2$NONE" = 111 ] && [ $FRESH = 1 ] && [ ! -d "$FP/hooks/__pycache__" ] \
    && [ ! -d "$FP/skills/build-item/scripts/__pycache__" ]; then
   ok "(16) stale cache → one detached fetch, newest.json in the session-start format, lock dropped; held lock / pin / check off / a 10-minute-old cache → no fetch"
@@ -233,13 +233,13 @@ else bad "(16) d1=$D1 d2=$D2 fetched=$FETCHED fmt=$FMT none=$NONE fresh=$FRESH";
 printf 'import os\nopen(os.path.join(os.path.dirname(__file__), "runs"), "a").write("x")\nraise SystemExit(1)\n' \
   > "$FP/skills/update/scripts/update-plugin.py"; RUNS="$FP/skills/update/scripts/runs"; rm -f "$LOCK" "$RUNS"
 runs() { wc -c < "$RUNS" 2>/dev/null | tr -d ' ' || echo 0; }
-newest 3.16.0 4000; RUNTIME="$FP/hooks/session-runtime.py" prompt "$P16" n13 "$R" >/dev/null
+newest 6.16.0 4000; RUNTIME="$FP/hooks/session-runtime.py" prompt "$P16" n13 "$R" >/dev/null
 for _ in $(seq 1 30); do [ "$(runs)" = 1 ] && break; sleep 0.1; done; sleep 0.5
 RUNTIME="$FP/hooks/session-runtime.py" prompt "$P16" n13 "$R" >/dev/null; sleep 1; R1="$(runs)"
 touch -t "$(date -v-6M +%Y%m%d%H%M.%S 2>/dev/null || date -d '6 minutes ago' +%Y%m%d%H%M.%S)" "$LOCK"
 RUNTIME="$FP/hooks/session-runtime.py" prompt "$P16" n13 "$R" >/dev/null
 for _ in $(seq 1 30); do [ "$(runs)" = 2 ] && break; sleep 0.1; done; R2="$(runs)"
-if [ "$R1" = 1 ] && [ "$R2" = 2 ] && [ -e "$LOCK" ] && grep -q '3.16.0' "$NJ"; then
+if [ "$R1" = 1 ] && [ "$R2" = 2 ] && [ -e "$LOCK" ] && grep -q '6.16.0' "$NJ"; then
   ok "(17) a failed fetch keeps newest.json and its lock: no retry on the next prompt, one retry once the lock is 5 minutes old"
 else bad "(17) runs after 2 prompts=$R1, after the lock aged=$R2"; fi
 
@@ -261,7 +261,7 @@ OUT="$(event m1 PreToolUse ',"effort":{"level":"high"}' seen)"
 event m1 UserPromptSubmit '' prompt >/dev/null
 M2="$(field m1 model.id)/$(field m1 effort.level)/$(field m1 running)"
 event m2 SessionStart ',"model":{"id":"claude-opus-5","display_name":"Opus 5"}' >/dev/null
-if [ "$M1" = "claude-fable-5-2/None" ] && [ -z "$OUT" ] && [ "$M2" = "claude-fable-5-2/high/3.16.0" ] \
+if [ "$M1" = "claude-fable-5-2/None" ] && [ -z "$OUT" ] && [ "$M2" = "claude-fable-5-2/high/6.16.0" ] \
    && [ "$(field m2 model.id)/$(field m2 model.name)" = "claude-opus-5/Opus 5" ] \
    && python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); assert r["schema"]==1 and isinstance(r["model"]["at"],(int,float)) and isinstance(r["effort"]["at"],(int,float))' "$SESSIONS/m1.json"; then
   ok "(18) SessionStart records the model (bare id or object), a tool event adds the effort, a prompt keeps both; schema stays 1"
@@ -458,5 +458,39 @@ assert seen("https://github.com/someone/claude-plugin") is None
 PY
 then ok "(30) a newest-release cache from any trusted source is used; a foreign one is not"
 else bad "(30) the newest-release cache's source is misjudged"; fi
+
+# (31) a pin older than any release DevStride's catalog holds (6.0.0): at EVERY prompt, whatever the
+#      update-check settings, Claude is asked to show that the version is ending, with the steps for
+#      Mac or Linux and for Windows, never a catalog address; it replaces the move's pending line about
+#      the pin, a 6.x pin stays silent as before, and removing the pin stops it at the next prompt
+OLD="$(mkrepo oldpin '{"plugin":{"pin":"5.8.0","updateCheck":false}}')"; OLDTOP="$(cd "$OLD" && pwd -P)"
+python3 - "$XDG_CACHE_HOME/devstride-plugin" "$OLDTOP" <<'PY'
+import hashlib, json, os, sys
+name = "repo-%s.json" % hashlib.sha1(sys.argv[2].replace(os.sep, "/").encode()).hexdigest()[:12]
+json.dump({"pluginSource": "github", "sourceMove": {"kind": "fix", "pending": "devstride plugin: the move's own line about the pin", "notifiedFor": "k"}},
+          open(os.path.join(sys.argv[1], name), "w"))
+PY
+newest 6.16.0 0
+O1="$(prompt "$P16" o1 "$OLD")"; O2="$(prompt "$P16" o1 "$OLD")"; O3="$(UC=0 prompt "$P16" o2 "$OLD")"
+O4="$(prompt "$P16" o3 "$OLD" '/loop /devstride:build-item')"
+O6="$(prompt "$P16" o5 "$P")"
+printf '{}' > "$OLD/.claude/ds-config.json"; O5="$(prompt "$P16" o1 "$OLD")"
+if python3 - "$O1" "$O2" "$O3" "$OLDTOP" <<'PY'
+import sys
+first, second, third, top = sys.argv[1:5]
+assert first == second == third, "the same notice at every prompt"
+for part in ("pins plugin version 5.8.0", "Version 5.8.0 is deprecated and will be discontinued fully very soon",
+             "On Mac or Linux, in Terminal, run: cd '%s'; perl -pi -e 's/\"pin\"\\s*:\\s*\"5\\.8\\.0\"/\"pin\": null/' .claude/ds-config.json" % top,
+             "on Windows, in PowerShell, run: cd '%s'; $p = (Resolve-Path .claude\\ds-config.json).Path;" % top,
+             "-replace '\"pin\"\\s*:\\s*\"5\\.8\\.0\"', '\"pin\": null'", "run /devstride:update",
+             "Type /reload-plugins", "at the start of your reply, every time", "put it in your final report"):
+    assert part in first, part
+assert "releases/" not in first and "marketplace add" not in first and "move's own line" not in first
+PY
+then
+  if [ -z "$O4" ] && [ -z "$O5" ] && [ -z "$O6" ]; then
+    ok "(31) a 5.8.0 pin: the same ending notice at every prompt (update check off or not), Mac/Linux and Windows steps, no catalog address; a loop prompt, a 6.x pin and a removed pin stay silent"
+  else bad "(31) loop=[$O4] removed=[$O5] 6.x=[$O6]"; fi
+else bad "(31) [$O1]"; fi
 
 exit $FAIL
