@@ -378,7 +378,9 @@ SERVICE_MARK = "devstride-plugin supervisor: managed"
 LAUNCHER_MARK = "# devstride-plugin supervisor launcher: managed"
 LAUNCHER_NAME = "supervisor-launcher.py"
 RECORD_NAME = "supervisor.json"
-SERVICE_ENV = ("XDG_CONFIG_HOME", "XDG_CACHE_HOME", "CLAUDE_CONFIG_DIR", "DEVSTRIDE_BASE_URL")  # what the service must see as a session does
+# What the service must see as a session does. PATH too: the release backstop it runs starts git,
+# gh and Claude Code, which a service manager's own short search path does not reach.
+SERVICE_ENV = ("XDG_CONFIG_HOME", "XDG_CACHE_HOME", "CLAUDE_CONFIG_DIR", "DEVSTRIDE_BASE_URL", "PATH")
 INSTALL_WAIT = 15
 NOT_ON_WINDOWS = ("DevStride: the supervisor is not available on Windows in this version. This machine still reports "
                   "its sessions while they run.")
@@ -444,7 +446,9 @@ def unit_text(python, launcher, env):
     lines = ["# %s. Written by /devstride:machine supervisor install; /devstride:machine supervisor remove deletes it." % SERVICE_MARK,
              "[Unit]", "Description=DevStride plugin supervisor (keeps this machine connected to DevStride)",
              "Wants=network-online.target", "After=network-online.target", "", "[Service]", "Type=simple",
-             "ExecStart=%s %s start" % (unit_quote(python), unit_quote(launcher)), "Restart=always", "RestartSec=5"]
+             "ExecStart=%s %s start" % (unit_quote(python), unit_quote(launcher)), "Restart=always", "RestartSec=5",
+             # a restart (a plugin update) stops the supervisor alone, never a release session it started
+             "KillMode=process"]
     lines += ["Environment=%s" % unit_quote("%s=%s" % (n, v)) for n, v in env]
     lines += ["", "[Install]", "WantedBy=default.target", ""]
     return "\n".join(lines)

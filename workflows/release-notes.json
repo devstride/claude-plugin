@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "release-notes",
-  "version": 1,
+  "version": 2,
   "name": "Release: release notes only",
   "startsWhen": "on-demand",
   "endsBy": null,

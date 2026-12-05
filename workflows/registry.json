@@ -255,6 +255,61 @@
           "write-release-notes": "release-notes@1"
         },
         "note": "`/devstride:release` now runs the Release workflow one step at a time."
+      },
+      {
+        "version": 2,
+        "pluginVersion": "6.5.0",
+        "releasedAt": "2026-12-05",
+        "sha256": "71868e94704f25f42412d1e7b2d91199e4f96c947357f3986310f4eff4cf731f",
+        "minPluginVersion": "4.8.0",
+        "steps": {
+          "approve-deploy": "deploy-approval@1",
+          "auto-start-next": "auto-start@1",
+          "ci-hold-proof": "ci-hold-proof@1",
+          "classify-at-pre-ship": "classify-at-pre-ship@1",
+          "classify-release": "classify-release@1",
+          "confirm-deploy": "deploy-confirm@1",
+          "cut-branch": "release-branch@1",
+          "delete-release-branch": "release-branch-delete@1",
+          "dev-deploy-after-yes": "dev-deploy-wait@1",
+          "dev-deploy-before-decision": "dev-deploy-wait@1",
+          "discharge-hold": "pre-ship-resume@1",
+          "docs-plan": "release-docs-plan@1",
+          "go-ahead": "owner-go-ahead@1",
+          "ground-truth": "ground-truth@1",
+          "hotfix-catch-up": "hotfix-catch-up@1",
+          "merge-confirmations": "merge-confirmations@1",
+          "open-release-pr": "release-pr@1",
+          "post-deploy-check": "post-deploy-check@1",
+          "post-deploy-close-out": "release-close-out@1",
+          "pre-merge-check": "pre-merge-check@1",
+          "pre-ship-release": "pre-ship-release@1",
+          "production-merge": "production-merge@1",
+          "release-delta": "release-delta@1",
+          "release-recap": "release-recap@1",
+          "release-review": "release-review@1",
+          "release-shape": "release-shape@1",
+          "score-estimates": "estimates-score@1",
+          "ship-plan": "ship-plan@1",
+          "sync-knowledge-base": "release-kb-sync@1",
+          "sync-production": "release-sync@1",
+          "tower-claim": "tower-claim@1",
+          "tower-hand-back": "tower-hand-back@1",
+          "train-claim": "train-claim@1",
+          "train-claim-hand-on": "train-claim-hand-on@1",
+          "train-close-out": "train-close-out@1",
+          "train-finish-earlier": "train-finish@1",
+          "train-level": "train-level@1",
+          "train-level-final": "train-level@1",
+          "train-merge": "train-merge@1",
+          "train-pr": "train-pr@1",
+          "train-pre-ship": "train-pre-ship@1",
+          "train-review": "train-review@1",
+          "train-snapshot": "train-snapshot@1",
+          "update-docs": "release-docs@1",
+          "write-release-notes": "release-notes@1"
+        },
+        "note": "Version 2, first shipped in 6.5.0."
       }
     ],
     "release-cut-to-deploy": [
@@ -436,6 +491,65 @@
           "write-release-notes": "release-notes@1"
         },
         "note": "`/devstride:release` now runs the Release workflow one step at a time."
+      },
+      {
+        "version": 2,
+        "pluginVersion": "6.5.0",
+        "releasedAt": "2026-12-05",
+        "sha256": "e956ad4313181456e4997ba36cbc558eb728b86b1a4fec0d7cf9f56743cedcf6",
+        "minPluginVersion": "4.8.0",
+        "steps": {
+          "approve-deploy": "deploy-approval@1",
+          "auto-start-next": "auto-start@1",
+          "ci-hold-proof": "ci-hold-proof@1",
+          "classify-at-pre-ship": "classify-at-pre-ship@1",
+          "classify-release": "classify-release@1",
+          "confirm-deploy": "deploy-confirm@1",
+          "cut-branch": "release-branch@1",
+          "delete-release-branch": "release-branch-delete@1",
+          "dev-deploy-after-yes": "dev-deploy-wait@1",
+          "dev-deploy-before-decision": "dev-deploy-wait@1",
+          "discharge-hold": "pre-ship-resume@1",
+          "docs-plan": "release-docs-plan@1",
+          "go-ahead": "owner-go-ahead@1",
+          "ground-truth": "ground-truth@1",
+          "hotfix-catch-up": "hotfix-catch-up@1",
+          "merge-confirmations": "merge-confirmations@1",
+          "open-release-pr": "release-pr@1",
+          "post-deploy-check": "post-deploy-check-owed@1",
+          "post-deploy-close-out": "release-close-out@1",
+          "post-deploy-status": "post-deploy-result@1",
+          "post-pending-status": "post-deploy-pending@1",
+          "pre-merge-check": "pre-merge-check@1",
+          "pre-ship-release": "pre-ship-release@1",
+          "previous-release-gate": "previous-release@1",
+          "previous-release-recheck": "previous-release@1",
+          "production-merge": "production-merge@1",
+          "release-delta": "release-delta@1",
+          "release-recap": "release-recap@1",
+          "release-review": "release-review@1",
+          "release-shape": "release-shape@1",
+          "score-estimates": "estimates-score@1",
+          "ship-plan": "ship-plan@1",
+          "sync-knowledge-base": "release-kb-sync@1",
+          "sync-production": "release-sync@1",
+          "tower-claim": "tower-claim@1",
+          "tower-hand-back": "tower-hand-back@1",
+          "train-claim": "train-claim@1",
+          "train-claim-hand-on": "train-claim-hand-on@1",
+          "train-close-out": "train-close-out@1",
+          "train-finish-earlier": "train-finish@1",
+          "train-level": "train-level@1",
+          "train-level-final": "train-level@1",
+          "train-merge": "train-merge@1",
+          "train-pr": "train-pr@1",
+          "train-pre-ship": "train-pre-ship@1",
+          "train-review": "train-review@1",
+          "train-snapshot": "train-snapshot@1",
+          "update-docs": "release-docs@1",
+          "write-release-notes": "release-notes@1"
+        },
+        "note": "Version 2, first shipped in 6.5.0."
       }
     ],
     "release-docs": [
@@ -467,6 +581,20 @@
           "update-docs": "release-docs@1"
         },
         "note": "Revised in 4.12.0."
+      },
+      {
+        "version": 2,
+        "pluginVersion": "6.5.0",
+        "releasedAt": "2026-12-05",
+        "sha256": "15e11333471ba92c6456278d7a318bf60f858ec78f48cf51dc7d6ed59442bd1a",
+        "minPluginVersion": "4.8.0",
+        "steps": {
+          "confirm-deploy": "deploy-confirm@1",
+          "merged-release": "merged-release@1",
+          "sync-knowledge-base": "release-kb-sync@1",
+          "update-docs": "release-docs@1"
+        },
+        "note": "Version 2, first shipped in 6.5.0."
       }
     ],
     "release-merge-and-deploy": [
@@ -687,6 +815,78 @@
           "write-release-notes": "release-notes@1"
         },
         "note": "`/devstride:release` now runs the Release workflow one step at a time."
+      },
+      {
+        "version": 2,
+        "pluginVersion": "6.5.0",
+        "releasedAt": "2026-12-05",
+        "sha256": "40e5384ad1d75e82f628a103fcbbfe969f6beba1a0873807c53b061f771074c9",
+        "minPluginVersion": "4.8.0",
+        "steps": {
+          "approve-deploy": "deploy-approval@1",
+          "auto-start-next": "auto-start@1",
+          "checks-stamp": "release-stamp@1",
+          "checks-tip": "release-tip@1",
+          "ci-hold-proof": "ci-hold-proof@1",
+          "classify-at-checks": "classify-at-checks@1",
+          "classify-at-pre-ship": "classify-at-pre-ship@1",
+          "classify-release": "classify-release@1",
+          "confirm-deploy": "deploy-confirm@1",
+          "cut-branch": "release-branch@1",
+          "delete-release-branch": "release-branch-delete@1",
+          "dev-deploy-wait": "dev-deploy-wait@1",
+          "discharge-hold": "pre-ship-resume@1",
+          "docs-plan": "release-docs-plan@1",
+          "go-ahead": "owner-go-ahead@1",
+          "go-ahead-recheck": "owner-go-ahead-recheck@1",
+          "ground-truth": "ground-truth@1",
+          "hand-back-after-deploy": "tower-hand-back@1",
+          "hotfix-catch-up": "hotfix-catch-up@1",
+          "merge-confirmations": "merge-confirmations@1",
+          "open-release-pr": "release-pr@1",
+          "post-deploy-check": "post-deploy-check-owed@1",
+          "post-deploy-close-out": "release-close-out@1",
+          "post-deploy-status": "post-deploy-result@1",
+          "post-pending-status": "post-deploy-pending@1",
+          "pre-merge-at-checks": "pre-merge-at-checks@1",
+          "pre-merge-check": "pre-merge-check@1",
+          "pre-merge-recheck": "pre-merge-recheck@1",
+          "pre-ship-at-checks": "pre-ship-at-checks@1",
+          "pre-ship-release": "pre-ship-release@1",
+          "previous-release-gate": "previous-release@1",
+          "previous-release-recheck": "previous-release@1",
+          "production-in-branch": "production-in-branch@1",
+          "production-merge": "production-merge@1",
+          "queue": "tower-queue@1",
+          "queue-final": "tower-queue@1",
+          "release-delta": "release-delta@1",
+          "release-recap": "release-recap@1",
+          "release-review": "release-review@1",
+          "release-shape": "release-shape@1",
+          "rerun-at-merge": "rerun-at-merge@1",
+          "score-estimates": "estimates-score@1",
+          "ship-plan": "ship-plan@1",
+          "stamp-verify": "release-stamp-verify@1",
+          "stamp-verify-final": "release-stamp-verify@1",
+          "sync-knowledge-base": "release-kb-sync@1",
+          "sync-production": "release-sync@1",
+          "tower-claim": "tower-claim@1",
+          "train-claim": "train-claim@1",
+          "train-claim-hand-on": "train-claim-hand-on@1",
+          "train-close-out": "train-close-out@1",
+          "train-finish-earlier": "train-finish@1",
+          "train-level": "train-level@1",
+          "train-level-after-cut": "train-level@1",
+          "train-level-final": "train-level@1",
+          "train-merge": "train-merge@1",
+          "train-pr": "train-pr@1",
+          "train-pre-ship": "train-pre-ship@1",
+          "train-review": "train-review@1",
+          "train-snapshot": "train-snapshot@1",
+          "update-docs": "release-docs@1",
+          "write-release-notes": "release-notes@1"
+        },
+        "note": "Version 2, first shipped in 6.5.0."
       }
     ],
     "release-notes": [
@@ -716,6 +916,19 @@
           "write-release-notes": "release-notes@1"
         },
         "note": "`/devstride:release` now runs the Release workflow one step at a time."
+      },
+      {
+        "version": 2,
+        "pluginVersion": "6.5.0",
+        "releasedAt": "2026-12-05",
+        "sha256": "49e856b25be055f48b09bc58e00e46a778d38c1737f2a0718dc38f0b8fb0bf3a",
+        "minPluginVersion": "4.8.0",
+        "steps": {
+          "confirm-deploy": "deploy-confirm@1",
+          "merged-release": "merged-release@1",
+          "write-release-notes": "release-notes@1"
+        },
+        "note": "Version 2, first shipped in 6.5.0."
       }
     ],
     "release-post-deploy": [
@@ -762,6 +975,20 @@
           "post-deploy-status": "post-deploy-result@1"
         },
         "note": "Revised in 4.12.0."
+      },
+      {
+        "version": 2,
+        "pluginVersion": "6.5.0",
+        "releasedAt": "2026-12-05",
+        "sha256": "e0e890459a86417ec26d4c6088042b9972f50312b34660983e5fddac9e7a64fa",
+        "minPluginVersion": "4.8.0",
+        "steps": {
+          "confirm-deploy": "deploy-confirm@1",
+          "merged-release": "merged-release@1",
+          "post-deploy-check": "post-deploy-check-owed@1",
+          "post-deploy-status": "post-deploy-result@1"
+        },
+        "note": "Version 2, first shipped in 6.5.0."
       }
     ]
   },

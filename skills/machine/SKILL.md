@@ -1,6 +1,6 @@
 ---
 name: machine
-description: Enroll this computer in a DevStride organization so its sessions show on the Agent Fleet under the right person, see where it is enrolled, or remove it; install, check or remove the supervisor that keeps it connected with no session open. Use only when the user directly types /devstride:machine enroll, status, unenroll or supervisor.
+description: Enroll this computer in a DevStride organization so its sessions show on the Agent Fleet under the right person, see where it is enrolled, or remove it; install, check or remove the supervisor that keeps it connected with no session open; choose the repositories whose release backstop it runs. Use only when the user directly types /devstride:machine enroll, status, unenroll, supervisor or backstop.
 user-invocable: true
 disable-model-invocation: true
 ---
@@ -26,6 +26,9 @@ Enrolled once per organization, a computer's sessions show as one machine under 
   shows Offline; on Linux the person runs `loginctl enable-linger <user>` to stay connected logged out.
 - `supervisor status`: run `machine.py supervisor status` (the path below) and show its lines in
   plain words; nothing else.
+- `backstop add|remove|list`: run `python3 "${CLAUDE_PLUGIN_ROOT}/skills/machine/scripts/backstop-schedule.py"`
+  with that word, once, in the repository, and show its lines in plain words. What it turns on:
+  `${CLAUDE_PLUGIN_ROOT}/skills/release/references/backstop.md`, "Who runs it".
 
 For every other form, run exactly this once (add `--check` only when the person typed it), and show its
 lines to the person in plain words:

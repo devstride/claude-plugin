@@ -37,7 +37,7 @@ The intervals are the ones the check-in answers, so DevStride can retune them wi
 release. A socket address is used only when it is the gateway's own shape
 (wss://<id>.execute-api.<region>.amazonaws.com/<stage>; under the tests-only address,
 ws://127.0.0.1:<port>/<name>), and only the ticket is sent there. The machine's key goes only to the
-DevStride API host. It starts no Claude process and reads no session's content.
+DevStride API host. It reads no session's content, and starts a Claude process only for the release backstop (below).
 
 The WebSocket client is this file's own (RFC 6455): a TLS socket with certificates verified, the
 HTTP upgrade with a random Sec-WebSocket-Key and a check of Sec-WebSocket-Accept, masked client
@@ -58,6 +58,13 @@ Files, in ${XDG_CACHE_HOME:-~/.cache}/devstride-plugin/supervisor/ (owner-only):
                   result, so nothing runs twice.
 No file holds a ticket, a key or a secret, and the log never prints one.
 
+Every five minutes it also runs the release backstop's schedule (backstop-schedule.py tick,
+beside it) on a thread of its own, for the repositories a person added on this machine
+(`backstop-schedule.py add`). That is the one thing that starts a Claude process from here: one
+unattended release session, and only when the backstop check says landed work has waited too long
+and no release holds it (skills/release/references/backstop.md). With no repository added it does
+nothing.
+
 Once a minute it also asks the launcher (supervisor-launcher.py, beside this file) which plugin copy
 it would start now; a different copy means the plugin was updated, so it leaves and the service
 manager starts the new one.
@@ -66,7 +73,8 @@ manager starts the new one.
   run --once    one check-in and one fetch of commands per enrollment, the status file written, then
                 exit (for tests).
 
-DEVSTRIDE_SUPERVISOR_SCAN (seconds between looks at the enrollment folder) exists for the tests only.
+DEVSTRIDE_SUPERVISOR_SCAN (seconds between looks at the enrollment folder) and DEVSTRIDE_BACKSTOP_EVERY
+(seconds between backstop rounds) exist for the tests only.
 """
 import base64
 import hashlib
@@ -111,6 +119,10 @@ try:
     SCAN = max(0.1, float(os.environ.get("DEVSTRIDE_SUPERVISOR_SCAN") or 60))  # tests shorten it
 except ValueError:
     SCAN = 60.0
+try:
+    BACKSTOP_EVERY = max(0.1, float(os.environ.get("DEVSTRIDE_BACKSTOP_EVERY") or 300))  # tests shorten it
+except ValueError:
+    BACKSTOP_EVERY = 300.0
 
 
 def folder(environ=None):
@@ -702,6 +714,27 @@ class Worker(threading.Thread):
 
 # ── the supervisor ───────────────────────────────────────────────────────────────────────────────
 
+def schedule_module():
+    """The release backstop's schedule (backstop-schedule.py, beside this file), loaded by path."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "backstop-schedule.py")
+    spec = importlib.util.spec_from_file_location("devstride_backstop_schedule", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def backstop_round(environ):
+    """One backstop round; logs only what a person would want to find: a session started, or a
+    check that failed. A round that waits, skips or finds a session still running says nothing."""
+    def say(line):
+        if "started a release session" in line or ": ERROR" in line or "check failed" in line:
+            log(line, environ)
+    try:
+        schedule_module().tick(environ, say=say)
+    except Exception as error:
+        log("BACKSTOP: the round failed: %s" % type(error).__name__, environ)
+
+
 def launcher_module():
     """supervisor-launcher.py beside this file, loaded as a module (its name holds a dash)."""
     spec = importlib.util.spec_from_file_location("devstride_supervisor_launcher", os.path.join(HERE, "supervisor-launcher.py"))
@@ -717,6 +750,7 @@ class Supervisor:
         self.changed = threading.Event()
         self.started = time.time()
         self.note = None
+        self.backstop = None  # the thread running the current backstop round
 
     def scan(self):
         try:
@@ -778,7 +812,7 @@ class Supervisor:
             signal.signal(signal.SIGTERM, lambda *_: stopping.set())
         except (ImportError, ValueError, OSError, AttributeError):
             pass
-        next_scan, next_status = time.time() + SCAN, 0.0
+        next_scan, next_status, next_backstop = time.time() + SCAN, 0.0, time.time() + BACKSTOP_EVERY
         try:
             while not stopping.is_set():
                 now = time.time()
@@ -792,6 +826,11 @@ class Supervisor:
                     if self.moved():
                         log("the plugin was updated: leaving, so the service starts the new copy", self.environ)
                         break
+                if now >= next_backstop:
+                    next_backstop = now + BACKSTOP_EVERY
+                    if self.backstop is None or not self.backstop.is_alive():  # one round at a time
+                        self.backstop = threading.Thread(target=backstop_round, args=(self.environ,), daemon=True)
+                        self.backstop.start()
                 stopping.wait(0.2)
         except KeyboardInterrupt:
             pass

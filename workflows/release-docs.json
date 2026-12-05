@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "release-docs",
-  "version": 1,
+  "version": 2,
   "name": "Release: documentation only",
   "startsWhen": "on-demand",
   "endsBy": null,

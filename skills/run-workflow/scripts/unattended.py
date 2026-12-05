@@ -2,6 +2,7 @@
 """Run one workflow with nobody at the terminal, and prove the headless controls it relies on.
 
   python3 -B unattended.py run --workflow <id> --item <item> [--cwd <dir>] [--session-id <uuid>] [--plugin-dir <dir>]
+  python3 -B unattended.py run --workflow release [--cwd <dir>] [--session-id <uuid>] [--plugin-dir <dir>]
   python3 -B unattended.py probe [--only <control>,<control>]
 
 The contract is `skills/run-workflow/references/unattended.md`. This file also holds `check_block`,
@@ -90,7 +91,10 @@ def check_block(block, where="unattended"):
 HELPERS = os.path.join(os.path.dirname(os.path.dirname(HERE)), "build-item/scripts")  # the skill beside this one
 WORKFLOW = os.path.join(HERE, "workflow.py")
 MIN_CLAUDE = (2, 1, 259)  # the first Claude Code with --permission-prompts
-ENTRY = {"build": "/devstride:build-item {item}"}
+ENTRY = {"build": "/devstride:build-item {item}", "release": "/devstride:release backstop"}
+# A workflow whose entry names no item runs for the repository, not an item: the release, opened by
+# its backstop check, which may find nothing to start and then opens no run at all.
+NO_ITEM_NAME = {"release": "Release backstop"}
 UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 VERSION = re.compile(r"(\d+)\.(\d+)\.(\d+)")
 FOREIGN = ("CLAUDE_CODE_SESSION_ID", "CLAUDE_PID", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_PROJECT_DIR",
@@ -228,7 +232,11 @@ def parse_run(argv):
         request[flags[flag]] = argv.pop(0)
     if not request.get("workflow") or not re.match(r"^[a-z0-9][a-z0-9-]{0,99}$", request["workflow"]):
         raise Refusal("bad-request", "--workflow is a workflow id")
-    if not request.get("item") or not helper("workflow_report").ITEM.match(request["item"]):
+    if request["workflow"] in NO_ITEM_NAME:
+        if request.get("item") is not None:
+            raise Refusal("bad-request", "the %s workflow runs for the repository and takes no --item" % request["workflow"])
+        request["item"] = None
+    elif not request.get("item") or not helper("workflow_report").ITEM.match(request["item"]):
         raise Refusal("bad-request", "--item is an item number")
     if not os.path.isdir(request["cwd"]):
         raise Refusal("bad-request", "--cwd must be a directory")
@@ -300,6 +308,9 @@ def resolve_block(builtin, item, cwd, env, top):
     connection = helper("devstride_connection")
     trigger = builtin.get("startsWhen")
     fallback, chosen = "not-fetched", None
+    if item is None:
+        # A repository-wide run has no item to ask DevStride about: the built-in block governs.
+        return builtin_block(builtin, "no-item")
     try:
         creds = connection.credentials(env, connection.config_file(env), connection.project_places(top, cwd), reporter=False)
     except Exception:
@@ -325,11 +336,19 @@ def resolve_block(builtin, item, cwd, env, top):
         if block is None:
             raise Refusal("no-unattended-block", "the organization's workflow %s has no unattended block" % workflow["name"])
     else:
-        block = builtin.get("unattended")
-        workflow = {"id": builtin["id"], "name": builtin["name"], "version": builtin["version"],
-                    "source": "builtin", "fallback": fallback}
-        if block is None:
-            raise Refusal("no-unattended-block", "the built-in workflow %s has no unattended block" % builtin["id"])
+        return builtin_block(builtin, fallback)
+    faults = check_block(block)
+    if faults:
+        raise Refusal("bad-unattended-block", "%s %s" % faults[0])
+    return block, workflow
+
+
+def builtin_block(builtin, fallback):
+    block = builtin.get("unattended")
+    workflow = {"id": builtin["id"], "name": builtin["name"], "version": builtin["version"],
+                "source": "builtin", "fallback": fallback}
+    if block is None:
+        raise Refusal("no-unattended-block", "the built-in workflow %s has no unattended block" % builtin["id"])
     faults = check_block(block)
     if faults:
         raise Refusal("bad-unattended-block", "%s %s" % faults[0])
@@ -446,11 +465,17 @@ def denial_of(event):
     return (tool if isinstance(tool, str) else None, call if isinstance(call, str) else None, bool(event.get("agent_id")))
 
 
+def is_mine(run, item):
+    """Whether a run the session's status lists is the one this launch is for: the item's run, or,
+    for a repository-wide launch (no item), the session's run with no item."""
+    return run.get("item") == item
+
+
 def step_open(sid, item, env, cwd):
     """The session's open run for the item with a step issued, as the runner reports it."""
     answer = runner("status", {"all": True, "session": sid}, env, cwd)
     for run in (answer or {}).get("runs") or []:
-        if run.get("item") == item and run.get("state") == "running":
+        if is_mine(run, item) and run.get("state") == "running":
             return run
     return None
 
@@ -489,7 +514,13 @@ def after_end(sid, item, reason, env, cwd, last_text=""):
             handed[run["runId"]] = said.get("reason") or reason
             emit("handed-back", run=run["runId"], step=step, reason=shown(handed[run["runId"]]))
     answer = runner("status", {"all": True, "session": sid}, env, cwd) or {}
-    mine = next((run for run in answer.get("runs") or [] if run.get("item") == item), None)
+    mine = next((run for run in answer.get("runs") or [] if is_mine(run, item)), None)
+    if mine is None and item is None:
+        # The backstop check opened no run: nothing was waiting long enough, or another machine
+        # started the release. That is a normal end, said in the session's own last line.
+        if reason:
+            return "failed", None, None, reason
+        return "finished", None, None, first_line(last_text) or "The backstop check started no release"
     if mine is None:
         whole = runner("status", {"item": item, "session": sid}, env, cwd) or {}
         if whole.get("state") == "finished":
@@ -510,7 +541,7 @@ def command_run(argv):
     request = parse_run(argv)
     builtin = builtin_definition(request["workflow"])
     program, claude_version = find_claude()
-    name = "%s %s" % (request["item"], builtin.get("name") or request["workflow"])
+    name = NO_ITEM_NAME.get(request["workflow"]) or "%s %s" % (request["item"], builtin.get("name") or request["workflow"])
     env = child_environment(name)
     top = start_checks(request["cwd"], env)
     block, workflow = resolve_block(builtin, request["item"], request["cwd"], env, top)
@@ -900,7 +931,7 @@ def command_probe(argv):
 def main(argv):
     if not argv or argv[0] not in ("run", "probe"):
         print(__doc__.strip().splitlines()[0], file=sys.stderr)
-        print("usage: unattended.py run --workflow <id> --item <item> | probe [--only <controls>]", file=sys.stderr)
+        print("usage: unattended.py run --workflow <id> --item <item> | run --workflow release | probe [--only <controls>]", file=sys.stderr)
         return 2
     try:
         if argv[0] == "run":

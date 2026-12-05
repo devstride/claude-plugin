@@ -4,13 +4,14 @@ load: contract
 # Running a workflow with nobody at the terminal
 
 `${CLAUDE_PLUGIN_ROOT}/skills/run-workflow/scripts/unattended.py` starts one headless Claude Code
-session for one item, opens the workflow's entry command in it, watches it, and ends it. The step
+session for one item (or, for Release, for the repository), opens the workflow's entry command in it, watches it, and ends it. The step
 runner still decides every step. What the session may do without asking is fixed when it starts,
 from the workflow's `unattended` block; anything else is refused at once, and the step that met it
 is handed back to a person rather than left waiting at a prompt nobody can see.
 
 ```
 python3 -B "${CLAUDE_PLUGIN_ROOT}/skills/run-workflow/scripts/unattended.py" run --workflow <id> --item <item> [--cwd <dir>] [--session-id <uuid>] [--plugin-dir <dir>]
+python3 -B "${CLAUDE_PLUGIN_ROOT}/skills/run-workflow/scripts/unattended.py" run --workflow release [--cwd <dir>] [--session-id <uuid>] [--plugin-dir <dir>]
 python3 -B "${CLAUDE_PLUGIN_ROOT}/skills/run-workflow/scripts/unattended.py" probe [--only <control>,<control>]
 ```
 
@@ -39,7 +40,8 @@ the organization uses for the item, exactly as a session does
 whole, passes its integrity check and does not need a newer plugin governs, and must carry its own
 block: an organization's workflow is never run on the built-in's tools. Otherwise the built-in
 definition's block governs, and `started` says why (`not-fetched`, `no-match`, `incomplete`,
-`integrity` or `plugin-too-old`).
+`integrity` or `plugin-too-old`). A run with no item (Release) always runs on the built-in block,
+`fallback` `no-item`.
 
 The machine's own Claude Code settings still apply to the session, as they do to any session a
 person starts there: an allow rule in them allows that tool too. A repository's own allow rules
@@ -58,9 +60,10 @@ is stored by `skills/build-item/scripts/git_store.py`.
 
 Exit 2, one line on standard error `unattended: <code>: <message>`, and nothing on standard output:
 
-- `bad-request` — a flag missing or malformed;
-- `no-workflow` — no entry for that workflow id (this version has one: `build`, opened with
-  `/devstride:build-item <item>`);
+- `bad-request` — a flag missing or malformed, or an `--item` for a release;
+- `no-workflow` — no entry for that workflow id (this version has two: `build`, opened with
+  `/devstride:build-item <item>`, and `release`, opened with `/devstride:release backstop` for the
+  repository, with no item);
 - `no-claude`, `claude-too-old`;
 - `cannot-report` — the session would not show its live status, the run's history is switched off,
   or the machine holds no key it could be sent with: a run nobody can see is never started;
@@ -70,7 +73,7 @@ Exit 2, one line on standard error `unattended: <code>: <message>`, and nothing 
 
 One JSON object a line, each with `event` and `at` (UTC):
 
-- `started` — `sessionId`, `name` (`<item> <workflow name>`), `pid`, `claudeCode`, `signIn` (a word,
+- `started` — `sessionId`, `name` (`<item> <workflow name>`; `Release backstop` for a release), `pid`, `claudeCode`, `signIn` (a word,
   never a key), `workflow` (`id`, `name`, `version`, `source`, `fallback`), `allowedTools`, `limits`,
   `model`, `effort`, `cwd`;
 - `denied` — `tool` and `subagent`; never the call's input;
@@ -79,7 +82,10 @@ One JSON object a line, each with `event` and `at` (UTC):
   `reason`, `turns`, `costUsd` (Claude Code's own estimate), `minutes`, and `takeover`: the folder
   and `claude --resume <session id>`.
 
-Exit 0 once `ended` is printed, whatever the outcome; 1 when the launcher itself failed.
+Exit 0 once `ended` is printed, whatever the outcome; 1 when the launcher itself failed. A release
+session that leaves no unfinished run (its backstop check started no release, or the release it ran
+finished) ends `finished`, with no `run` or `step`, and the first line of its last message as the
+`reason`; the run's own history says which.
 
 ## How a session ends
 
@@ -133,3 +139,17 @@ goes by (the plugin's and a project's own), the read-only `whoami` among them. L
 $100 and 480 minutes, on `opus` at `high` effort (the loop's own default; a lighter model kept
 reaching for commands outside its list). A repository whose own checks or commands go beyond that list allows them in
 its own Claude Code settings or in its organization's workflow.
+
+## Release's block
+
+Release (version 2) is what the release backstop's clock starts
+(`${CLAUDE_PLUGIN_ROOT}/skills/release/references/backstop.md`, "Who runs it"). Every full release
+definition opens through `/devstride:release`, so this one block governs whichever the repository's
+`release.clearance.scope` picks. It allows Build's list without `git rebase --onto` (a release
+merges and never rebases), plus `git merge-tree` and the GitHub commands a release uses, each by
+name: reading the repository and its sign-in; listing, reading, creating, editing, commenting on,
+marking ready and merging pull requests and reading their checks; listing, reading, watching and
+re-running workflow runs, and starting a workflow; and `gh api`. Limits: 1500 turns, $150 and 600
+minutes, on `opus` at `high` effort. A repository's own release commands (its release
+classification, pre-ship checks, documentation and post-deploy hooks) are allowed in its own
+Claude Code settings; whatever neither allows hands the release back to a person.

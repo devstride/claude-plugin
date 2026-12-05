@@ -78,12 +78,13 @@ def control(name, value):
         open(path, "w").write(value)
 
 
-def launch(turns=None, args=None, launcher=LAUNCHER, cwd=None, document=None, **change):
+def launch(turns=None, args=None, launcher=LAUNCHER, cwd=None, document=None, target=("build", "I123"), **change):
     cwd = cwd or checkout()
     if os.path.exists(os.path.join(WORK, "claude.log")):
         os.unlink(os.path.join(WORK, "claude.log"))
     e = env(FAKE_CLAUDE_SCRIPT=script(document or {"turns": turns or []}), **change)
-    argv = [sys.executable, "-B", launcher, "run", "--workflow", "build", "--item", "I123", "--cwd", cwd] + (args or [])
+    argv = [sys.executable, "-B", launcher, "run", "--workflow", target[0]] + (["--item", target[1]] if target[1] else []) \
+        + ["--cwd", cwd] + (args or [])
     done = subprocess.run(argv, capture_output=True, text=True, env=e, cwd=cwd, timeout=180)
     lines = [json.loads(line) for line in done.stdout.splitlines() if line.strip()]
     return done.returncode, lines, done.stderr, cwd
@@ -112,9 +113,12 @@ for label, args, code in (("an item that is not an item number", ["--item", "123
                           ("a working folder that does not exist", ["--cwd", os.path.join(WORK, "nowhere")], "bad-request")):
     result = launch(args=args)
     check("refused %s: %s" % (code, label), refused(result, code), result)
-rc_lines = subprocess.run([sys.executable, "-B", LAUNCHER, "run", "--workflow", "release", "--item", "I123"],
+rc_lines = subprocess.run([sys.executable, "-B", LAUNCHER, "run", "--workflow", "plan", "--item", "I123"],
                           capture_output=True, text=True, env=env())
 check("refused no-workflow: a workflow with no entry", rc_lines.returncode == 2 and rc_lines.stderr.startswith("unattended: no-workflow: "), rc_lines)
+result = launch(target=("release", "I123"))
+check("refused bad-request: a release takes no --item (it runs for the repository)",
+      refused(result, "bad-request") and "takes no --item" in result[2], result)
 check("refused no-claude: claude is not on the search path",
       refused(launch(PATH=os.path.dirname(sys.executable) + os.pathsep + "/usr/bin" + os.pathsep + "/bin"), "no-claude"))
 check("refused claude-too-old: before the first version that refuses every prompt",
@@ -254,6 +258,19 @@ rc, lines, err, cwd = launch([[{"result": {}}]])
 check("a session that never opened its run ends as failed, with the fixed reason",
       lines[-1]["outcome"] == "failed" and lines[-1]["reason"] == "The session ended without its run reaching an end or a person"
       and not by(lines, "handed-back"), lines)
+release = json.load(open(os.path.join(ROOT, "workflows/release.json")))
+rc, lines, err, cwd = launch([[{"text": "SKIP the train holds nothing beyond develop\nNothing to release."}, {"result": {}}]],
+                             target=("release", None))
+started = lines[0] if lines else {}
+check("a release session runs for the repository: named so, on the built-in block, with its entry command and its limits",
+      started.get("name") == "Release backstop" and started.get("workflow", {}).get("fallback") == "no-item"
+      and started.get("workflow", {}).get("version") == release["version"]
+      and started.get("limits", {}).get("maxTurns") == release["unattended"]["maxTurns"], (lines, err))
+argv = claude_log()[-1]["argv"] if claude_log() else []
+check("... and Claude Code is started under that name", "--name=Release backstop" in argv, argv)
+check("a release session whose check started no release ends finished, with no run, and its first line as the reason",
+      lines[-1]["outcome"] == "finished" and lines[-1]["run"] is None and lines[-1]["step"] is None
+      and lines[-1]["reason"] == "SKIP the train holds nothing beyond develop" and not by(lines, "handed-back"), lines)
 
 # --- the start checks on the session itself ---------------------------------------------------
 rc, lines, err, cwd = launch(document={"plugins": [{"name": "devstride", "path": "/somewhere/else"}], "turns": []})

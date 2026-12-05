@@ -12,7 +12,10 @@ Usage: build-release-workflows.py --write | --check | --select <ds-config.json> 
 
 The source (scripts/release-workflow-source.json) holds every step once (name, summary, contract,
 skill) and each definition's phase list and order. A source key is the step id, unless the entry
-names its own `id`: one step id may then run a different contract at a different position. A hand edit of a generated file fails --check.
+names its own `id`: one step id may then run a different contract at a different position. The
+source's `unattended` block (what an unattended release session may run, and its limits) is written
+whole into each definition whose entry says `"unattended": true`: the three full releases, so the
+block is the same whichever one a repository's clearance scope picks. A hand edit of a generated file fails --check.
 Exit 0 written, clean or selected, 1 a generated file differs, 2 unreadable or invalid input.
 """
 import json
@@ -20,8 +23,10 @@ import os
 import sys
 
 SOURCE = os.path.join("scripts", "release-workflow-source.json")
-# The fixed key order of a generated definition and of each of its steps (workflows/build.json's).
-DEFINITION_KEYS = ("schema", "id", "version", "name", "startsWhen", "endsBy", "appliesTo", "minPluginVersion", "phases")
+# The fixed key order of a generated definition and of each of its steps (workflows/build.json's,
+# with `unattended` last).
+DEFINITION_KEYS = ("schema", "id", "version", "name", "startsWhen", "endsBy", "appliesTo", "minPluginVersion", "phases",
+                   "unattended")
 STEP_KEYS = ("id", "name", "summary", "contract", "kind", "run", "when", "onFail")
 
 
@@ -82,6 +87,7 @@ def build_definitions(source):
     if not isinstance(steps, dict) or not isinstance(names, dict) or not isinstance(definitions, dict) or not definitions:
         raise SourceError("the source needs steps, phaseNames and definitions objects")
     version, minimum = source.get("version"), source.get("minPluginVersion")
+    block = source.get("unattended")
     out, used = {}, set()
     for ident, definition in definitions.items():
         phases = []
@@ -114,7 +120,11 @@ def build_definitions(source):
             "minPluginVersion": minimum,
             "phases": phases,
         }
-        document = dict((key, document[key]) for key in DEFINITION_KEYS)
+        if definition.get("unattended") is True:
+            if not isinstance(block, dict):
+                raise SourceError("%s: asks for the unattended block, and the source has none" % ident)
+            document["unattended"] = block
+        document = dict((key, document[key]) for key in DEFINITION_KEYS if key in document)
         out[os.path.join("workflows", ident + ".json")] = json.dumps(document, indent=2, ensure_ascii=False) + "\n"
     unused = sorted(set(steps) - used)
     if unused:

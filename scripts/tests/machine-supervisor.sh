@@ -205,6 +205,23 @@ if ! kill -0 "$SPID" 2>/dev/null && tail -1 "$LOG" | grep -q ' stopped$' && pyth
   ok "(19) SIGTERM stops it cleanly; status then reads not installed (and not running)"
 else bad "(19) log=$(tail -2 "$LOG")"; fi
 
+# (19b) the release backstop's round: with a repository added, the running supervisor runs the
+# schedule's tick on its own thread and starts the session a START asks for (stand-in check and
+# launcher, a short interval); the round's start is the one line it logs
+git init -q "$WORK/bs-repo"; mkdir -p "$WORK/bs-repo/.claude"
+printf '{"release": {"backstop": {"mode": "live"}}}\n' > "$WORK/bs-repo/.claude/ds-config.json"
+printf '#!/bin/sh\necho %s\n' "'{\"verdict\": \"START\", \"reason\": \"r\", \"mode\": \"live\", \"claim\": {\"key\": \"acme/widgets@a\"}}'" > "$WORK/bs-check"
+printf '#!/bin/sh\necho "$PWD" >> "%s/bs-launches"\n' "$WORK" > "$WORK/bs-launch"; chmod +x "$WORK/bs-check" "$WORK/bs-launch"
+python3 "$ROOT/skills/machine/scripts/backstop-schedule.py" add "$WORK/bs-repo" >/dev/null
+DEVSTRIDE_BACKSTOP_EVERY=0.3 DEVSTRIDE_BACKSTOP_CHECK="$WORK/bs-check" DEVSTRIDE_BACKSTOP_LAUNCHER="$WORK/bs-launch" \
+  python3 "$SUP" run >/dev/null 2>&1 & SPID=$!; echo "$SPID" >> "$WORK/pids"
+i=0; while [ ! -s "$WORK/bs-launches" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+sleep 1; kill "$SPID"; i=0; while kill -0 "$SPID" 2>/dev/null && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+python3 "$ROOT/skills/machine/scripts/backstop-schedule.py" remove "$WORK/bs-repo" >/dev/null
+if [ "$(wc -l < "$WORK/bs-launches" 2>/dev/null | tr -d ' ')" = 1 ] && grep -q "BACKSTOP: .*bs-repo: started a release session" "$LOG"; then
+  ok "(19b) the running supervisor runs the release backstop's round and starts one session for a START, logging it"
+else bad "(19b) launches=$(cat "$WORK/bs-launches" 2>/dev/null) log=$(tail -3 "$LOG")"; fi
+
 # (20) the pieces: backoff bounds, the gateway address rule, the intervals, the log cap
 if OUT="$(python3 - "$SUP" "$WORK/logtest" <<'PY' 2>&1
 import importlib.util, os, sys
@@ -281,7 +298,8 @@ PY
 )"; then ok "(21) the launcher picks the newest trusted record's installed copy (or the one recorded at install), ignores a working copy, a link, a file others may write and a copy with no supervisor, falls back to the installed copy, and waits with a log line when there is none"
 else bad "(21) $OUT"; fi
 
-# (22) install --dry-run prints the LaunchAgent and the unit file exactly, and writes nothing
+# (22) install --dry-run prints the LaunchAgent and the unit file exactly (the installer's search path
+# included: the backstop the service runs starts git, gh and Claude Code), and writes nothing
 L_PATH="$CONF/supervisor-launcher.py"
 EXPECT_PLIST="WOULD WRITE: $HOME/Library/LaunchAgents/com.devstride.plugin.supervisor.plist
 <?xml version=\"1.0\" encoding=\"UTF-8\"?>
@@ -305,6 +323,8 @@ EXPECT_PLIST="WOULD WRITE: $HOME/Library/LaunchAgents/com.devstride.plugin.super
     <string>$XDG_CACHE_HOME</string>
     <key>CLAUDE_CONFIG_DIR</key>
     <string>$CLAUDE_CONFIG_DIR</string>
+    <key>PATH</key>
+    <string>$PATH</string>
   </dict>
   <key>RunAtLoad</key>
   <true/>
@@ -335,9 +355,11 @@ Type=simple
 ExecStart=\"$PY\" \"$L_PATH\" start
 Restart=always
 RestartSec=5
+KillMode=process
 Environment=\"XDG_CONFIG_HOME=$XDG_CONFIG_HOME\"
 Environment=\"XDG_CACHE_HOME=$XDG_CACHE_HOME\"
 Environment=\"CLAUDE_CONFIG_DIR=$CLAUDE_CONFIG_DIR\"
+Environment=\"PATH=$PATH\"
 
 [Install]
 WantedBy=default.target

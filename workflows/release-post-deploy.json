@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "release-post-deploy",
-  "version": 1,
+  "version": 2,
   "name": "Release: post-deploy only",
   "startsWhen": "on-demand",
   "endsBy": null,

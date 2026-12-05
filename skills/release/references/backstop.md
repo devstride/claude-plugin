@@ -25,6 +25,27 @@ Anything on a clock, every few minutes: `/devstride:release backstop` (by hand, 
 scheduled session such as `/loop 10m /devstride:release backstop`), or a dispatcher that runs the
 script and then the claim calls below. A run that does not START does nothing more.
 
+**The built-in clock.** A machine's supervisor (`/devstride:machine supervisor install`) is that
+dispatcher for every repository a person added on it (`/devstride:machine backstop add`, once per
+repository per machine; `skills/machine/scripts/backstop-schedule.py`). Every five minutes it runs `backstop.py
+due --json` in each one, with no model and no session. Only on `START` or `HOLDS`, and only when
+neither the train claim nor the backstop key's claim is held (read through the machine's DevStride
+key when the repository's claims are DevStride's; a claim it cannot read does not stop it), it
+starts one unattended session there that runs `/devstride:release backstop`
+(`skills/run-workflow/scripts/unattended.py run --workflow release`), under the release workflow's
+own `unattended` block: its allowed commands, turns, spend and time. That session follows every
+step below, so its claims, never the clock, decide which machine releases. While that session
+runs, the clock starts no other there; for the same waiting work it waits the backstop window
+after the first session ends, and the wait doubles after each later one, never more than four
+hours; after six sessions for the same waiting work it starts no more until more work lands (a
+launch that started no session, such as one with no `claude` on the path, is not counted). A
+repository with no `.claude/ds-config.json` of its own is off. On Linux the supervisor's restart
+leaves a running session alone. The session works in the folder that was added, switching and merging branches there: add a checkout
+nobody else works in.
+In `shadow` mode (`SHADOW`, or `HOLDS` for a shadow key) it records the answer on the machine only
+and starts no session, so it writes no shadow claim. `/devstride:machine backstop list` shows each
+repository's last check and how its last session ended.
+
 ## The check
 
 `python3 ${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/backstop.py due --json [--holds <file>]`

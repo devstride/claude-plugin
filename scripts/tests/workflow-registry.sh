@@ -55,7 +55,8 @@ RELEASE_IDS = ("release", "release-cut-to-deploy", "release-merge-and-deploy", "
 def plugin_copy(name, with_git=True, before_switch_on=False):
     """A copy of the parts of the plugin the registry reads, committed on `main` as the base, with
     a `story` branch checked out on top. before_switch_on: the copy as it stood before the Release
-    workflow was switched on (its step skill dormant, and only the rows that shipped dormant)."""
+    workflow was switched on (its step skill dormant, only the rows that shipped dormant, and each
+    release definition at version 1, before version 2 added its unattended block)."""
     root = os.path.join(WORK, name)
     for sub in ("workflows", "schemas", "scripts", ".claude-plugin", "skills"):
         os.makedirs(os.path.join(root, sub), exist_ok=True)
@@ -78,6 +79,12 @@ def plugin_copy(name, with_git=True, before_switch_on=False):
         reg = json.load(open(os.path.join(root, "workflows/registry.json"), encoding="utf-8"))
         for wid in RELEASE_IDS:
             reg["workflows"][wid] = [r for r in reg["workflows"][wid] if r.get("dormant")]
+            definition = os.path.join(root, "workflows", wid + ".json")
+            document = json.load(open(definition, encoding="utf-8"))
+            document.pop("unattended", None)
+            document["version"] = 1
+            with open(definition, "w", encoding="utf-8") as handle:
+                handle.write(json.dumps(document, indent=2, ensure_ascii=False) + "\n")
         with open(os.path.join(root, "workflows/registry.json"), "w", encoding="utf-8") as handle:
             handle.write(json.dumps(reg, indent=2, ensure_ascii=False) + "\n")
         rc, out = run(root, "history", "--write")
@@ -281,9 +288,13 @@ check("(5j) ... record re-records each one as runnable at its own version, once,
       and "0 appended" in run(root, "record")[1], (rout, out))
 check("(5k) ... so the release's step ids are permanent from now on",
       wr.shipped_steps(after["workflows"]["release"]).get("production-merge") == "production-merge@1", after["workflows"]["release"])
+def after_last_dormant(rows):
+    last = max(i for i, r in enumerate(rows) if r.get("dormant"))
+    return rows[last], (rows[last + 1] if last + 1 < len(rows) else {"dormant": True})
 check("(5l) as shipped: each release definition's dormant rows are followed by one runnable row with the newest's fingerprint",
-      all(not shipped["workflows"][w][-1].get("dormant") and shipped["workflows"][w][-2].get("dormant")
-          and shipped["workflows"][w][-1]["sha256"] == shipped["workflows"][w][-2]["sha256"] for w in ALL_RELEASES),
+      all(not after_last_dormant(shipped["workflows"][w])[1].get("dormant")
+          and after_last_dormant(shipped["workflows"][w])[1]["sha256"] == after_last_dormant(shipped["workflows"][w])[0]["sha256"]
+          for w in ALL_RELEASES),
       dict((w, [(r["pluginVersion"], r.get("dormant")) for r in shipped["workflows"][w]]) for w in ALL_RELEASES))
 
 # (6) slips are history only.
