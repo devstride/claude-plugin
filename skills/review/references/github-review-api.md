@@ -150,6 +150,9 @@ findings it is less sure about in a collapsed
 `<details><summary>Comments suppressed due to low confidence (N)</summary>` block
 inside it, complete with file and line. Treat them exactly like inline findings —
 "low confidence" is the reviewer hedging, not a triage decision you may inherit.
+Read `${CLAUDE_PLUGIN_ROOT}/skills/review/references/review-pitfalls.md` ("Reading a cloud
+reviewer's output") when a body carries suppressed or "Previously missed" findings, or a review
+arrives that the loop did not request.
 
 On one live PR a suppressed comment correctly identified a real race
 (`writeFileSync(..., {flag:'wx'})` publishing an empty file before its contents); it

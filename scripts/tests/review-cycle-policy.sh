@@ -39,4 +39,29 @@ if has skills/review/SKILL.md 'gh pr ready --undo' &&
   ok "(7) post-ready fixes re-hold CI and settle late threads"
 else bad "(7) post-ready settlement contract missing"; fi
 
+P='skills/review/references/review-pitfalls.md'
+heading() { grep -qxF -- "## $1" "$ROOT/$P"; }
+if has "$P" 'findings of undiminished severity are not converging' &&
+   has "$P" "Cutting scope is a person's decision, never one the loop takes alone" &&
+   has "$P" 'cut is reviewed again as the review ledger requires' &&
+   has "$P" 'setting off for that run (for example Vitest'"'"'s `--bail 0`)' &&
+   ! has "$P" 'setting on for that run' &&
+   has "$P" 'stop-at-first-failure run understates what broke' &&
+   has "$P" 'confirm every intended test actually ran' &&
+   has "$P" 'scripted stub whose fallback could hide an unintended call must refuse inputs' &&
+   has "$P" 'Every "was not called" assertion needs a positive'; then
+  ok "(8) the stop signal and the two test rules are in the pitfalls reference"
+else bad "(8) a review pitfall rule is missing or reversed"; fi
+
+if has skills/review/references/review-ledger.md "$P\` (\"When rounds do not" &&
+   heading 'When rounds do not converge' &&
+   has skills/ultracode-build/references/review-fanout.md "$P\` (\"Judging what a test proves\")" &&
+   heading 'Judging what a test proves' &&
+   has skills/review/references/github-review-api.md "$P\` (\"Reading a cloud" &&
+   heading "Reading a cloud reviewer's output" &&
+   has skills/review/references/delta-re-review.md "$P\` (\"Running a local engine" &&
+   heading 'Running a local engine process'; then
+  ok "(9) each serving step points to a section the pitfalls reference still has"
+else bad "(9) a pointer to the pitfalls reference, or the section it names, is missing"; fi
+
 exit "$FAIL"

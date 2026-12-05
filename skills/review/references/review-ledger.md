@@ -93,6 +93,8 @@ tree-identical empty commit preserves the patch; any other head change is a delt
 is consumed once; only its changed-head fix, new qualifying fingerprint or new evidence can trigger
 the next P1/serious-P2 cycle. Repeat until the latest pass has no open qualifying ids. An unchanged
 head, repeated claim without new evidence, or no progress is a human gate, never a blind retry.
+Read `${CLAUDE_PLUGIN_ROOT}/skills/review/references/review-pitfalls.md` ("When rounds do not
+converge") when findings keep arriving at the same severity or a fix creates new ones.
 
 ## Cited by
 

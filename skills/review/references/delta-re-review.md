@@ -79,6 +79,8 @@ A `<context>` template without `<base>` is valid only when it is a prompt-first 
 accepts stdin on every launch; setup probes that form. For one that carries both placeholders,
 the initial base-mode launch removes `<context>` rather than substituting `-` and runs with
 `</dev/null`, so it cannot wait on stdin. A CLI that rejects its configured contextual form is this-run degradation.
+Read `${CLAUDE_PLUGIN_ROOT}/skills/review/references/review-pitfalls.md` ("Running a local engine
+process") when you check whether a launched engine is alive, or stop one.
 
 **A switched-off server Codex refuses.** Before every launch, test each
 `-c mcp_servers.<name>.enabled=false` the command carries (a bare `false`): run the command's own

@@ -166,6 +166,12 @@ F11. No result, no review. An engine's result is its findings or its explicit no
      merges. The LOCAL-FULL receipt (schema 2) carries each engine's result; `record` refuses bare
      engine names and a failed `claude`, and `check` refuses a schema-1 receipt, which cannot show
      that any engine returned. Before this, a review whose engines all failed could settle.
+F12. Rounds that keep producing findings of undiminished severity are not converging: a fix that
+     creates new findings of the same severity, or severity that does not decay across rounds, is
+     the signal to stop at the human gate and raise re-scoping; cutting scope is a person's
+     decision, and what remains is reviewed again. The rule lives in `review-pitfalls.md`, with what a test proves, how to read a cloud
+     reviewer's output and how to check or stop a local engine; one pointer per serving step
+     (`review-ledger.md`, `review-fanout.md`, `github-review-api.md`, `delta-re-review.md`).
 
 ## G. Mandatory review lenses (config: `review.mandatoryLenses`; contract: `skills/ultracode-build/references/mandatory-lenses.md`)
 G1. An entry `{name, paths, question}` whose ANCHORED `paths` match a hand-written file in the diff
@@ -1067,6 +1073,31 @@ skills/doctor/references/boards.md|Doctor writes nothing here
 skills/create-story/references/one-off-handoff.md|the rules answer
 skills/build-item/references/deferred-container.md|It takes no board
 skills/build-item/references/deferred-container.md|is otherwise an explicit `null`
+skills/review/references/review-pitfalls.md|findings of undiminished severity are not converging
+skills/review/references/review-pitfalls.md|Cutting scope is a person's decision, never one the loop takes alone
+skills/review/references/review-pitfalls.md|cut is reviewed again as the review ledger requires
+skills/review/references/review-pitfalls.md|goes through the loop's own deferral route (the tracked item)
+skills/review/references/review-pitfalls.md|It has to be true at commit time
+skills/review/references/review-pitfalls.md|setting off for that run (for example Vitest's `--bail 0`)
+skills/review/references/review-pitfalls.md|stop-at-first-failure run understates what broke
+skills/review/references/review-pitfalls.md|confirm every intended test actually ran
+skills/review/references/review-pitfalls.md|scripted stub whose fallback could hide an unintended call must refuse inputs
+skills/review/references/review-pitfalls.md|A stateful fake (an
+skills/review/references/review-pitfalls.md|Every "was not called" assertion needs a positive
+skills/review/references/review-pitfalls.md|pure functions over plain values
+skills/review/references/review-pitfalls.md|its test proves the boundary: what was written where, in what order
+skills/review/references/review-pitfalls.md|read the quoted snippet against the current head and the review history
+skills/review/references/review-pitfalls.md|says nothing about the suppressed block
+skills/review/references/review-pitfalls.md|stale code comment on a security-sensitive gate
+skills/review/references/review-pitfalls.md|The timeline names the requester
+skills/review/references/review-pitfalls.md|end the job or process tree your own launch started
+skills/review/references/review-pitfalls.md|Never stop one by a host-wide
+skills/review/references/review-pitfalls.md|an empty log is not proof of a hang
+skills/review/references/review-pitfalls.md|a live process is not proof of progress
+skills/review/references/review-ledger.md|review-pitfalls.md` ("When rounds do not
+skills/ultracode-build/references/review-fanout.md|review-pitfalls.md` ("Judging what a test proves")
+skills/review/references/github-review-api.md|review-pitfalls.md` ("Reading a cloud
+skills/review/references/delta-re-review.md|review-pitfalls.md` ("Running a local engine
 PAIRS
 
 # DEAD-REFERENCE check: every reference must be REACHABLE from a root an agent actually reads
@@ -1143,8 +1174,9 @@ step. That is the moment a rule goes missing, and it is the only moment this fil
 
 ---
 
-**Total: 152 rule entries (A–T, V) + 6 editing disciplines (U) = 158.** (V1, workflow reports
-fail open, added with a recount; before it 157, when N11, shape targets, was added with a recount; before it 156, when M21, honest estimates, was added with a recount; before that
+**Total: 153 rule entries (A–T, V) + 6 editing disciplines (U) = 159.** (F12, review rounds that
+do not converge, added with a recount; before it 158, when V1, workflow reports
+fail open, was added with a recount; before it 157, when N11, shape targets, was added with a recount; before it 156, when M21, honest estimates, was added with a recount; before that
 155, when M20, the release backstop, was added with a recount. The total before it claimed 144
 while 146 were enumerated — M17 and M18 were added without a recount: the seventh miscount,
 corrected then. Before it, 142 claimed while 143 were enumerated, when M16 was added.)

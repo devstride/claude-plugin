@@ -63,7 +63,10 @@ question or count as findings without an anchor in this diff.
 
 Verify findings from REFUTED by default. A CONFIRMED verdict reproduces the failure; PLAUSIBLE
 names the concrete mechanism and reachable path; "could not rule it out" stays REFUTED. Include
-likelihood and impact. A security hole, data loss/corruption, broken acceptance criterion, or
+likelihood and impact. Read
+`${CLAUDE_PLUGIN_ROOT}/skills/review/references/review-pitfalls.md` ("Judging what a test proves")
+when a verdict rests on a test: a negative control, a test double or a "was not called" assertion.
+A security hole, data loss/corruption, broken acceptance criterion, or
 deploy-blocking contract is P1. A **serious P2** is below P1 with both boolean facts true:
 likelihood = likely **and** impact = material — exactly `likely-important`. Verified P1 and serious-P2 findings
 are release blockers under every profile, before its additional `fixFloor` is applied.
