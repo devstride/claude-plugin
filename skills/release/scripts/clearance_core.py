@@ -636,7 +636,8 @@ class DevStrideStore(Store):
 
     def claim(self, record, takeover=None):
         arguments = {"kind": CLAIM_KIND, "key": repo(), "purpose": record.get("purpose") or "release", "phase": record.get("phase"),
-                     "payload": self.payload(record), "expiryMinutes": STALE_MINUTES, "holder": self.me, "machine": claim_record.machine_name(), **session_name()}
+                     "payload": self.payload(record), "expiryMinutes": STALE_MINUTES, "holder": self.me, "machine": claim_record.machine_name(), **session_name(),
+                     **session_identity()}
         if takeover:
             arguments["takeover"] = {"expectedHolderDigest": takeover}
         if not (self.call("claim_work", arguments) or {}).get("won"):
@@ -668,7 +669,7 @@ class DevStrideStore(Store):
         self.refuse_unless(self.call("adopt_claim", {
             "kind": CLAIM_KIND, "key": repo(), "expectedHolderDigest": expected["holder"], "phase": record.get("phase"),
             "payload": self.payload(record), "holder": self.me, "machine": claim_record.machine_name(),
-            **session_name()}))
+            **session_name(), **session_identity()}))
 
     def delete(self, expected, force=False, outcome=None):
         arguments = {"kind": CLAIM_KIND, "key": repo(), "outcome": outcome or "released", "holder": self.me}
@@ -721,6 +722,16 @@ def session_name():
     """The claim's sessionName argument, only when this session has a name."""
     name = display_session()
     return {"sessionName": name} if name else {}
+
+
+def session_identity():
+    """The claim's session argument, only when this session's id is known: who holds the release on
+    the Agent Fleet, so the release shows as this session's work rather than a second agent."""
+    sid = claim_record.session_id(os.environ)
+    if not sid:
+        return {}
+    name = display_session()
+    return {"session": dict({"sessionId": sid}, **({"label": name} if name else {}), machine=claim_record.machine_name())}
 
 
 def stamp_session(record):

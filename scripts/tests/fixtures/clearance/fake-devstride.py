@@ -66,7 +66,8 @@ The machine routes, as the API serves them (the key as `Authorization: Basic key
 machine-keys.json maps a key id to {secret, organizationId, organizationSlug, username, machineId,
 machineUid, name, ownerHasOtherOrganizations}; a test may write one by hand. machine-calls.log gets
 {method, path, key} per machine route call (the key's public id, never its secret). calls.log gets one line per call: tool, kind, key, the holder as
-its digest, and any takeover digest — never a credential or a raw holder.
+its digest, any takeover digest, the machine, and the session name and identity — never a credential or a
+raw holder.
 """
 import base64, hashlib, json, os, re, sys, time
 from datetime import datetime, timedelta, timezone
@@ -469,7 +470,8 @@ class Handler(BaseHTTPRequestHandler):
                                      "holder": digest(args["holder"]) if args.get("holder") else None,
                                      "takeover": (args.get("takeover") or {}).get("expectedHolderDigest"),
                                      "expectedHolderDigest": args.get("expectedHolderDigest"),
-                                     "machine": args.get("machine"), "sessionName": args.get("sessionName")}) + "\n")
+                                     "machine": args.get("machine"), "sessionName": args.get("sessionName"),
+                                     "session": args.get("session")}) + "\n")
         if mode == "http403":
             return self.reply(403, '{"message":"forbidden"}')
         if mode == "echo-key":

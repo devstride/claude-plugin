@@ -92,8 +92,10 @@ if [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q "^CLEARED $(digest claude:me-
    && [ "$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["repo"], d["holder"])' "$CLEARANCE_RECORD")" = "o/r claude:me-1" ] \
    && [ "$(stat -c %a "$CLEARANCE_RECORD" 2>/dev/null || stat -f %Lp "$CLEARANCE_RECORD")" = 600 ] && [ "$J" = 1 ] \
    && grep '"tool": "claim_work"' "$DS/calls.log" | grep -q '"machine": "m9-dan", "sessionName": "rel-1"' \
+   && grep '"tool": "claim_work"' "$DS/calls.log" | grep -q '"session": {"sessionId": "me-1", "label": "rel-1", "machine": "m9-dan"}' \
    && [ "$(field machine)" = m9-dan ]; then
   ok "(1n) the claim and the record name the machine and session the one shared way (m9-dan, rel-1)"
+  ok "(1s) the claim says which session holds it (its id, name and machine), so the Agent Fleet shows the release as that session's work"
   ok "(1) claim wins → CLEARED <holder digest> <takenAt>; claim release-tower/o/r, expiry = staleMinutes, record in the payload without the raw holder; local record names the real holder, mode 0600"
 else bad "(1) rc=$RC: $OUT"; fi
 run claim
@@ -234,6 +236,7 @@ if [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q '^ADOPTED release/26-10-17 #3
    && [ "$(holderd)" = "$(digest claude:me-1)" ] && [ "$(field takenAt)" = 2026-10-18T09:50:00Z ] && [ "$(field heartbeatAt)" = 2026-10-18T10:05:00Z ] \
    && grep -q "\"expectedHolderDigest\": \"$(digest claude:other)\"" "$DS/calls.log" \
    && grep '"tool": "adopt_claim"' "$DS/calls.log" | grep -q '"machine": "m9-dan", "sessionName": "rel-1"' \
+   && grep '"tool": "adopt_claim"' "$DS/calls.log" | grep -q '"session": {"sessionId": "me-1", "label": "rel-1", "machine": "m9-dan"}' \
    && [ "$(field machine)" = m9-dan ]; then
   ok "(4n) adopt names the machine and session the one shared way"
   ok "(4) adopt --yes → adopt_claim with the expected digest; holder rewritten, heartbeat now, takenAt kept; Resume line"
