@@ -913,7 +913,7 @@ skills/build-item/SKILL.md|Ground truth first
 skills/release-steps/references/ground-truth.md|Ground truth
 skills/build-item/references/plain-language-output.md|labelled **unverified**
 skills/build-item/references/plain-language-output.md|Steps you must do yourself
-skills/release/SKILL.md|never proceed to `sync-production` (default scope), `update-docs` or `release-recap`
+skills/release/SKILL.md|never proceed to `sync-production` (default scope), `write-release-notes` or `release-recap`
 skills/release-steps/references/release-close-out.md|postDeployCheckSkill
 skills/release/SKILL.md|second copy
 skills/release-steps/references/tower-hand-back.md|release --owed
