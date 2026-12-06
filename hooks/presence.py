@@ -180,7 +180,8 @@ The contract: skills/setup/references/session-presence.md.
            machine record the session reports with; empty when it reports with a key of its own),
            PRESENCE_CHECKOUT (the repository root; empty outside a repository, as PRESENCE_BRANCH and
            PRESENCE_ITEM then are), PRESENCE_BRANCH, PRESENCE_ITEM (an item number the branch name carries,
-           else empty), PRESENCE_PLUGIN_VERSION (the version of the code sending this report, hook
+           else the one the session leased a checkout or claimed a story for, kept by
+           skills/build-item/scripts/session_item.py, else empty), PRESENCE_PLUGIN_VERSION (the version of the code sending this report, hook
            or keeper, never one copied from the record), PRESENCE_PLUGIN_SOURCE (where this
            machine's plugin comes from: github, devstride, other or missing, one local read),
            PRESENCE_INTERVAL_MINUTES, PRESENCE_END_REASON,
@@ -225,6 +226,7 @@ import portable  # noqa: E402  the calls that differ on Windows
 import plugin_source  # noqa: E402  the one classifier of where this machine's plugin comes from
 import presence_settings  # noqa: E402  the one decision: off, the repository's command, or the built-in reporter
 import session_stop  # noqa: E402  the stop a person asked for, kept by the built-in reporter's stop check
+import session_item  # noqa: E402  the item a session leased a checkout or claimed a story for, before its branch names one
 
 REPORTER = os.path.join(os.path.dirname(SCRIPT), "presence-report.py")
 QUIET_REFUSED = 1800     # seconds the built-in reporter stays quiet after a definite refusal
@@ -998,6 +1000,16 @@ def item_of(branch):
     return match.group(1) if match else ""
 
 
+def session_item_of(sid):
+    """The item this session leased a checkout or claimed a story for (skills/build-item/scripts/
+    session_item.py), or "" when it has none or the record cannot be read."""
+    try:
+        kept = session_item.read(sid)
+    except Exception:
+        return ""
+    return kept["item"] if kept else ""
+
+
 def report_job(sid, record, event, state, at):
     """What one report runs: (mode, the command or argument list, its working directory, its
     environment), or None when reporting is off for the record's place. The built-in reporter gets
@@ -1015,7 +1027,8 @@ def report_job(sid, record, event, state, at):
         "PRESENCE_EVENT": event, "PRESENCE_STATE": state,
         "PRESENCE_SESSION_ID": sid, "PRESENCE_MACHINE": claim_record.machine_name(),
         "PRESENCE_MACHINE_UID": uid, "PRESENCE_MACHINE_ID": machine_id,
-        "PRESENCE_CHECKOUT": top or "", "PRESENCE_BRANCH": branch, "PRESENCE_ITEM": item_of(branch),
+        "PRESENCE_CHECKOUT": top or "", "PRESENCE_BRANCH": branch,
+        "PRESENCE_ITEM": (item_of(branch) or session_item_of(sid)) if top else "",
         "PRESENCE_PLUGIN_VERSION": own_version(),  # the code sending this report, never the record's
         "PRESENCE_PLUGIN_SOURCE": plugin_source.classify(PLUGIN_ROOT),  # github, devstride, other or missing
         "PRESENCE_INTERVAL_MINUTES": str(conf["intervalMinutes"]),
@@ -1254,6 +1267,10 @@ def report_hook(event, sid, payload):
             spawn("keeper", sid)
     if fresh and event == "SessionStart":
         prune(sid, now)
+        try:
+            session_item.prune(keep=sid, now=now)
+        except Exception:
+            pass  # another session's old item record is harmless
     if event == "SessionStart" and session_stop.read(sid) is not None:
         # started again with a stop still kept: no keeper ran while the session was ended to hear a
         # person let it continue, so ask now, before its first prompt reaches the stop gate; a slower

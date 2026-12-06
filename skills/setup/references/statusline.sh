@@ -22,8 +22,10 @@
 # The second line is printed only when one of its segments has a value.
 #
 # `statusLine.refreshInterval` (30 seconds, as setup writes it) redraws the bar on a timer as well
-# as on Claude Code's own events, so an update installed or published mid-session shows within
-# half a minute.
+# as on Claude Code's own events, so an update installed mid-session shows within half a minute. A
+# release published mid-session shows within about five minutes more: each redraw starts the
+# background check of the newest release once it is five minutes old (one check per machine, never
+# waited on), even in a session nobody is typing in.
 #
 # It is deliberately repo-AGNOSTIC: every repository-specific fact it shows is read at
 # runtime from that repository's own `.claude/ds-config.json`.
@@ -163,6 +165,15 @@ if d.get("session_id"):
                 plugin_state = "update|%s|%s" % (verdict["running"], verdict["newest"])
             elif verdict.get("running"):
                 plugin_state = "current|%s|" % verdict["running"]
+            # A release published since the last look reaches this bar within minutes even while nobody
+            # types: the same detached, machine-wide-locked refresh the prompt hook starts, when it is
+            # due. Only for a session that runs the plugin (it has a record), and in its own try, so a
+            # failed refresh never blanks the segment just worked out.
+            if plugin_state and hasattr(runtime, "refresh_if_due"):
+                try:
+                    runtime.refresh_if_due(runtime.git_common_dir(cwd or os.getcwd())[0])
+                except Exception:
+                    pass
         except Exception:
             plugin_state = ""
         break

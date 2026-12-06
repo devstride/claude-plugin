@@ -14,6 +14,8 @@ Writes <state dir>/port, then serves until killed, on one port:
         403           HTTP 403 (the machine was removed)
       intervals: <state dir>/intervals.json when there, else short test ones. Each ticket handed
       out is appended to <state dir>/tickets (so the test can look for it where it must not be).
+      <state dir>/checkin-delay, when there, holds seconds to wait before the mode is read (a slow
+      check-in, as on a busy runner).
       While commands are on it hands out MACHINE_KEY as the machine key.
   POST /v1/organizations/<org>/agent-machines/<machine>/commands/fetch
       the commands in <state dir>/commands.json not yet settled (or marked "again"), each signed as
@@ -127,6 +129,10 @@ class Handler(socketserver.BaseRequestHandler):
         if method == "POST" and len(parts) == 7 and parts[6] == "check-in":
             body = json.loads(rest or b"{}")
             event("checkin org=%s machine=%s key=%s version=%s" % (parts[3], parts[5], key, body.get("pluginVersion")))
+            try:  # a slow check-in, as on a busy runner: <state dir>/checkin-delay seconds before the mode is read
+                time.sleep(min(2.0, max(0.0, float(setting("checkin-delay", "0") or 0))))
+            except ValueError:
+                pass
             mode = setting("mode", "on")
             if mode == "403":
                 return reply(sock, 403, {"message": "Forbidden"})
@@ -229,7 +235,7 @@ class Handler(socketserver.BaseRequestHandler):
                             handle.write(following)
                         os.remove(os.path.join(STATE, "ws-next"))
                     sock.sendall(server_frame(0x1, b'{"type":"gone"}'))
-                    event("gone-sent")
+                    event("gone-sent n=%d" % number)  # the connection told to go
                     continue
                 pong = ('{"type":"pong","at":%d}' % int(time.time() * 1000)).encode()
                 if mode == "fragment":

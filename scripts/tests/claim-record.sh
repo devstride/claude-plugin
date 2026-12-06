@@ -1,7 +1,7 @@
 #!/bin/bash
 # Tests for skills/build-item/scripts/claim_record.py — the record every story claim carries: one
 # spelling per machine (the recorded fleet name, else the cleaned-up hostname), the session's own
-# name, and a payload whose four keys are always present. Release clearance and the presence hook
+# name, the session identity a claim write carries, and a payload whose four keys are always present. Release clearance and the presence hook
 # use the same machine name. No network.
 set -u
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -76,13 +76,18 @@ repo = os.path.join(tmp, "wt7")
 subprocess.run(["git", "init", "-q", "-b", "feature/x", repo], check=True)
 env = {"DEVSTRIDE_MACHINE_NAME": "m1-bob", "CLAUDE_CODE_SESSION_ID": "s-1", "CLAUDE_PID": "900"}
 got = cr.record(repo, env, home)
-check("(3a) the record in a checkout", got, {"machine": "m1-bob", "sessionName": "from pid", "payload": {
+check("(3a) the record in a checkout", got, {"machine": "m1-bob", "sessionName": "from pid",
+    "session": {"sessionId": "s-1", "label": "from pid", "machine": "m1-bob"}, "payload": {
     "sessionId": "s-1", "checkout": "wt7", "branch": "feature/x", "pluginVersion": cr.plugin_version()}})
 check("(3b) the plugin version is from this copy", cr.plugin_version() == json.load(open(os.path.join(root, ".claude-plugin", "plugin.json")))["version"], True)
 outside = os.path.join(tmp, "plain"); os.makedirs(outside)
 got = cr.record(outside, {"DEVSTRIDE_MACHINE_NAME": "m1-bob", "CODEX_THREAD_ID": "t-1"}, home)
 check("(3c) outside a checkout: same keys, null values, no sessionName", (sorted(got), sorted(got["payload"]), got["payload"]["checkout"], got["payload"]["branch"], got["payload"]["sessionId"]),
-      (["machine", "payload"], ["branch", "checkout", "pluginVersion", "sessionId"], None, None, "t-1"))
+      (["machine", "payload", "session"], ["branch", "checkout", "pluginVersion", "sessionId"], None, None, "t-1"))
+check("(3d) the session identity: only the values known, no label without a name", got["session"],
+      {"sessionId": "t-1", "machine": "m1-bob"})
+got = cr.record(outside, {"DEVSTRIDE_MACHINE_NAME": "m1-bob", "DEVSTRIDE_SESSION": "named"}, home)
+check("(3e) no session id: no session identity at all", ("session" in got, got["payload"]["sessionId"]), (False, None))
 PY
 )"; PRC=$?
 echo "$OUT" | sed 's/^ok   /  ok   /; s/^FAIL /  FAIL /'

@@ -8,6 +8,9 @@ FAIL=0; ok() { echo "  ok   $1"; }; bad() { echo "  FAIL $1"; FAIL=1; }
 
 WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT
 export TMPDIR="$WORK/tmp"; mkdir -p "$TMPDIR"
+# A redraw may start the background check of the newest release (19c); off everywhere but there,
+# so no case reaches the network or the real plugin's catalog.
+export DEVSTRIDE_PLUGIN_UPDATE_CHECK=0
 
 # render CWD [JSON-EXTRAS] — run the status line and strip colour + OSC 8 so the
 # assertions read as the text a user sees.
@@ -203,6 +206,32 @@ if printf '%s' "$O" | grep -q 'Plugin: 3.15.0 → 3.16.0 · /reload-plugins' && 
    && printf '%s' "$OC" | grep -q '^Plugin: 3.15.0$' && no_dangling "$O" && no_dangling "$OU"; then
   ok "(19) Plugin segment: reload (red), update (yellow) and current (dim version) render on line 2; no record and hiddenSegments render none"
 else bad "(19) got: $O | $OH | $ON | $OU | $OC"; fi
+unset XDG_CACHE_HOME CLAUDE_CONFIG_DIR
+
+# (19c) a redraw starts the background check of the newest release when its cache is five minutes
+#       old, so a session nobody types in still learns of a release: one detached fetch through a
+#       fixture plugin's fake catalog lookup (nothing reaches the network); a fresh cache, a
+#       repository that pins the plugin, the check switched off, or a session that does not run
+#       the plugin (no record) start none.
+export XDG_CACHE_HOME="$WORK/xdg19c" CLAUDE_CONFIG_DIR="$WORK/claude19c"; mkdir -p "$CLAUDE_CONFIG_DIR/plugins"
+FP="$WORK/fake19c"; mkdir -p "$FP/hooks" "$FP/skills/update/scripts" "$FP/skills/build-item/scripts"
+cp "$ROOT/hooks/session-runtime.py" "$FP/hooks/"; cp "$ROOT/skills/build-item/scripts/portable.py" "$FP/skills/build-item/scripts/"
+printf 'print("{\\"version\\": \\"3.17.0\\", \\"source\\": \\"https://github.com/devstride/claude-plugin\\"}")\n' > "$FP/skills/update/scripts/update-plugin.py"
+NJ="$XDG_CACHE_HOME/devstride-plugin/newest.json"; NLOCK="$XDG_CACHE_HOME/devstride-plugin/newest.refresh"
+aged() { mkdir -p "$(dirname "$NJ")"; chmod 700 "$(dirname "$NJ")"; python3 -c 'import json,sys,time; print(json.dumps({"schema":2,"source":"https://github.com/devstride/claude-plugin","newest":sys.argv[1],"fetchedAt":int(time.time())-int(sys.argv[2])}))' "$1" "$2" > "$NJ"; }
+redraw() { DEVSTRIDE_PLUGIN_UPDATE_CHECK="${UC:-1}" CLAUDE_PLUGIN_ROOT="$FP" render "$1" ",\"session_id\":\"${SID19:-sl19c}\"" >/dev/null; }
+mkdir -p "$WORK/loaded19c/.claude-plugin"; printf '{"name":"devstride","version":"3.15.0"}' > "$WORK/loaded19c/.claude-plugin/plugin.json"
+printf '{"session_id":"sl19c","hook_event_name":"SessionStart"}' | CLAUDE_PLUGIN_ROOT="$WORK/loaded19c" python3 "$ROOT/hooks/session-runtime.py" record
+P19="$(mkrepo refresh19c '{}')"; PIN19="$(mkrepo pinned19c '{"plugin":{"pin":"3.16.0"}}')"
+aged 3.16.0 400; redraw "$P19"
+F1=0; for _ in $(seq 1 30); do grep -q 3.17.0 "$NJ" 2>/dev/null && [ ! -e "$NLOCK" ] && { F1=1; break; }; sleep 0.1; done
+aged 3.16.0 120; redraw "$P19"; sleep 1; grep -q 3.16.0 "$NJ" && F2=1 || F2=0
+aged 3.16.0 400; redraw "$PIN19"; sleep 1; grep -q 3.16.0 "$NJ" && F3=1 || F3=0
+UC=0 redraw "$P19"; sleep 1; grep -q 3.16.0 "$NJ" && F4=1 || F4=0
+SID19=norecord19c redraw "$P19"; sleep 1; grep -q 3.16.0 "$NJ" && F5=1 || F5=0
+if [ "$F1$F2$F3$F4$F5" = 11111 ] && [ ! -d "$FP/hooks/__pycache__" ] && [ ! -d "$FP/skills/build-item/scripts/__pycache__" ]; then
+  ok "(19c) a redraw with a 5-minute-old release cache starts one background fetch; a fresh cache, a pinned repository, the check off or a session without the plugin start none"
+else bad "(19c) stale=$F1 fresh=$F2 pinned=$F3 off=$F4 norecord=$F5"; fi
 unset XDG_CACHE_HOME CLAUDE_CONFIG_DIR
 
 # (20) two lines: where you are on line 1 (model, effort, repo, checkout, branch), what is in

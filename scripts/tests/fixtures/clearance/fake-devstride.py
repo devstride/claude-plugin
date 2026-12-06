@@ -16,6 +16,9 @@ the real server does, until a report sends that object's `at` back as `renameApp
 `get_workflow_for_item` appends its arguments to <state dir>/workflow-for-item.jsonl and answers
 the JSON object in the control file `workflow-for-item`, else {match: null}.
 
+`get_item` appends its arguments to <state dir>/get-item.jsonl and answers {number, title}, the
+title being the text of the control file `item-title`; without that file, a tool error (not found).
+
 `sync_session_stop` takes {sessionId, acknowledged?} and nothing else, and answers {stop: null}, or
 {stop: <the JSON object in the control file `stop`>} while that file is there (a stop a person asked
 for, open for every session that asks); a recorded presence answer carries the same `stop`. Each
@@ -525,6 +528,13 @@ class Handler(BaseHTTPRequestHandler):
             with open(os.path.join(STATE, "workflow-for-item.jsonl"), "a") as handle:
                 handle.write(json.dumps(args) + "\n")
             return self.text(json.dumps({"data": json.loads(control("workflow-for-item") or '{"match": null}')}))
+        if tool == "get_item":  # one item's number and title; the control file `item-title` is the title
+            with open(os.path.join(STATE, "get-item.jsonl"), "a") as handle:
+                handle.write(json.dumps(args) + "\n")
+            title = control("item-title")
+            if title is None:
+                return self.text("Item %s not found" % args.get("itemNumber"), is_error=True)
+            return self.text(json.dumps({"data": {"number": args.get("itemNumber"), "title": title}}))
         if tool == "whoami":  # the one identity a key's own call answers with
             return self.text(json.dumps({"data": {"identity": {"username": control("username") or "keyholder"}}}))
         try:

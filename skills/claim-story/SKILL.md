@@ -32,7 +32,9 @@ before the first call**: the claim, the record, the modes and what degrades.
    again; `skip` or `stop` → `HELD` with the holder's machine and session and since when, as its
    message names them (an answer it could not read: that message); `degrade` → `DEGRADED` with its
    reason. Say its `message`; times are local, with the zone's abbreviation.
-4. The holder token is never printed, logged or put in a comment; only its digest is ever shown.
+4. `WON`, `RENEWED` or `TOOK OVER` → `python3 ${CLAUDE_PLUGIN_ROOT}/skills/build-item/scripts/session_item.py record <item>`, so the session's live
+   status names the story before any branch does (its answer is evidence, never the verdict).
+5. The holder token is never printed, logged or put in a comment; only its digest is ever shown.
 
 `HELD` only reports. It ends the run, and what follows is the loop's: a selected story gives way to
 the next candidate, while a story the person named or the handoff resumed stops the run, naming the holder. This step never takes over a live claim by itself.

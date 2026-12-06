@@ -5,9 +5,10 @@ claim this plugin writes uses — standard library only, no network. The naming 
 
   python3 claim_record.py [--dir <path>]   prints one JSON object:
       {"machine": "<name>", "sessionName": "<name>" (only when known),
+       "session": {"sessionId": …, "label": …, "machine": …} (only when the session id is known),
        "payload": {"sessionId": …, "checkout": …, "branch": …, "pluginVersion": …}}
-      every payload key always present, null when unknown. Exit 1 (one line on stderr) when the
-      machine has no usable name.
+      every payload key always present, null when unknown; `session` holds only the values known.
+      Exit 1 (one line on stderr) when the machine has no usable name.
   python3 claim_record.py machine          prints the machine name alone.
 
 The machine name is DEVSTRIDE_MACHINE_NAME (the fleet name a repository's machine setup records),
@@ -18,6 +19,11 @@ than letters, digits and hyphens becomes one hyphen, and leading or trailing hyp
 the same spelling rule the product's own command line uses (which names a Mac by its hostname, so
 setting DEVSTRIDE_MACHINE_NAME keeps the two the same there). The session
 name is the Claude Code session's own name (the one `/rename` sets), else DEVSTRIDE_SESSION.
+
+`session` is the claim write's `session` argument: who the session is, shown on the Agent Fleet. It
+also lets DevStride's live status keep the claim alive for this session whatever holder took it (a
+token set in CLEARANCE_HOLDER_TOKEN or DEVSTRIDE_LEASE_TOKEN, not only this session's own id), as
+long as the session's reports come from the same person who took the claim.
 """
 import json
 import os
@@ -124,8 +130,11 @@ def record(folder=".", env=None, home=None):
     name = session_name(env, home)
     if name:
         out["sessionName"] = name
+    sid = session_id(env)
+    if sid:
+        out["session"] = dict({"sessionId": sid}, **({"label": name} if name else {}), machine=machine)
     out["payload"] = {
-        "sessionId": session_id(env),
+        "sessionId": sid,
         "checkout": os.path.basename(top) if top else None,
         "branch": git(top, "symbolic-ref", "--short", "-q", "HEAD") if top else None,
         "pluginVersion": plugin_version(),

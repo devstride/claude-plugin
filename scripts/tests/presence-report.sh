@@ -752,6 +752,35 @@ if [ "$A" = "0::stop-4/Jane Doe/Hold on/session/False" ] && [ "$B" = "0:stop-4/T
   ok "(14) a recorded report whose answer carries a stop keeps it, unacknowledged, and the next stop check acknowledges it in one call; a later report keeps the acknowledgement; an answer that is not a renewal keeps nothing; a report with no stop on its answer never removes one"
 else bad "(14) a=$A b=$B c=$C d=$D e=$E"; fi
 
+# (15) the session's item: a recorded report naming the item the session leased a checkout or claimed
+# a story for reads its title once and keeps it; a refusal is not asked again; another item, or a
+# report naming another item, reads nothing; an end forgets the item
+SI="$ROOT/skills/build-item/scripts/session_item.py"
+item() { CLAUDE_CODE_SESSION_ID="$1" python3 "$SI" "${@:2}"; }
+said() { [ -f "$DS/get-item.jsonl" ] && wc -l < "$DS/get-item.jsonl" | tr -d ' ' || echo 0; }
+ibeat() { # ibeat SESSION ITEM — one working beat naming ITEM
+  report PRESENCE_EVENT=beat PRESENCE_SESSION_ID="$1" PRESENCE_STATE=working PRESENCE_MACHINE=m9 PRESENCE_ITEM="$2"
+}
+key; rm -f "$DS/get-item.jsonl" "$DS/item-title"
+A0="$(item si1 record "I20100 attachment storage")"
+printf 'Attachment storage' > "$DS/item-title"
+ibeat si1 I20100; A="$RC:$(item si1 show):$(said)"
+ibeat si1 I20100; B="$(item si1 show):$(said)"
+item si2 record I20101 >/dev/null; rm -f "$DS/item-title"
+ibeat si2 I20101; C="$RC:$(item si2 show):$(said)"
+ibeat si2 I20101; D="$(said)"
+item si3 record I20102 >/dev/null; printf 'Other' > "$DS/item-title"
+ibeat si3 I20104; E="$(item si3 show):$(said)"
+printf stale > "$DS/presence-outcome"; ibeat si3 I20102; F="$(item si3 show):$(said)"; rm -f "$DS/presence-outcome"
+report PRESENCE_EVENT=end PRESENCE_SESSION_ID=si1 PRESENCE_MACHINE=m9; G="$RC:$(item si1 show)"
+H="$(item si4 record "I20100 and I20101"):$(item si4 record "nothing here"):$(item si4 show)"
+item si3 clear >/dev/null; I="$(item si3 show)"; rm -f "$DS/item-title"
+if [ "$A0" = "SESSION ITEM: I20100" ] && [ "$A" = "0:SESSION ITEM: I20100 Attachment storage:1" ] && [ "$B" = "SESSION ITEM: I20100 Attachment storage:1" ] \
+   && [ "$C" = "0:SESSION ITEM: I20101:2" ] && [ "$D" = "2" ] && [ "$E" = "SESSION ITEM: I20102:2" ] && [ "$F" = "SESSION ITEM: I20102:2" ] \
+   && [ "$G" = "0:SESSION ITEM: NONE" ] && [ "$H" = "SESSION ITEM: NONE:SESSION ITEM: NONE:SESSION ITEM: NONE" ] && [ "$I" = "SESSION ITEM: NONE" ]; then
+  ok "(15) a recorded report naming the session's kept item reads its title once and keeps it; a read that fails is not asked again; a report naming another item, or an answer that is not a renewal, reads nothing; an end forgets the item; a text naming no single item keeps nothing"
+else bad "(15) a0=$A0 a=$A b=$B c=$C d=$D e=$E f=$F g=$G h=$H i=$I"; fi
+
 # (9) across every captured output, and everything the reporter left on disk: no key, secret or organization id
 if ! grep -rqF -e "$KEY" -e "$SECRET" -e "$ORG" "$ALL" "$XDG_CACHE_HOME" 2>/dev/null \
    && ! grep -qF -e "$SECRET" -e "$ORG" "$DS/presence.jsonl" && ! grep -qF "$KEY" "$DS/presence.jsonl"; then

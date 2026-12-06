@@ -37,10 +37,13 @@ heartbeats, no message; build exactly as before. Hotfixes never take a `story` c
 
 ## The record
 
-Every `claim_work` call takes `machine`, `sessionName` (when printed) and `payload`, and every
-`heartbeat_claim` the `payload` (so the branch stays current), verbatim from
+Every `claim_work` call takes `machine`, `sessionName` (when printed), `session` (when printed)
+and `payload`, and every `heartbeat_claim` the `session` (when printed) and `payload` (so the branch
+stays current), verbatim from
 `python3 ${CLAUDE_PLUGIN_ROOT}/skills/build-item/scripts/claim_record.py`, run in the checkout
-before each call.
+before each call. `session` names the session on the Agent Fleet and lets the session's live status
+keep the claim alive whatever holder took it (a token in the environment, not only the session's
+own id), when the session's reports come from the same person.
 Never type a machine or session name, or add a payload key. Exit 1 degrades as `identity` does.
 
 ## When
@@ -68,12 +71,12 @@ moves what this session is about to ship — the stage each step's run answer na
 3. **Heartbeats.** `heartbeat_claim` with `phase` = the `heartbeat.phase` of each step the runner
    issues (null: no heartbeat), and at each `ultracode-build` phase (`mode: heartbeat`). NOT HOLDER
    → STOP naming the holder: another agent took the story after it lapsed. A phase longer than the
-   expiry lets the claim lapse, unless the repository's presence command renews it while the
-   session is active; the next heartbeat claims it again if free (`reclaim`/`takeover`) and STOPs
+   expiry lets the claim lapse, unless the session's live status renews it while the session is
+   active (the plugin's built-in reporter, or a repository's own presence command); the next heartbeat claims it again if free (`reclaim`/`takeover`) and STOPs
    if taken.
 4. **Completion** (`story-lifecycle`'s complete step, whether the story is Done or landed).
-   `release_claim` with outcome `done`. A STOP releases nothing itself: the claim expires, or that
-   presence command releases it when the session ends, so a person can resume without a takeover.
+   `release_claim` with outcome `done`. A STOP releases nothing itself: the claim expires, or the
+   session's live status releases it when the session ends, so a person can resume without a takeover.
 
 ## When claims are not usable
 

@@ -56,6 +56,9 @@ set it, every report carries the request's time as `renameApplied`, so the serve
 removes the kept one, and so does an end; any other answer keeps it. Keeping it never changes the
 exit code. A recorded answer may also carry `stop`, a stop a person asked for on the Agent Fleet:
 it is kept as the stop check keeps one, and only the stop check acknowledges or removes it.
+A recorded report naming the item the session leased a checkout or claimed a story for
+(skills/build-item/scripts/session_item.py) reads that item's title once, with one `get_item` call of
+3 seconds at most, and keeps it beside the item for the title hook; an end forgets the session's item.
 The key is found by skills/build-item/scripts/devstride_connection.py and
 goes only to a DevStride API host; a secret is never printed, logged, or taken from or put on a
 command line (a key's public id alone opens nothing). python3 and the standard library only.
@@ -64,6 +67,7 @@ import os
 import re
 import secrets
 import sys
+import time
 
 sys.dont_write_bytecode = True  # never leave compiled files in the installed plugin
 HERE = os.path.dirname(os.path.realpath(__file__))
@@ -76,18 +80,27 @@ try:
     import presence_settings  # noqa: E402
     import session_rename  # noqa: E402  the rename asked for on the Agent Fleet, kept for the title hook
     import session_stop  # noqa: E402  the stop asked for on the Agent Fleet, kept for the gate and the step runner
+    import session_item  # noqa: E402  the item the session leased a checkout or claimed a story for, and its title
     UNLOADED = None
 except Exception as error:  # a helper this system cannot run: main() says so in its own words
     UNLOADED = type(error).__name__
 
 TOOL = "report_session_presence"
 STOP_TOOL = "sync_session_stop"
+ITEM_TOOL = "get_item"
 # Seconds one call may take. Tests shorten it; nothing else sets DEVSTRIDE_PRESENCE_TIMEOUT.
 try:
     TIMEOUT = min(15.0, max(0.1, float(os.environ.get("DEVSTRIDE_PRESENCE_TIMEOUT") or 15)))
 except ValueError:
     TIMEOUT = 15.0
 STOP_TIMEOUT = min(10.0, TIMEOUT)  # seconds one stop check's call may take
+# seconds the item's title read may take, after a report of up to 15: the hook gives the reporter 20
+# in all, and one it has to cut short reads as a failed report and quiets the session for 2 minutes
+ITEM_TIMEOUT = min(3.0, TIMEOUT)
+STARTED = time.monotonic()
+# seconds into the run after which the title read waits for the next report: its 3-second limit holds for
+# each of the connection, the handshake and the answer, so 8 + 3 x 3 stays inside the hook's 20
+ITEM_BUDGET = 8.0
 EVENTS = ("start", "beat", "end")
 PLUGIN_SOURCES = ("github", "devstride", "other")
 STATES = ("starting", "working", "waiting")
@@ -308,6 +321,37 @@ def keep_stop(body, answer):
         pass  # the stop check hears of it within seconds
 
 
+def keep_item(body, answer, creds):
+    """After a report: an end forgets the session's kept item; a recorded report naming the session's
+    kept item reads that item's title once (one `get_item` call; a refused or failed read is not
+    asked again for that item), for the title hook. Never raises and never changes the exit code."""
+    try:
+        sid = body["sessionId"]
+        if body["event"] == "end":
+            session_item.remove(sid)
+            return
+        if not isinstance(answer, dict) or answer.get("outcome") != "recorded":
+            return
+        kept = session_item.read(sid)
+        if not kept or kept.get("titleRead") == kept["item"] or body.get("item") != kept["item"]:
+            return
+        if time.monotonic() - STARTED > ITEM_BUDGET:
+            return  # a slow report: the next one reads the title
+        title = None
+        try:
+            found = connection.call_tool(ITEM_TOOL, {"itemNumber": kept["item"], "fields": ["number", "title"]},
+                                         creds, timeout=ITEM_TIMEOUT, attempts=1)
+            if isinstance(found, dict) and found.get("number") == kept["item"]:
+                title = found.get("title")
+        except connection.Problem:
+            pass  # a key that may not read items (an enrolled machine's), or a passing failure: the bare number
+        again = session_item.read(sid)
+        if again and again["item"] == kept["item"]:  # the session moved to another item meanwhile: leave it
+            session_item.write(sid, kept["item"], title, title_read=True)
+    except Exception:
+        pass  # a convenience for the session's name; the report stands without it
+
+
 def report(environ):
     body = body_from(environ)
     if body is None:
@@ -324,6 +368,8 @@ def report(environ):
         keep_rename(body, answer)
     if code == 0:
         keep_stop(body, answer)
+    if code == 0 or body["event"] == "end":
+        keep_item(body, answer, creds)
     return code
 
 

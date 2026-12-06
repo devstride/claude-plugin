@@ -512,8 +512,10 @@ prompt how to update, whatever `updateCheck` or that variable say. The recipe an
   so every surface reading that name agrees. `hooks/session-title.py` runs it at each prompt and at
   a session's start, resume or fork, from the repository root, at most 3 seconds, with the prompt
   on stdin (8 KB; empty at a start) and `CLAUDE_CODE_SESSION_ID`, `SESSION_TITLE` (the custom
-  title, empty when none) and `SESSION_TITLE_OWNED=1` (that title is the one the hook last set on
-  its own) exported. Line 1 of stdout is the title; a line 2 `replace` says a person asked for it.
+  title, empty when none), `SESSION_TITLE_OWNED=1` (that title is the one the hook last set on
+  its own) and `SESSION_ITEM` with `SESSION_ITEM_TITLE` (the item the session leased a checkout or
+  claimed a story for, and its title once the built-in reporter has read it; each absent when
+  unknown) exported. Line 1 of stdout is the title; a line 2 `replace` says a person asked for it.
   It is applied only when there is no custom title, the custom title is the hook's own, or line 2
   is `replace`, so a `--name` or `/rename` name wins; a title set by `replace` is a person's from
   then on. Claude Code applies it only at a prompt, start, resume or fork, never mid-turn. A

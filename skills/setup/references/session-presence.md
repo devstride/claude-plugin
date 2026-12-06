@@ -81,6 +81,20 @@ ticket and a ping every 10 seconds. A refused key closes the socket, retried eve
 `${XDG_CACHE_HOME:-~/.cache}/devstride-plugin/supervisor/status.json` (owner-only, no ticket or key,
 like its 1 MB log); `supervisor remove` undoes the install.
 
+## The session's item
+
+A session names its item through its branch once it has cut one. Before that, the item it is on
+is kept on this machine by `skills/build-item/scripts/session_item.py`: the build loop's
+`lease-checkout` step records the one item its purpose names, and `claim-story` the story it
+claimed; `return-checkout` and the completion step forget it, and so does the session's end when the
+built-in reporter reports it (otherwise the record goes at the 7-day prune). The
+presence hook reports it as the item while the branch names none, in a repository only. The
+built-in reporter reads the item's title once (one `get_item` call; a key that may not read items,
+an enrolled machine's, leaves the bare number), and `hooks/session-title.py` hands both to the
+repository's `session.titleCommand` as `SESSION_ITEM` and `SESSION_ITEM_TITLE`, so a repository
+can name a session after the item it is on. The record is
+`${XDG_CACHE_HOME:-~/.cache}/devstride-plugin/session-item/<session>.json`, owner-only.
+
 ## What the built-in reporter sends
 
 `event`, `sessionId`, `state`, `machine`, `machineUid` (the machine's own id), `machineId` (its record,
@@ -239,7 +253,8 @@ clock (the hook spawns it and returns). The built-in reporter is given the same 
 arguments), from the repository root or the session's directory. Exported: `PRESENCE_EVENT`, `PRESENCE_STATE`,
 `PRESENCE_SESSION_ID`, `PRESENCE_MACHINE` (the claim machine name),
 `PRESENCE_CHECKOUT` (the checkout's root; empty outside a repository, as the branch and item then are), `PRESENCE_BRANCH`, `PRESENCE_ITEM` (an item number the branch name carries as its own
-segment, such as `I20100` in `jane/03-14-26/I20100-attachment-storage`; else empty),
+segment, such as `I20100` in `jane/03-14-26/I20100-attachment-storage`; else the item the session
+leased a checkout or claimed a story for ("The session's item", above); else empty),
 `PRESENCE_PLUGIN_VERSION` (the sender's), `PRESENCE_PLUGIN_SOURCE`, `PRESENCE_INTERVAL_MINUTES`, `PRESENCE_END_REASON` (on `end` only),
 `PRESENCE_AT` (when queued, in epoch milliseconds, rising with each report, so an
 older one can be dropped), `PRESENCE_ACTIVE_AT` (the last hook event or interrupt, epoch milliseconds, but never

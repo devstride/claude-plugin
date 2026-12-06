@@ -19,8 +19,9 @@ plugin data, so the loaded copy writes down what it is:
            no write at all when nothing changed or the session has no record yet.
   prompt   (every UserPromptSubmit) rewrites the same record, so the first prompt after a reload
            records what was actually loaded; refreshes the newest-release cache IN THE BACKGROUND
-           when it is older than 30 minutes (so a release published mid-session reaches the status
-           line and this prompt check without a restart); then, when this session runs an older
+           when it is older than 5 minutes (`refresh_if_due`, which the status line also calls on
+           every redraw, so a release published mid-session reaches the status line within minutes,
+           even in a session nobody is typing in, and this prompt check without a restart); then, when this session runs an older
            plugin than it could, prints ONE context line asking Claude to tell or ask the person:
            once per session per target version (`nudged`), never on a loop or scheduled prompt,
            never with the check switched off, and in a pinning repository only a reload onto
@@ -83,7 +84,7 @@ SOURCE = "https://github.com/devstride/claude-plugin"   # where a cache is writt
 NEWEST_TTL = 21600            # the session-start check's six hours
 KEEP = 7 * 24 * 3600          # session records older than this are pruned
 TAIL = 131072                 # the transcript tail read for a reload
-REFRESH_AFTER = 1800          # a prompt refreshes a newest-release cache older than this
+REFRESH_AFTER = 300           # a prompt or a status-line redraw refreshes a newest-release cache older than this
 REFRESH_LOCK = 300            # one background refresh at a time; a dead one's lock lapses
 FETCH_TIMEOUT = 30            # the background fetch's own bound
 NUDGED = re.compile(r"^(reload|update):[0-9]+\.[0-9]+\.[0-9]+$")
@@ -590,6 +591,15 @@ def take_refresh_lock(now):
         return False
 
 
+def refresh_if_due(top):
+    """Start one background refresh of the newest-release cache when it is older than
+    REFRESH_AFTER, unless the check is switched off or the repository at `top` pins the plugin.
+    Never waits on the network, and takes the machine-wide lock first, so the prompt hook and every
+    session's status line together ask the catalog at most once per REFRESH_AFTER."""
+    if check_enabled() and updates_wanted(top) and refresh_due(int(time.time())) and take_refresh_lock(time.time()):
+        spawn_refresh()
+
+
 def spawn_refresh():
     """Start `refresh-newest` detached: the prompt never waits on the network."""
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
@@ -725,9 +735,7 @@ def prompt():
         directory, sid, entry = written
         cwd = payload.get("cwd") if isinstance(payload.get("cwd"), str) else os.getcwd()
         top = git_common_dir(cwd)[0]
-        now = int(time.time())
-        if check_enabled() and updates_wanted(top) and refresh_due(now) and take_refresh_lock(time.time()):
-            spawn_refresh()
+        refresh_if_due(top)
         text = payload.get("prompt")
         if isinstance(text, str) and LOOP_PROMPT.match(text):
             return

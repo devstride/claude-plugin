@@ -1592,4 +1592,18 @@ PY
 then ok "(12) hooks.json → presence hook on ten events (timeout 5, exit 0); Notification for the six prompt types only"
 else bad "(12) hooks.json registration"; fi
 
+# (3b, run last: it adds to the log the earlier cases count) a branch that names no item: the item the session leased a checkout or claimed a story for
+#      (skills/build-item/scripts/session_item.py) is reported; another session's never is; the branch's
+#      own item wins over it
+NOITEM="$(mkrepo noitem "$(config)" main)"
+CLAUDE_CODE_SESSION_ID=s3b python3 "$ROOT/skills/build-item/scripts/session_item.py" record "I$((20000 + 101)) a purpose" >/dev/null
+O3B="$(owner)"; N0="$(sent)"
+CLAUDE_PID="$O3B" fire SessionStart s3b "$NOITEM" >/dev/null; wait_sent $((N0 + 1)); A="$(field $((N0 + 1)) PRESENCE_ITEM)"
+CLAUDE_PID="$O3B" fire SessionStart s3c "$NOITEM" >/dev/null; wait_sent $((N0 + 2)); B="$(field $((N0 + 2)) PRESENCE_ITEM)"
+CLAUDE_CODE_SESSION_ID=s3d python3 "$ROOT/skills/build-item/scripts/session_item.py" record "I$((20000 + 102))" >/dev/null
+CLAUDE_PID="$O3B" fire SessionStart s3d "$R" >/dev/null; wait_sent $((N0 + 3)); C="$(field $((N0 + 3)) PRESENCE_ITEM)"
+if [ "$A" = "I$((20000 + 101))" ] && [ -z "$B" ] && [ "$C" = "$ITEM_NO" ]; then
+  ok "(3b) a branch naming no item → the session's own kept item is reported; another session's is not; the branch's item wins"
+else bad "(3b) a=$A b=$B c=$C"; fi
+
 exit $FAIL

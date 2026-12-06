@@ -27,8 +27,8 @@ declare nothing, say nothing. A session on an older plugin simply does not decla
   the repository's own release classifier says so for this branch, else `unknown`. `readyBy` is an
   estimate from the stage and is always shown as one ("about").
 - **Send it as a story claim is sent** (`${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/story-claims.md`):
-  the same provider, holder rule and `machine` / `sessionName` from `claim_record.py`, but the
-  payload is `record`'s alone. Declare with the claim verb; move the stage with the heartbeat verb,
+  the same provider, holder rule and `machine` / `sessionName` / `session` from `claim_record.py`,
+  but the payload is `record`'s alone. Declare with the claim verb; move the stage with the heartbeat verb,
   sending the new `phase` and `payload`; finish with the release verb. A `commands` provider is
   handed the payload as `--payload '<json>'` on claim and heartbeat; one that refuses the option
   answers `ERROR`, which degrades.
@@ -55,9 +55,10 @@ Only a declaration whose `target` is the release train, the base branch or the p
 is heading for a release; a story on an integration branch never is.
 
 **Keeping it listed.** Within a stage, renew the declaration beside each story heartbeat (the
-heartbeat verb, no `phase` or `payload`), unless the repository's presence command renews it; run
+heartbeat verb, no `phase` or `payload`), unless the session's live status renews it (the
+built-in reporter, or a repository's own presence command); run
 `record` again only when the stage changes, since it restarts the estimate. A stop releases
-nothing: the declaration lapses, or that presence command releases it when the session ends. No
+nothing: the declaration lapses, or the session's live status releases it when the session ends. No
 step releases a hotfix's or a standalone pull request's declaration: it lapses, or presence ends it.
 
 ## Progress row

@@ -40,7 +40,9 @@ stops the run.
    (`${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/story-claims.md`, Completion), and the
    ship-intent declaration with outcome `landed`
    (`${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/ship-intent.md`). Not configured, off or
-   degraded → `claimReleased` / `shipIntentReleased` false, said once; never a failure.
+   degraded → `claimReleased` / `shipIntentReleased` false, said once; never a failure. Whatever
+   the claims: `python3 ${CLAUDE_PLUGIN_ROOT}/skills/build-item/scripts/session_item.py clear`, so the session's live status stops naming
+   the finished item.
 7. **Report** item + `[N]`, status, dates, PR link or SHA + branch, profile + source, reconciled
    (the profile is the payload's `profile`, its source the payload's `profileSource`).
 8. **The run's summary for people**, in the result: `headline`, one line of at most 120

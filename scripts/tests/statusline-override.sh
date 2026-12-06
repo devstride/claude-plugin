@@ -5,6 +5,7 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"; HELPER="$ROOT/skills/doctor/scripts
 FAIL=0; ok() { echo "  ok   $1"; }; bad() { echo "  FAIL $1"; FAIL=1; }
 
 WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT
+export DEVSTRIDE_PLUGIN_UPDATE_CHECK=0   # no redraw here starts the background check of the newest release
 export HOME="$WORK/home" XDG_STATE_HOME="$WORK/state" XDG_CACHE_HOME="$WORK/cache"; mkdir -p "$HOME/.claude"
 unset CLAUDE_CONFIG_DIR CLAUDE_PLUGIN_ROOT CLAUDE_CODE_SESSION_ID
 

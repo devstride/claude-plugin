@@ -8,7 +8,7 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"; HOOK="$ROOT/hooks/session-title.py"
 FAIL=0; ok() { echo "  ok   $1"; }; bad() { echo "  FAIL $1"; FAIL=1; }
 WORK="$(mktemp -d)"; trap 'chmod -R u+w "$WORK" 2>/dev/null; rm -rf "$WORK"' EXIT
 export XDG_CACHE_HOME="$WORK/cache"
-unset SESSION_TITLE SESSION_TITLE_OWNED CLAUDE_CODE_SESSION_ID
+unset SESSION_TITLE SESSION_TITLE_OWNED CLAUDE_CODE_SESSION_ID SESSION_ITEM SESSION_ITEM_TITLE
 RECORDS="$XDG_CACHE_HOME/devstride-plugin/session-title"
 SAID="$WORK/said"; mkdir -p "$SAID"
 
@@ -20,7 +20,8 @@ said = os.environ["TC_SAID"]
 data = sys.stdin.buffer.read()
 with open(os.path.join(said, "env.json"), "w") as f:
     json.dump({"sid": os.environ.get("CLAUDE_CODE_SESSION_ID"), "title": os.environ.get("SESSION_TITLE"),
-               "owned": os.environ.get("SESSION_TITLE_OWNED"), "cwd": os.getcwd(), "stdin": len(data),
+               "owned": os.environ.get("SESSION_TITLE_OWNED"), "item": os.environ.get("SESSION_ITEM"),
+               "itemTitle": os.environ.get("SESSION_ITEM_TITLE"), "cwd": os.getcwd(), "stdin": len(data),
                "head": data[:16].decode("utf-8", "replace")}, f)
 sys.stderr.write("noise on stderr\n")
 def read(name):
@@ -250,5 +251,25 @@ if [ "$A" = "UserPromptSubmit|Asked for" ] && [ "$OWN" = "False" ] && [ -z "$B" 
    && [ "$I" = "UserPromptSubmit|a b c" ] && [ -z "$J" ] && [ "$JOWN" = "False t8" ]; then
   ok "(13) a Fleet rename the reporter kept is applied once over a person's title, with no titleCommand, in a repository with one (whose command runs again after it) and outside any; never the hook's own, even when the title already matched; a /rename typed after it is kept, a newer request applies; a link, a record without a time and one that is not JSON ignored; the name cleaned"
 else bad "(13) a=$A own=$OWN b=$B b2=$B2 b3=$B3 c=$C ran=$CRAN c2=$C2 ran2=$CRAN2 d=$D e=$E f=$F g=$G h=$H i=$I j=$J jown=$JOWN"; fi
+
+# (14) the session's item (skills/build-item/scripts/session_item.py) reaches the command as SESSION_ITEM,
+# with SESSION_ITEM_TITLE once the reporter read it; another session's item never does
+SI="$ROOT/skills/build-item/scripts/session_item.py"
+say ""
+fire UserPromptSubmit s14 "$R" ',"prompt":"hi"'; A="$(said item)|$(said itemTitle)"
+CLAUDE_CODE_SESSION_ID=s14 python3 "$SI" record "I20100 a purpose" >/dev/null
+fire UserPromptSubmit s14 "$R" ',"prompt":"hi"'; B="$(said item)|$(said itemTitle)"
+python3 - "$ROOT" <<'PY'
+import os, sys
+sys.path.insert(0, os.path.join(sys.argv[1], "skills", "build-item", "scripts"))
+import session_item
+session_item.write("s14", "I20100", "Attachment storage", title_read=True)
+PY
+fire UserPromptSubmit s14 "$R" ',"prompt":"hi"'; C="$(said item)|$(said itemTitle)"
+fire UserPromptSubmit s15 "$R" ',"prompt":"hi"'; D="$(said item)|$(said itemTitle)"
+SESSION_ITEM=I9 SESSION_ITEM_TITLE=x fire UserPromptSubmit s15 "$R" ',"prompt":"hi"'; E="$(said item)|$(said itemTitle)"
+if [ "$A" = "|" ] && [ "$B" = "I20100|" ] && [ "$C" = "I20100|Attachment storage" ] && [ "$D" = "|" ] && [ "$E" = "|" ]; then
+  ok "(14) the command is given the session's own kept item as SESSION_ITEM, with SESSION_ITEM_TITLE once read; another session's item, or one inherited from the hook's own environment, never reaches it"
+else bad "(14) a=$A b=$B c=$C d=$D e=$E"; fi
 
 exit $FAIL

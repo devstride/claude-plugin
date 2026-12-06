@@ -576,7 +576,7 @@
       "shape": "command",
       "valueType": "string",
       "nullable": true,
-      "payload": "the prompt on stdin, cut to 8 KB (empty at session start); CLAUDE_CODE_SESSION_ID, SESSION_TITLE (the session's custom title, empty when none; a generated title never counts) and SESSION_TITLE_OWNED=1 when that title is the one the hook last set on its own exported; run through the shell from the repository root at a prompt and at session start, resume and fork, at most 3 seconds",
+      "payload": "the prompt on stdin, cut to 8 KB (empty at session start); CLAUDE_CODE_SESSION_ID, SESSION_TITLE (the session's custom title, empty when none; a generated title never counts) SESSION_TITLE_OWNED=1 when that title is the one the hook last set on its own, and SESSION_ITEM (the item the session leased a checkout or claimed a story for) with SESSION_ITEM_TITLE (its title, once the built-in reporter has read it), each absent when unknown, exported; run through the shell from the repository root at a prompt and at session start, resume and fork, at most 3 seconds",
       "verdict": "stdout's line 1 is the title (cleaned, 64 characters at most) and an optional line 2 `replace` says a person asked for it; applied only when the session has no custom title, its custom title is the hook's own, or line 2 is `replace`; a failing command, a timeout or empty output sets nothing",
       "calledBy": [
         "hooks/session-title.py",

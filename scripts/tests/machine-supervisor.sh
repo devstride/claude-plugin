@@ -55,6 +55,18 @@ reconnect_into() { # reconnect_into MODE: make the server answer gone, so the ne
   # The server switches to MODE itself before it sends the gone, so the reconnect never races this script.
   local g; g="$(count gone-sent)"; printf '%s' "$1" > "$GW/ws-next"; ws gone; until_count gone-sent $((g + 1)) 5
 }
+connected_again() { # connected_again: reconnect_into normal, then wait for the NEW socket: the server has seen a
+  # connection numbered above the one the last gone went to (numbers, not log order: the new socket can be logged before
+  # the gone), and the status file says connected. The status file alone is not enough: until the supervisor reads the
+  # gone it still says connected from the socket being replaced, and a slow reconnect (a busy CI runner) then lets the
+  # next step act before the new socket exists.
+  reconnect_into normal || return 1
+  local i=0
+  until awk '/ gone-sent n=/{split($0, a, "n="); g = a[2] + 0} / connect n=/{split($0, a, "n="); if (a[2] + 0 > m) m = a[2] + 0}
+             END{exit !(g && m > g)}' "$EV"; do
+    [ $i -ge 50 ] && return 1; sleep 0.1; i=$((i + 1)); done
+  until_st 'r["state"] == "connected"' 5
+}
 
 # (1) with no arguments each script prints its usage and exits non-zero
 python3 "$SUP" >/dev/null 2>"$WORK/u1"; R1=$?; python3 "$LAUNCH" >/dev/null 2>"$WORK/u2"; R2=$?
@@ -139,14 +151,14 @@ ws normal; until_st 'r["state"] == "connected"' 5
 
 # (12) the planned reconnect lands inside its window
 printf '{"pingSeconds":0.2,"deadAfterSeconds":0.6,"checkInSeconds":0.4,"connectedCheckInSeconds":30,"reconnectAfterSeconds":[1.0,1.4]}' > "$GW/intervals.json"
-reconnect_into normal; until_st 'r["state"] == "connected"' 5; C0="$(count 'connect n=')"
+connected_again || bad "(12) the supervisor never opened a new socket after the gone"; C0="$(count 'connect n=')"
 until_count 'connect n=' $((C0 + 2)) 10
 GAPS="$(grep 'connect n=' "$EV" | tail -3 | awk 'NR>1{printf "%.2f ", $1-p} {p=$1}')"
 if python3 -c 'import sys; g=[float(x) for x in sys.argv[1].split()]; assert len(g)==2 and all(0.95<=x<=1.9 for x in g), g' "$GAPS" 2>/dev/null \
    && grep -q 'planned reconnect' "$LOG"; then
   ok "(12) the planned reconnect happens at a moment inside reconnectAfterSeconds (gaps: $GAPS)"
 else bad "(12) gaps=$GAPS log=$(tail -3 "$LOG")"; fi
-rm -f "$GW/intervals.json"; reconnect_into normal; until_st 'r["state"] == "connected"' 5
+rm -f "$GW/intervals.json"; connected_again || bad "(12) the supervisor never opened a new socket after the gone"
 
 # (13) an upgrade answer whose Sec-WebSocket-Accept is wrong is refused
 reconnect_into badaccept
@@ -169,9 +181,14 @@ if until_st '"not the gateway" in (r["lastError"] or "")' 6 && sleep 1 && [ "$(c
 else bad "(15) status=$(cat "$STATUS")"; fi
 mode on; until_st 'r["state"] == "connected"' 8
 
-# (16) machine commands switched off while connected: the socket closes at the next check-in
+# (16) machine commands switched off while connected: the socket closes at the next check-in. The reconnect's check-in is
+# slowed (as on a busy runner, where the reconnect after the gone once came after the switch-off), so the test must wait
+# for the new socket itself, never for a status file that still describes the old one. The slowing ends once the new
+# socket is up: a check-in on the live socket blocks the supervisor's loop, and 0.4 s of it plus a ping gap would pass
+# deadAfterSeconds and drop the socket before the switch-off is read.
 printf '{"pingSeconds":0.2,"deadAfterSeconds":0.6,"checkInSeconds":0.4,"connectedCheckInSeconds":0.8,"reconnectAfterSeconds":[30,40]}' > "$GW/intervals.json"
-reconnect_into normal; until_st 'r["state"] == "connected"' 5; mode off
+printf 0.4 > "$GW/checkin-delay"; connected_again || bad "(16) the supervisor never opened a new socket after the gone"
+rm -f "$GW/checkin-delay"; mode off
 if until_st 'r["state"] == "off"' 5 && grep -q 'machine commands were switched off' "$LOG" && C0="$(count 'connect n=')" && sleep 1.5 \
    && [ "$(count 'connect n=')" = "$C0" ]; then
   ok "(16) switched off while connected: the next check-in learns it, the socket closes and none is opened again"

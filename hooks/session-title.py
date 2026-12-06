@@ -29,7 +29,10 @@ effect as /rename. This hook sets one in two cases, in this order:
            CLAUDE_CODE_SESSION_ID, SESSION_TITLE (the payload's session_title: the session's custom
            title, empty when it has none; a generated title is never a custom one) and
            SESSION_TITLE_OWNED=1 when that title is the one this hook last set on its own (absent
-           otherwise). The prompt goes on stdin, cut to 8 KB; SessionStart sends nothing.
+           otherwise), and SESSION_ITEM (the item the session leased a checkout or claimed a story
+           for, kept by skills/build-item/scripts/session_item.py) with SESSION_ITEM_TITLE (that
+           item's title, once the built-in reporter has read it), each absent when unknown. The
+           prompt goes on stdin, cut to 8 KB; SessionStart sends nothing.
            Output: line 1 is the title; an optional line 2 `replace` says a person asked for it.
            Line 1 is cleaned (no control characters or `|`, whitespace collapsed, at most 64
            characters) and applied only when the session has no custom title, or its custom title
@@ -88,6 +91,17 @@ def requested(sid):
     kept = session_rename.read(sid)
     name = clean(kept["name"]) if kept else ""
     return (name, kept["at"]) if name else None
+
+
+def session_item(sid):
+    """{"item", "title"?}: the item this session leased a checkout or claimed a story for, with its
+    title once the built-in reporter has read it (skills/build-item/scripts/session_item.py), or None."""
+    try:
+        portable()  # puts the plugin's helpers on the path
+        import session_item as record
+        return record.read(sid)
+    except Exception:
+        return None
 
 
 def records_path():
@@ -207,6 +221,13 @@ def run(command, root, sid, current, owned, prompt):
     env.pop("SESSION_TITLE_OWNED", None)
     if owned:
         env["SESSION_TITLE_OWNED"] = "1"
+    for name in ("SESSION_ITEM", "SESSION_ITEM_TITLE"):
+        env.pop(name, None)
+    kept = session_item(sid)
+    if kept:
+        env["SESSION_ITEM"] = kept["item"]
+        if kept.get("title"):
+            env["SESSION_ITEM_TITLE"] = kept["title"]
     data = prompt.encode("utf-8", "replace")[:PROMPT_LIMIT]
     data = data.decode("utf-8", "ignore").encode("utf-8")  # never end inside a character
     helper = portable()

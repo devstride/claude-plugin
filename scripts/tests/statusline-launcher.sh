@@ -7,6 +7,7 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"; L="$ROOT/skills/setup/references/st
 FAIL=0; ok() { echo "  ok   $1"; }; bad() { echo "  FAIL $1"; FAIL=1; }
 
 WORK="$(cd "$(mktemp -d)" && pwd -P)"; trap 'rm -rf "$WORK"' EXIT
+export DEVSTRIDE_PLUGIN_UPDATE_CHECK=0   # no redraw here starts the background check of the newest release
 export XDG_CACHE_HOME="$WORK/xdg" CLAUDE_CONFIG_DIR="$WORK/claude" TMPDIR="$WORK/tmp"
 mkdir -p "$CLAUDE_CONFIG_DIR/plugins" "$TMPDIR"
 unset CLAUDE_PLUGIN_ROOT

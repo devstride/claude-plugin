@@ -47,7 +47,7 @@ resume.
    with `shared` true, read the live slots again and run `machine` with `slot` n: `busy` (a
    same-machine holder of a lower slot) → release the slot and end the same way.
 3. For n from 1 to the limit: `claim_work` kind `plan-slot`, key `<root>#<n>`, the holder,
-   `machine`, `sessionName` and `payload` from `claim_record.py`, purpose "building under <root>";
+   `machine`, `sessionName`, `session` and `payload` from `claim_record.py`, purpose "building under <root>";
    `decide` with `{mode: "take", root, slot: n, limit, response, me, now, tz}` (`limit` null when
    the server has no such field). `proceed` → taken; `next` → its `nextSlot`; `takeover` → claim
    once more with its `takeoverDigest` and decide again; `full` → below; `degrade` → build with no
