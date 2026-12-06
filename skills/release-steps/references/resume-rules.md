@@ -109,7 +109,8 @@ Two different things are heartbeated, and a step sends both itself.
   `cut-to-deploy`); `pr --pr <n>` after `release-pr` opens it (`release`, `cut-to-deploy`); `review`
   in `release-review`; `pre-ship` in the release's pre-ship step; `final` in `owner-go-ahead`, and
   right after the final claim under `merge-and-deploy`; `merging` after `merge-confirmations`;
-  `deploy` after `production-merge` merges; `close-out` in `release-sync` (`release`, `cut-to-deploy`).
+  `deploy` after `production-merge` merges; `close-out` in `release-docs` (`release`) and
+  `release-sync` (`release`, `cut-to-deploy`).
 - **The train claim** (kind `release-train`, `auto-start.md`). The loop that runs the workflow
   heartbeats it at every step transition while the run holds it, with the phase the runner
   returns. A step heartbeats it itself through every wait — the queue, the ship plan, the tower

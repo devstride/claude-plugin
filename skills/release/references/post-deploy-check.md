@@ -28,12 +28,13 @@ which thresholds lives in that skill. This file is the authority for the contrac
 
 `release` invokes it with `check` once, **after the production deploy is confirmed** (`post-deploy-check`, after `confirm-deploy` —
 the merge commit is known and `release.deployVerification` or the owner has confirmed the deploy)
-and **before** the hand-back (`sync-production` to `tower-hand-back`; default scope only), the documentation update (`update-docs`) and the release notes (`write-release-notes`). A
-health check before the deploy is confirmed measures the previous release; one after the docs are
-published cannot stop them. Under the default clearance scope the release still holds its
+**after** the documentation (`update-docs`, which never waits on it: a failure is fixed forward)
+and **before** the hand-back (`sync-production` to `tower-hand-back`; default scope only) and the
+release notes (`write-release-notes`). A health check before the deploy is confirmed measures the
+previous release. Under the default clearance scope the release still holds its
 clearance while `check` runs, so `check` does only what the next release depends on (health, and
 anything it must publish first). Under `release.clearance.scope` `"cut-to-deploy"` (or `"merge-and-deploy"`, where the hand-back
-comes at deploy-confirmed, before the sync) it runs right AFTER the hand-back, as the first owed item; its result is the `release/post-deploy` commit status
+comes at deploy-confirmed, before the sync) it runs AFTER the hand-back, right after the documentation; its result is the `release/post-deploy` commit status
 on the merge commit, and the next release cannot merge to production until that status is success
 (`${CLAUDE_PLUGIN_ROOT}/skills/release/references/clearance.md`, § Scope `cut-to-deploy`).
 
@@ -82,8 +83,7 @@ do. Whatever later depends on that side step's output checks it there, as it wou
 Work nothing else waits on — messages owed to customers once the release is live, removing local
 resources the release prepared — does NOT run inside `check`: it would hold the clearance for it.
 Instead, after its evidence, `check` prints one line `CLOSE-OUT OWED: <short list>`. `release`
-records it as owed at the hand-back (`tower-hand-back`) and, once documentation (`update-docs`) has finished, invokes the
-skill again with the word `close-out`, the same payload, and `"docs": "published" | "nothing to
+records it as owed at the hand-back (`tower-hand-back`) and, after the check, invokes the skill again with the word `close-out`, the same payload, and `"docs": "published" | "nothing to
 change" | "skipped" | "failed"` added. It does that work once and returns `POST-DEPLOY CLOSE-OUT:
 DONE` or `POST-DEPLOY CLOSE-OUT: PARTIAL` with the evidence and what is left; PARTIAL keeps the
 item owed and is reported to the owner. A skill that prints no such line is never invoked with
@@ -94,7 +94,7 @@ item owed and is reported to the owner. A skill that prints no such line is neve
 | First line | `release` |
 |---|---|
 | `PASS` | Continue to the close-out (scopes `cut-to-deploy` and `merge-and-deploy`: post `success`, then the rest of the owed work). Carry the evidence, and any `CLOSE-OUT OWED` line, into the close-out. |
-| `FAIL` | **STOP.** Surface the evidence and ask the owner for a rollback decision. Never continue to documentation, release notes or the close-out on your own — public text about a release that is being rolled back is the failure this gate exists to prevent. The owner may instead accept the failure without a rollback, in their own words with a reason (`accept: <reason>`): under the gated scopes (and in a post-deploy-only run) the status then turns success, naming the acceptance, and is recorded on the pull request (`post-deploy-result.md`), so the next release merges on its standing yes; until then the failure holds it. |
+| `FAIL` | **STOP.** Surface the evidence and ask the owner for a rollback decision. Never continue to release notes or the close-out on your own (the docs already published). The owner may instead accept the failure without a rollback, in their own words with a reason (`accept: <reason>`): under the gated scopes (and in a post-deploy-only run) the status then turns success, naming the acceptance, and is recorded on the pull request (`post-deploy-result.md`), so the next release merges on its standing yes; until then the failure holds it. |
 | `NOT RUN` | Report it as this-run degradation ("post-deploy health: not run — <reason>") and ask the owner whether to proceed. Not a pass, not a failure. |
 | Key absent | No invocation. The close-out says **post-deploy health: not configured**. |
 

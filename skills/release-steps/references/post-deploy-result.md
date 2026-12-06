@@ -52,7 +52,8 @@ it", cited, not copied.
      holds the next release → `SUCCESS POSTED`.
    - `FAIL` → `failure`, then `FAILURE POSTED`: the run stops for the owner's decision, and its
      last evidence line says so: "Roll back, or reply `accept: <reason>` to keep this release
-     without a rollback." Documentation, notes and the close-out never run on top of it, and an
+     without a rollback." Notes and the close-out never run on top of it (docs already
+     did), and an
      unaccepted failure keeps holding the next release's merge.
    - `NOT RUN`, and the payload's `answer` starts with yes → `success`, "not run - owner
      accepted: <reason>" → `SUCCESS POSTED`; starts with no → `error` → `ERROR POSTED`, and the

@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "release",
-  "version": 2,
+  "version": 3,
   "name": "Release",
   "startsWhen": "on-demand",
   "endsBy": null,
@@ -631,6 +631,40 @@
       "name": "Health check and close-out",
       "steps": [
         {
+          "id": "update-docs",
+          "name": "Update documentation",
+          "summary": "Publish documentation for the shipped release and settle the docs owed item.",
+          "contract": "release-docs@1",
+          "kind": "step",
+          "run": {
+            "source": "builtin",
+            "ref": "release-steps",
+            "version": null
+          },
+          "when": {
+            "mode": "always",
+            "condition": null
+          },
+          "onFail": "stop"
+        },
+        {
+          "id": "sync-knowledge-base",
+          "name": "Sync the knowledge base",
+          "summary": "Refresh the knowledge base after documentation was published.",
+          "contract": "release-kb-sync@1",
+          "kind": "step",
+          "run": {
+            "source": "builtin",
+            "ref": "release-steps",
+            "version": null
+          },
+          "when": {
+            "mode": "always",
+            "condition": null
+          },
+          "onFail": "stop"
+        },
+        {
           "id": "post-deploy-check",
           "name": "Post-deploy health check",
           "summary": "Run the post-deploy health check.",
@@ -703,40 +737,6 @@
           "name": "Hand back the tower",
           "summary": "Hand release clearance back to the tower, naming what is still owed.",
           "contract": "tower-hand-back@1",
-          "kind": "step",
-          "run": {
-            "source": "builtin",
-            "ref": "release-steps",
-            "version": null
-          },
-          "when": {
-            "mode": "always",
-            "condition": null
-          },
-          "onFail": "stop"
-        },
-        {
-          "id": "update-docs",
-          "name": "Update documentation",
-          "summary": "Publish documentation for the shipped release and settle the docs owed item.",
-          "contract": "release-docs@1",
-          "kind": "step",
-          "run": {
-            "source": "builtin",
-            "ref": "release-steps",
-            "version": null
-          },
-          "when": {
-            "mode": "always",
-            "condition": null
-          },
-          "onFail": "stop"
-        },
-        {
-          "id": "sync-knowledge-base",
-          "name": "Sync the knowledge base",
-          "summary": "Refresh the knowledge base after documentation was published.",
-          "contract": "release-kb-sync@1",
           "kind": "step",
           "run": {
             "source": "builtin",

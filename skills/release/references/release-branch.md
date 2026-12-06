@@ -268,11 +268,11 @@ advanced under a release-branch head.
 
 ## 5. Close out inside the clearance (`sync-production` to `tower-hand-back`)
 
-Default scope: runs right after `post-deploy-check` passes, BEFORE documentation (`update-docs`), the post-deploy
-check's own close-out (`post-deploy-close-out`) and release notes (`write-release-notes`): these steps are what the next release depends
-on, so they finish while this release still holds clearance, and nothing else does. Under scope
-`cut-to-deploy` it runs as soon as `confirm-deploy` confirms the deploy, and the post-deploy check follows the
-hand-back as the first owed item, `post-deploy-check` (`clearance.md`). Under `merge-and-deploy` the
+Default scope: runs right after `post-deploy-check` passes, BEFORE the post-deploy
+check's own close-out (`post-deploy-close-out`) and release notes (`write-release-notes`) (docs, `update-docs`, ran before the check). These steps are what the next release depends
+on, so they finish while this release still holds clearance (and, by the owner's choice, the docs before them). Under scope
+`cut-to-deploy` it runs as soon as `confirm-deploy` confirms the deploy, and the documentation then the post-deploy check follow the
+hand-back as owed items, `docs` then `post-deploy-check` (`clearance.md`). Under `merge-and-deploy` the
 next release brings production in itself, so the tower is handed back at `hand-back-after-deploy` and steps 1–3 run after
 the post-deploy check as the owed item `sync`, with no heartbeat (nothing is held).
 
@@ -310,12 +310,12 @@ the post-deploy check as the owed item `sync`, with no heartbeat (nothing is hel
    before it hands the claim on, `clearance.md`); a final
    claim, `stop` or `degrade` → STOP. Never a push beside a live holder.
    **Starting the next release from the leveling** (a won claim and `START`): hand clearance back
-   (step 4), run the first owed item (`post-deploy-check` under scope `cut-to-deploy`: the next
-   release's merge waits on it anyway; under `merge-and-deploy` both are already done, and `sync`
+   (step 4), run the owed items up to the post-deploy check (`docs` then `post-deploy-check` under scope `cut-to-deploy`: the next
+   release's merge waits on them anyway; under `merge-and-deploy` both are already done, and `sync`
    is settled by `owed --done sync` before the next release starts), heartbeating the train claim
    through it, then invoke **`release`** in this session declaring `started-by: auto`; its `train-claim` step
-   refreshes the train claim this session already holds. This release's other owed items (`docs`,
-   `close-out`, `release-notes`) run when that release first waits for the owner (its `go-ahead` step) or
+   refreshes the train claim this session already holds. This release's other owed items (`close-out`,
+   `release-notes`; `docs` only if left owed) run when that release first waits for the owner (its `go-ahead` step) or
    stops, whichever comes first, settled by `owed --done` as always; its own `release-recap` runs then too,
    without trigger 3 (the next release is already running). Under `merge-and-deploy` they run
    first instead, heartbeating the train claim, before `release` is invoked: the next release
@@ -323,8 +323,9 @@ the post-deploy check as the owed item `sync`, with no heartbeat (nothing is hel
    it always does, and the train claim is then released `handed-on`.
 4. **Hand clearance back** (`release.clearance` set; under `merge-and-deploy` it was handed back at
    `hand-back-after-deploy`, so this step does nothing): the provider's `release --owed <item>` for
-   each later step still to run (`post-deploy-check` under scopes `cut-to-deploy` and `merge-and-deploy`, then `docs`,
-   `close-out`, `release-notes` — only those that will run),
+   each later step still to run, in `tower-hand-back.md` step 3's order (`docs` and `knowledge-base`,
+   under scope `release` only if left owed; `post-deploy-check` under scopes `cut-to-deploy` and
+   `merge-and-deploy`; `close-out`, `release-notes` — only those that will run),
    only now — after 1–3, never before — so a session that waits on `claim --wait` starts from a
    synced source and a level train (the next release's `release-delta` checks only that the source is
    ahead of production, and its train merge writes the same train branch). A close-out that stops before

@@ -22,7 +22,7 @@ verdict", both cited, not copied.
    again, invoking nothing: the close-out runs once.
 4. **The payload**: `productionBranch`; `mergeCommit` (`production-merge`'s `sha`, else
    `merged-release`'s); `deployConfirmedAt` (the deploy confirmation's `confirmedAt`); and `docs`
-   from the documentation step's verdict by the table: `PUBLISHED` → `published`, `CURRENT` →
+   from the documentation step's verdict, already recorded before the health check, by the table: `PUBLISHED` → `published`, `CURRENT` →
    `nothing to change`, `STAGED`, `NOT CONFIGURED` or `NOT APPLICABLE` (`no docs`) → `skipped`,
    `FAILED` → `failed`.
 5. **Run it**: the Skill tool, `post-deploy close-out`, with that payload as a fenced JSON

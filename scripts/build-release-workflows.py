@@ -11,7 +11,8 @@ Usage: build-release-workflows.py --write | --check | --select <ds-config.json> 
               `DEFINITION: workflows/<id>.json`, or `CONFIG ERROR: ...` naming the key (exit 2)
 
 The source (scripts/release-workflow-source.json) holds every step once (name, summary, contract,
-skill) and each definition's phase list and order. A source key is the step id, unless the entry
+skill) and each definition's phase list and order. A definition takes the source's `version`
+unless it names its own, so one whose steps changed moves to its next version alone. A source key is the step id, unless the entry
 names its own `id`: one step id may then run a different contract at a different position. The
 source's `unattended` block (what an unattended release session may run, and its limits) is written
 whole into each definition whose entry says `"unattended": true`: the three full releases, so the
@@ -109,10 +110,13 @@ def build_definitions(source):
             raise SourceError("%s: the step id %s appears more than once" % (ident, ", ".join(repeated)))
         if not phases:
             raise SourceError("%s: a definition needs at least one phase" % ident)
+        own = definition.get("version", version)
+        if not isinstance(own, int) or isinstance(own, bool) or own < 1:
+            raise SourceError("%s: version must be a whole number of at least 1" % ident)
         document = {
             "schema": 1,
             "id": ident,
-            "version": version,
+            "version": own,
             "name": definition.get("name"),
             "startsWhen": "on-demand",
             "endsBy": None,

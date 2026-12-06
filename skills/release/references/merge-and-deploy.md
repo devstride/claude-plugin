@@ -72,7 +72,9 @@ Then `production-merge` runs the `MERGE` line of `merge-gate.py <n> <reviewedHea
   retry (bounded), else STOP; never send the owner to approve.
 - **Deploy**: `release.deployVerification` set → run it with `RELEASE_COMMIT=<merge sha>`; exit 0
   confirms; non-zero → retry on an interval suited to the deploy; still failing → report it
-  unconfirmed and STOP (no `update-docs` to `write-release-notes`). Unset → ask the owner to confirm
+  unconfirmed and STOP (no `update-docs` to `write-release-notes`). Confirmed → the documentation
+  (`update-docs`, `sync-knowledge-base`) publishes next, before the post-deploy health check,
+  which it never waits on. Unset → ask the owner to confirm
   (a legitimate pause). Nothing from `update-docs` to `write-release-notes` would run and no `release.postDeployCheckSkill` → skip the confirmation, said so.
 - **Score the estimates** (`score-estimates`): deploy confirmed, or its confirmation skipped → score every quote the
   shipped items carry and post each score

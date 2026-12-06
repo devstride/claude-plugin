@@ -424,6 +424,7 @@
   "definitions": {
     "release": {
       "name": "Release",
+      "version": 3,
       "phases": [
         {
           "id": "start",
@@ -492,13 +493,13 @@
         {
           "id": "close-out",
           "steps": [
+            "update-docs",
+            "sync-knowledge-base",
             "post-deploy-check",
             "sync-production",
             "delete-release-branch",
             "train-level-final",
             "tower-hand-back",
-            "update-docs",
-            "sync-knowledge-base",
             "post-deploy-close-out",
             "write-release-notes",
             "release-recap",
@@ -510,6 +511,7 @@
     },
     "release-cut-to-deploy": {
       "name": "Release (clearance from cut to deploy)",
+      "version": 3,
       "phases": [
         {
           "id": "start",
@@ -585,10 +587,10 @@
             "train-level-final",
             "post-pending-status",
             "tower-hand-back",
-            "post-deploy-check-owed",
-            "post-deploy-status",
             "update-docs",
             "sync-knowledge-base",
+            "post-deploy-check-owed",
+            "post-deploy-status",
             "post-deploy-close-out",
             "write-release-notes",
             "release-recap",
@@ -600,6 +602,7 @@
     },
     "release-merge-and-deploy": {
       "name": "Release (clearance for merge and deploy)",
+      "version": 3,
       "phases": [
         {
           "id": "start",
@@ -690,13 +693,13 @@
         {
           "id": "close-out",
           "steps": [
+            "update-docs",
+            "sync-knowledge-base",
             "post-deploy-check-owed",
             "post-deploy-status",
             "sync-production",
             "delete-release-branch",
             "train-level-final",
-            "update-docs",
-            "sync-knowledge-base",
             "post-deploy-close-out",
             "write-release-notes",
             "release-recap",

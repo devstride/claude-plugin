@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "release-cut-to-deploy",
-  "version": 2,
+  "version": 3,
   "name": "Release (clearance from cut to deploy)",
   "startsWhen": "on-demand",
   "endsBy": null,
@@ -750,40 +750,6 @@
           "onFail": "stop"
         },
         {
-          "id": "post-deploy-check",
-          "name": "Post-deploy health check",
-          "summary": "Run the post-deploy health check after the hand-back; the next step posts its answer.",
-          "contract": "post-deploy-check-owed@1",
-          "kind": "step",
-          "run": {
-            "source": "builtin",
-            "ref": "post-deploy",
-            "version": null
-          },
-          "when": {
-            "mode": "always",
-            "condition": null
-          },
-          "onFail": "stop"
-        },
-        {
-          "id": "post-deploy-status",
-          "name": "Post the health result",
-          "summary": "Post the health check's result as the release/post-deploy status.",
-          "contract": "post-deploy-result@1",
-          "kind": "step",
-          "run": {
-            "source": "builtin",
-            "ref": "release-steps",
-            "version": null
-          },
-          "when": {
-            "mode": "always",
-            "condition": null
-          },
-          "onFail": "stop"
-        },
-        {
           "id": "update-docs",
           "name": "Update documentation",
           "summary": "Publish documentation for the shipped release and settle the docs owed item.",
@@ -805,6 +771,40 @@
           "name": "Sync the knowledge base",
           "summary": "Refresh the knowledge base after documentation was published.",
           "contract": "release-kb-sync@1",
+          "kind": "step",
+          "run": {
+            "source": "builtin",
+            "ref": "release-steps",
+            "version": null
+          },
+          "when": {
+            "mode": "always",
+            "condition": null
+          },
+          "onFail": "stop"
+        },
+        {
+          "id": "post-deploy-check",
+          "name": "Post-deploy health check",
+          "summary": "Run the post-deploy health check after the hand-back; the next step posts its answer.",
+          "contract": "post-deploy-check-owed@1",
+          "kind": "step",
+          "run": {
+            "source": "builtin",
+            "ref": "post-deploy",
+            "version": null
+          },
+          "when": {
+            "mode": "always",
+            "condition": null
+          },
+          "onFail": "stop"
+        },
+        {
+          "id": "post-deploy-status",
+          "name": "Post the health result",
+          "summary": "Post the health check's result as the release/post-deploy status.",
+          "contract": "post-deploy-result@1",
           "kind": "step",
           "run": {
             "source": "builtin",

@@ -351,7 +351,7 @@ keeps and sends a run's history with no other key set (its paragraph below).
   releases this repository. `release` claims clearance before it touches the release train or
   cuts anything, waits and says who holds it when denied, heartbeats each phase, and hands it
   back once the post-deploy check passed and the source, release branch and train are settled —
-  before docs, notes and the check's own close-out, which it records as owed; a stale clearance
+  before notes and the check's own close-out, which it records as owed (docs ran first); a stale clearance
   (heartbeat older than `staleMinutes`, default 20) whose pull request is still open is adopted
   with the owner's yes, never deleted. `phaseBudgetMinutes` (defaults `pre-ship` 120, `deploy` 60,
   `close-out` 45; `0` switches one off) marks a live release STUCK past its phase's budget — an
@@ -945,9 +945,9 @@ The contract is `${CLAUDE_PLUGIN_ROOT}/skills/release/references/docs-hooks.md`.
 
 The plugin does not know what "healthy" means for a production system, so — as with
 documentation — it holds one fact: the name of a LOCAL skill that checks production after a
-deploy. `release` invokes it with `check` once the deploy is confirmed, before the clearance
-hand-back, documentation and release notes (and once more with `close-out` after documentation,
-only when `check` printed `CLOSE-OUT OWED`); `PASS` continues, `FAIL` stops for a rollback decision, `NOT RUN` is reported as
+deploy. `release` invokes it with `check` once the deploy is confirmed and the documentation published
+(docs never wait on it), before release notes and, under the default scope, the clearance
+hand-back (and once more with `close-out` after it, only when `check` printed `CLOSE-OUT OWED`); `PASS` continues, `FAIL` stops for a rollback decision, `NOT RUN` is reported as
 degradation and asked about, and `null` reports **not configured**. `setup` does not write it; a
 repository adds it by hand once such a skill exists. The contract is
 `${CLAUDE_PLUGIN_ROOT}/skills/release/references/post-deploy-check.md`.

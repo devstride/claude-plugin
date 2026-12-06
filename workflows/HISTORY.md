@@ -11,10 +11,10 @@ version marked *shipped unused* was published as data before any released plugin
 - [Hotfix (`hotfix`)](#hotfix-hotfix): version 1
 - [Plan (`plan`)](#plan-plan): version 1
 - [Rebalance (`rebalance`)](#rebalance-rebalance): version 1
-- [Release (`release`)](#release-release): version 2
-- [Release (clearance from cut to deploy) (`release-cut-to-deploy`)](#release-clearance-from-cut-to-deploy-release-cut-to-deploy): version 2
+- [Release (`release`)](#release-release): version 3
+- [Release (clearance from cut to deploy) (`release-cut-to-deploy`)](#release-clearance-from-cut-to-deploy-release-cut-to-deploy): version 3
 - [Release: documentation only (`release-docs`)](#release-documentation-only-release-docs): version 2
-- [Release (clearance for merge and deploy) (`release-merge-and-deploy`)](#release-clearance-for-merge-and-deploy-release-merge-and-deploy): version 2
+- [Release (clearance for merge and deploy) (`release-merge-and-deploy`)](#release-clearance-for-merge-and-deploy-release-merge-and-deploy): version 3
 - [Release: release notes only (`release-notes`)](#release-release-notes-only-release-notes): version 2
 - [Release: post-deploy only (`release-post-deploy`)](#release-post-deploy-only-release-post-deploy): version 2
 - [Step contracts](#step-contracts): 104 contracts
@@ -61,20 +61,22 @@ Current version **1**, minimum plugin version **4.8.0**, 1 row(s) recorded.
 
 ## Release (`release`)
 
-Current version **2**, minimum plugin version **4.8.0**, 3 row(s) recorded.
+Current version **3**, minimum plugin version **4.8.0**, 4 row(s) recorded.
 
 | Version | Plugin release | Date | Steps changed | Note |
 | --- | --- | --- | --- | --- |
+| 3 | 6.7.0 | 2026-12-05 | none | A release publishes its documentation as soon as the deploy is confirmed, before the health check. |
 | 2 | 6.5.0 | 2026-12-05 | none | Version 2, first shipped in 6.5.0. |
 | 1 | 4.12.0 | 2026-11-25 | none | `/devstride:release` now runs the Release workflow one step at a time. |
 | 1 | 4.8.0 | 2026-11-22 | first version: 45 steps | The full release as a step list for the default clearance scope, generated from one source with the other release definitions. *Shipped unused: no released plugin could run it.* |
 
 ## Release (clearance from cut to deploy) (`release-cut-to-deploy`)
 
-Current version **2**, minimum plugin version **4.8.0**, 4 row(s) recorded.
+Current version **3**, minimum plugin version **4.8.0**, 5 row(s) recorded.
 
 | Version | Plugin release | Date | Steps changed | Note |
 | --- | --- | --- | --- | --- |
+| 3 | 6.7.0 | 2026-12-05 | none | A release publishes its documentation as soon as the deploy is confirmed, before the health check. |
 | 2 | 6.5.0 | 2026-12-05 | none | Version 2, first shipped in 6.5.0. |
 | 1 | 4.12.0 | 2026-11-25 | none | `/devstride:release` now runs the Release workflow one step at a time. |
 | 1 | 4.10.0 | 2026-11-23 | contract changed: `post-deploy-check` (post-deploy-check@1 → post-deploy-check-owed@1) | Every step of a release can be run, watched and re-run one at a time (shipped, not switched on yet). *Shipped unused: no released plugin could run it.* |
@@ -92,10 +94,11 @@ Current version **2**, minimum plugin version **4.8.0**, 3 row(s) recorded.
 
 ## Release (clearance for merge and deploy) (`release-merge-and-deploy`)
 
-Current version **2**, minimum plugin version **4.8.0**, 4 row(s) recorded.
+Current version **3**, minimum plugin version **4.8.0**, 5 row(s) recorded.
 
 | Version | Plugin release | Date | Steps changed | Note |
 | --- | --- | --- | --- | --- |
+| 3 | 6.7.0 | 2026-12-05 | none | A release publishes its documentation as soon as the deploy is confirmed, before the health check. |
 | 2 | 6.5.0 | 2026-12-05 | none | Version 2, first shipped in 6.5.0. |
 | 1 | 4.12.0 | 2026-11-25 | none | `/devstride:release` now runs the Release workflow one step at a time. |
 | 1 | 4.10.0 | 2026-11-23 | contract changed: `go-ahead-recheck` (owner-go-ahead@1 → owner-go-ahead-recheck@1), `post-deploy-check` (post-deploy-check@1 → post-deploy-check-owed@1) | Every step of a release can be run, watched and re-run one at a time (shipped, not switched on yet). *Shipped unused: no released plugin could run it.* |

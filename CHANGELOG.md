@@ -8,6 +8,73 @@ for what each version component means here and how a release is cut.
 
 ## [Unreleased]
 
+## [6.7.0] — 2026-12-05
+
+### Changed
+
+- **A release publishes its documentation as soon as the deploy is confirmed, before the health
+  check.** In every clearance scope (the `release`, `release-cut-to-deploy` and
+  `release-merge-and-deploy` workflows, each now at version 3), the documentation update and the
+  knowledge-base sync run right after the deploy is confirmed (under `cut-to-deploy`, right after
+  the hand-back that follows it) and before the post-deploy health check, which they never wait
+  on. A failed health check no longer withholds the documentation: it still stops the release for
+  your rollback decision, and the fix goes forward, so the docs describe the code that stays live.
+  Before, the docs waited for the check (and, under `release`, for the hand-back), and a failed
+  check meant no docs at all. Under the default `release` scope the docs now publish while the
+  release still holds its clearance. Release notes keep their own rule: only when asked, after
+  the check.
+
+### Cost
+
+<!-- scripts/measure-cost.sh --table --since 6807d04f6b @ c038c2700c, method: tokens = ceil(utf8_bytes / 3); bytes as `wc -c` -->
+| File | bytes@6807d04f6b | tokens@6807d04f6b | bytes now | tokens now | Δ tokens | budget |
+|---|---:|---:|---:|---:|---:|---:|
+| skills/setup/SKILL.md | 32,099 | 10,700 | 32,099 | 10,700 | +0 | 10,700 |
+| skills/doctor/SKILL.md | 23,997 | 7,999 | 23,997 | 7,999 | +0 | 8,000 |
+| skills/review/SKILL.md | 23,989 | 7,997 | 23,989 | 7,997 | +0 | 7,999 |
+| skills/build-item/SKILL.md | 23,923 | 7,975 | 23,923 | 7,975 | +0 | 8,000 |
+| skills/rationalize-gantt/SKILL.md | 12,332 | 4,111 | 12,332 | 4,111 | +0 | 4,200 |
+| skills/release/SKILL.md | 11,949 | 3,983 | 11,970 | 3,990 | +7 | 4,000 |
+| skills/pr/SKILL.md | 11,557 | 3,853 | 11,557 | 3,853 | +0 | 3,853 |
+| skills/ultracode-build/SKILL.md | 10,327 | 3,443 | 10,327 | 3,443 | +0 | 3,443 |
+| skills/rebalance/SKILL.md | 8,469 | 2,823 | 8,469 | 2,823 | +0 | 2,828 |
+| skills/plan/SKILL.md | 8,316 | 2,772 | 8,316 | 2,772 | +0 | 2,795 |
+| skills/ci-audit/SKILL.md | 7,570 | 2,524 | 7,570 | 2,524 | +0 | 2,600 |
+| skills/create-defect/SKILL.md | 6,730 | 2,244 | 6,730 | 2,244 | +0 | 2,500 |
+| skills/create-story/SKILL.md | 6,321 | 2,107 | 6,321 | 2,107 | +0 | 2,108 |
+| skills/comprehend-plan/SKILL.md | 6,073 | 2,025 | 6,073 | 2,025 | +0 | 2,100 |
+| skills/insert-defect/SKILL.md | 5,605 | 1,869 | 5,605 | 1,869 | +0 | 1,869 |
+| skills/insert-story/SKILL.md | 4,928 | 1,643 | 4,928 | 1,643 | +0 | 1,643 |
+| skills/branch-hotfix/SKILL.md | 4,882 | 1,628 | 4,882 | 1,628 | +0 | 1,636 |
+| skills/branch-feature/SKILL.md | 4,413 | 1,471 | 4,413 | 1,471 | +0 | 1,471 |
+| skills/risk-check/SKILL.md | 3,598 | 1,200 | 3,598 | 1,200 | +0 | 1,200 |
+| skills/hotfix-steps/SKILL.md | 3,596 | 1,199 | 3,596 | 1,199 | +0 | 1,200 |
+| skills/pre-ship/SKILL.md | 3,595 | 1,199 | 3,595 | 1,199 | +0 | 1,200 |
+| skills/plan-steps/SKILL.md | 3,578 | 1,193 | 3,578 | 1,193 | +0 | 1,200 |
+| skills/local-checks/SKILL.md | 3,523 | 1,175 | 3,523 | 1,175 | +0 | 1,200 |
+| skills/update/SKILL.md | 3,507 | 1,169 | 3,507 | 1,169 | +0 | 1,200 |
+| skills/run-workflow/SKILL.md | 3,501 | 1,167 | 3,501 | 1,167 | +0 | 1,200 |
+| skills/release-steps/SKILL.md | 3,288 | 1,096 | 3,288 | 1,096 | +0 | 1,200 |
+| skills/merge-story/SKILL.md | 3,266 | 1,089 | 3,266 | 1,089 | +0 | 1,090 |
+| skills/machine/SKILL.md | 3,185 | 1,062 | 3,185 | 1,062 | +0 | 1,070 |
+| skills/claim-story/SKILL.md | 3,119 | 1,040 | 3,119 | 1,040 | +0 | 1,040 |
+| skills/review-story/SKILL.md | 3,020 | 1,007 | 3,020 | 1,007 | +0 | 1,007 |
+| skills/push/SKILL.md | 3,005 | 1,002 | 3,005 | 1,002 | +0 | 1,100 |
+| skills/story-lifecycle/SKILL.md | 2,743 | 915 | 2,743 | 915 | +0 | 915 |
+| skills/capture-findings/SKILL.md | 2,696 | 899 | 2,696 | 899 | +0 | 900 |
+| skills/update-docs/SKILL.md | 2,614 | 872 | 2,614 | 872 | +0 | 900 |
+| skills/sync-knowledge-base/SKILL.md | 2,425 | 809 | 2,425 | 809 | +0 | 900 |
+| skills/lease-checkout/SKILL.md | 2,208 | 736 | 2,208 | 736 | +0 | 736 |
+| skills/post-deploy/SKILL.md | 2,203 | 735 | 2,203 | 735 | +0 | 735 |
+| skills/local-environment/SKILL.md | 2,083 | 695 | 2,083 | 695 | +0 | 700 |
+| skills/return-checkout/SKILL.md | 1,837 | 613 | 1,837 | 613 | +0 | 613 |
+| skills/sync-base/SKILL.md | 1,652 | 551 | 1,652 | 551 | +0 | 551 |
+| skills/pre-merge-check/SKILL.md | 1,589 | 530 | 1,589 | 530 | +0 | 600 |
+| skills/write-release-notes/SKILL.md | 1,563 | 521 | 1,563 | 521 | +0 | 600 |
+| skills/classify-release/SKILL.md | 1,423 | 475 | 1,423 | 475 | +0 | 500 |
+| alwaysOn.context (skill listing) | 6,573 | 2,191 | 6,573 | 2,191 | +0 | 2,200 |
+| **total (bodies)** | 282,297 | 94,116 | 282,318 | 94,123 | +7 | |
+
 ## [6.6.0] — 2026-12-05
 
 ### Added
@@ -9213,7 +9280,8 @@ holes found while fixing them.
 - Initial scaffold: plugin manifest, marketplace entry, MIT license, and repository conventions.
   Installed an empty plugin — no skills yet.
 
-[unreleased]: https://github.com/devstride/claude-plugin/compare/devstride--v6.6.0...HEAD
+[unreleased]: https://github.com/devstride/claude-plugin/compare/devstride--v6.7.0...HEAD
+[6.7.0]: https://github.com/devstride/claude-plugin/compare/devstride--v6.6.0...devstride--v6.7.0
 [6.6.0]: https://github.com/devstride/claude-plugin/compare/devstride--v6.5.0...devstride--v6.6.0
 [6.5.0]: https://github.com/devstride/claude-plugin/compare/devstride--v6.4.0...devstride--v6.5.0
 [6.4.0]: https://github.com/devstride/claude-plugin/compare/devstride--v6.3.0...devstride--v6.4.0

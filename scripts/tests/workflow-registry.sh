@@ -50,6 +50,18 @@ def git(root, *args):
 
 
 RELEASE_IDS = ("release", "release-cut-to-deploy", "release-merge-and-deploy", "release-post-deploy", "release-docs", "release-notes")
+# The close-out of each full release as it stood at version 1, when the Release workflow was switched
+# on: a copy "before the switch-on" is generated from the source with these, so its definitions are
+# the ones those rows recorded, whatever later versions changed.
+V1_CLOSE_OUT = {
+    "release": "post-deploy-check sync-production delete-release-branch train-level-final tower-hand-back update-docs "
+               "sync-knowledge-base post-deploy-close-out write-release-notes release-recap auto-start-next",
+    "release-cut-to-deploy": "sync-production delete-release-branch train-level-final post-pending-status tower-hand-back "
+                             "post-deploy-check-owed post-deploy-status update-docs sync-knowledge-base post-deploy-close-out "
+                             "write-release-notes release-recap auto-start-next",
+    "release-merge-and-deploy": "post-deploy-check-owed post-deploy-status sync-production delete-release-branch train-level-final "
+                                "update-docs sync-knowledge-base post-deploy-close-out write-release-notes release-recap auto-start-next",
+}
 
 
 def plugin_copy(name, with_git=True, before_switch_on=False):
@@ -71,6 +83,18 @@ def plugin_copy(name, with_git=True, before_switch_on=False):
     for skill in os.listdir(os.path.join(ROOT, "skills")):
         os.symlink(os.path.join(ROOT, "skills", skill), os.path.join(root, "skills", skill))
     if before_switch_on:
+        source = json.load(open(os.path.join(ROOT, "scripts/release-workflow-source.json"), encoding="utf-8"))
+        for wid, steps in V1_CLOSE_OUT.items():
+            definition = source["definitions"][wid]
+            definition.pop("version", None)
+            for phase in definition["phases"]:
+                if phase["id"] == "close-out":
+                    phase["steps"] = steps.split()
+        with open(os.path.join(root, "scripts/release-workflow-source.json"), "w", encoding="utf-8") as handle:
+            json.dump(source, handle, indent=2)
+        built = subprocess.run([sys.executable, os.path.join(ROOT, "scripts/build-release-workflows.py"), "--write", "--root", root],
+                               capture_output=True, text=True)
+        assert built.returncode == 0, built.stderr
         path = os.path.join(root, "schemas/step-contracts.json")
         catalog = json.load(open(path, encoding="utf-8"))
         catalog["dormantSkills"] = dict([("release-steps", "the Release workflow runs only in a rehearsal")] + list(catalog["dormantSkills"].items()))

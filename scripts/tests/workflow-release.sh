@@ -55,20 +55,20 @@ PINNED = {
         ("cut", w("release-delta classify-release cut-branch train-claim-hand-on open-release-pr")), ("review", REVIEW),
         ("go-ahead", w("hotfix-catch-up pre-merge-check dev-deploy-before-decision go-ahead dev-deploy-after-yes merge-confirmations production-merge")),
         ("deploy", w("approve-deploy confirm-deploy score-estimates")),
-        ("close-out", w("post-deploy-check sync-production delete-release-branch train-level-final tower-hand-back update-docs sync-knowledge-base post-deploy-close-out write-release-notes release-recap auto-start-next"))],
+        ("close-out", w("update-docs sync-knowledge-base post-deploy-check sync-production delete-release-branch train-level-final tower-hand-back post-deploy-close-out write-release-notes release-recap auto-start-next"))],
     "release-cut-to-deploy": [
         ("start", w("train-claim ground-truth release-shape ci-hold-proof")), ("train", TRAIN),
         ("cut", w("release-delta classify-release tower-claim cut-branch train-claim-hand-on open-release-pr")), ("review", REVIEW),
         ("go-ahead", w("hotfix-catch-up previous-release-gate pre-merge-check dev-deploy-before-decision go-ahead previous-release-recheck dev-deploy-after-yes merge-confirmations production-merge")),
         ("deploy", w("approve-deploy confirm-deploy score-estimates")),
-        ("close-out", w("sync-production delete-release-branch train-level-final post-pending-status tower-hand-back post-deploy-check post-deploy-status update-docs sync-knowledge-base post-deploy-close-out write-release-notes release-recap auto-start-next"))],
+        ("close-out", w("sync-production delete-release-branch train-level-final post-pending-status tower-hand-back update-docs sync-knowledge-base post-deploy-check post-deploy-status post-deploy-close-out write-release-notes release-recap auto-start-next"))],
     "release-merge-and-deploy": [
         ("start", w("train-claim ground-truth release-shape ci-hold-proof")), ("train", TRAIN),
         ("cut", w("release-delta classify-release queue cut-branch production-in-branch open-release-pr train-level-after-cut train-claim-hand-on")),
         ("checks", w("checks-tip classify-at-checks pre-ship-at-checks dev-deploy-wait pre-merge-at-checks checks-stamp")), ("review", REVIEW),
         ("go-ahead", w("hotfix-catch-up previous-release-gate pre-merge-check go-ahead queue-final tower-claim previous-release-recheck stamp-verify pre-merge-recheck rerun-at-merge go-ahead-recheck stamp-verify-final merge-confirmations production-merge")),
         ("deploy", w("post-pending-status approve-deploy confirm-deploy score-estimates hand-back-after-deploy")),
-        ("close-out", w("post-deploy-check post-deploy-status sync-production delete-release-branch train-level-final update-docs sync-knowledge-base post-deploy-close-out write-release-notes release-recap auto-start-next"))],
+        ("close-out", w("update-docs sync-knowledge-base post-deploy-check post-deploy-status sync-production delete-release-branch train-level-final post-deploy-close-out write-release-notes release-recap auto-start-next"))],
     "release-post-deploy": [("find", w("merged-release confirm-deploy")), ("close-out", w("post-deploy-check post-deploy-status"))],
     "release-docs": [("find", w("merged-release confirm-deploy")), ("docs", w("update-docs sync-knowledge-base"))],
     "release-notes": [("find", w("merged-release confirm-deploy")), ("notes", w("write-release-notes"))],
@@ -116,6 +116,11 @@ for ident in ("release", "release-cut-to-deploy", "release-merge-and-deploy", "r
 source = json.load(open(os.path.join(root, "scripts", "release-workflow-source.json"), encoding="utf-8"))
 versions = set(json.load(open(os.path.join(root, "workflows", i + ".json"), encoding="utf-8"))["minPluginVersion"] for i in PINNED)
 check("(7) one minPluginVersion, from the source, for all six", versions, {source["minPluginVersion"]})
+own = dict((i, json.load(open(os.path.join(root, "workflows", i + ".json"), encoding="utf-8"))["version"]) for i in PINNED)
+check("(7b) a definition's version is its own when the source names one, else the source's", own,
+      dict((i, source["definitions"][i].get("version", source["version"])) for i in PINNED))
+check("(7c) the three full releases are at version 3, the partial entries at the source's",
+      [own[i] for i in PINNED], [3, 3, 3, source["version"], source["version"], source["version"]])
 
 # a hand edit of a generated file fails --check, naming the file
 copy = os.path.join(tmp, "copy")
@@ -139,6 +144,11 @@ broken["definitions"]["release"]["phases"][0]["steps"].append("no-such-step")
 json.dump(broken, open(os.path.join(copy, "scripts", "release-workflow-source.json"), "w", encoding="utf-8"))
 rc, out, err = gen("--check", "--root", copy)
 check("(12) a definition naming an unknown step is an invalid source (exit 2, one line)", (rc, "no-such-step" in err, "Traceback" in err), (2, True, False))
+broken["definitions"]["release"]["phases"][0]["steps"].pop()
+broken["definitions"]["release"]["version"] = "2"
+json.dump(broken, open(os.path.join(copy, "scripts", "release-workflow-source.json"), "w", encoding="utf-8"))
+rc, out, err = gen("--check", "--root", copy)
+check("(12b) a definition version that is not a whole number is an invalid source", (rc, "release: version" in err, "Traceback" in err), (2, True, False))
 check("(13) a usage error exits 2", gen("--frobnicate")[0], 2)
 # selection: the definition a full release runs is chosen by release.clearance.scope
 def select(config):
@@ -207,6 +217,7 @@ SHARED = ["**Human output.** Read `${CLAUDE_PLUGIN_ROOT}/skills/build-item/refer
 E, PS, CL, PM, PD = ENTRY, "skills/pre-ship/SKILL.md", "skills/classify-release/SKILL.md", "skills/pre-merge-check/SKILL.md", "skills/post-deploy/SKILL.md"
 HA, HC = "skills/hotfix-steps/references/deploy-approval.md", "skills/hotfix-steps/references/deploy-confirm.md"
 MOVED = {  # how the old sentence began: [(the new words carrying its rule, their one home)]
+    "**Goal:** `release.releaseSource` promoted": [("then, once the deploy is confirmed: the documentation update by default, the post-deploy health check, and release notes only when asked.", E)],
     "Step 5e runs only after": [("The notes step writes one only after a confirmed merge and live deploy.", E)],
     "**`no docs` / `skip docs`** — suppress step 5c": [("suppress the documentation update and the knowledge-base sync this run.", E)],
     "**`docs only`** / **`release-notes only`** (`post-deploy only`:": [("**`docs only`** / **`release-notes only`** / **`post-deploy only`** — start the partial definition", E)],
@@ -217,7 +228,7 @@ MOVED = {  # how the old sentence began: [(the new words carrying its rule, thei
     "**A release branch is PROTECTED**": [("never by substring): new commits only — never rebased, amended, force-pushed or `--delete-branch`ed; the `delete-release-branch` step is the one place it is deleted.", E)],
     "**Read `${CLAUDE_PLUGIN_ROOT}/skills/release/references/release-branch.md` when": [("acts on them reads: **read it here before acting on a release branch outside a step**.", E)],
     "**Clearance first, handed back at 5b**": [("**Clearance first, handed back as the scope says** when `release.clearance` is set.", E)],
-    "**Read `${CLAUDE_PLUGIN_ROOT}/skills/release/references/clearance.md`": [("outside a step**: the claim (before all but the train claim), `heartbeat <phase>` before each phase's first mutation — exit 4 is a STOP, another session owns this release now — and the hand-back before docs.", E)],
+    "**Read `${CLAUDE_PLUGIN_ROOT}/skills/release/references/clearance.md`": [("outside a step**: the claim (before all but the train claim), `heartbeat <phase>` before each phase's first mutation — exit 4 is a STOP, another session owns this release now — and the hand-back.", E)],
     "`merge-and-deploy` claims only to merge and deploy": [("Scope `merge-and-deploy` claims only to merge and deploy (from the yes to `hand-back-after-deploy`; a release that must wait then may step aside)", E)],
     "**`claims` set → the train claim first**": [("**Train, then tower: one lock order for every run.**", R + "train-claim.md")],
     "**`needsYou.label` set** → read": [("needs-you.md` now and read the stale notices it describes", R + "ground-truth.md"), ("queues one notice", R + "owner-go-ahead.md")],
@@ -288,12 +299,12 @@ MOVED = {  # how the old sentence began: [(the new words carrying its rule, thei
     "**On the yes**, after the two above": [("**Confirm, in this order**, stopping at the first that fails", R + "merge-confirmations.md"), ("`review` 7.3's empty re-trigger commit, and a history-only merge of production", R + "merge-confirmations.md")],
     "Then run the `MERGE` line": [("and act only on its `MERGE` line (`MERGE <cmd>`, `REFUSE <reason>` or `ERROR <reason>`): run exactly that command and nothing else.", R + "production-merge.md")],
     "The deploy then runs on its own": [("say it is in flight; never trigger or gate it here.", R + "production-merge.md"), ("Only when the payload's `answer` carries the person's yes for THIS deploy", HA)],
-    "Nothing runs before the merge is confirmed": [("nothing public is written about a release whose deploy or health is in question", R + "release-docs.md")],
+    "Nothing runs before the merge is confirmed": [("nothing public is written about a release whose deploy is in question", R + "release-docs.md")],
     "**One session runs 5a–6 in order, one step at a time**": [("**One session runs the release in order, one step at a time**: never resume, re-invoke or message a release session that may still be running so that a second copy starts", E)],
     "**Merge, approve, deploy**": [("`deploy-approval@1` step, shared by every workflow that merges to production.", HA), ("`release.deployVerification` set → run it with `RELEASE_COMMIT=<mergeSha>`", HC)],
     "Unconfirmed → report it and STOP": [("retry every 60 seconds for up to 45 minutes, then `UNCONFIRMED`.", HC)],
     "`merge-and-deploy`: before it; per `clearance.md`): call **`post-deploy check`**": [("Read `release.postDeployCheckSkill`.", PD)],
-    "`FAIL` → STOP: surface the evidence": [("never proceed to `sync-production` (default scope), `update-docs` or `release-recap` on your own.", E), ("surface the evidence and ask for a rollback decision;", E)],
+    "`FAIL` → STOP: surface the evidence": [("never proceed to `sync-production` (default scope), `write-release-notes` or `release-recap` on your own; docs never wait on it.", E), ("surface the evidence and ask for a rollback decision;", E)],
     "`NOT RUN` → this-run degradation": [("`NOT RUN` asks whether to proceed", PD)],
     "`NOT CONFIGURED` → the close-out says": [("the recap says **post-deploy health: not configured**", PD)],
     "`git checkout <productionBranch> && git pull --ff-only`": [("**Fresh refs**: `git checkout <productionBranch> && git pull --ff-only`, the release source likewise", R + "release-sync.md")],
@@ -720,7 +731,8 @@ ALL = set(SCOPES)
 PHASE_MAP = [("train", "train-finish-earlier", {"release"}), ("cut", "cut-branch", {"release", "cut-to-deploy"}),
              ("pr", "open-release-pr", {"release", "cut-to-deploy"}), ("review", "release-review", ALL),
              ("pre-ship", "pre-ship-release", ALL), ("final", "go-ahead", ALL), ("final", "tower-claim", {"merge-and-deploy"}),
-             ("merging", "merge-confirmations", ALL), ("deploy", "production-merge", ALL), ("close-out", "sync-production", {"release", "cut-to-deploy"})]
+             ("merging", "merge-confirmations", ALL), ("deploy", "production-merge", ALL), ("close-out", "update-docs", {"release"}),
+             ("close-out", "sync-production", {"release", "cut-to-deploy"})]
 flat = lambda p: " ".join(open(os.path.join(root, p), encoding="utf-8").read().split())
 rules = flat("skills/release-steps/references/resume-rules.md")
 segment = rules[rules.index("Phases come only from this map:"):rules.index("**The train claim**")]
@@ -911,6 +923,7 @@ none_of = lambda s, ids: [x for x in ids if x in issued(s)]
 catalog_values = lambda c: json.load(open(os.path.join(root, "schemas", "step-contracts.json"), encoding="utf-8"))["contracts"][c]["verdict"]["values"]
 MERGING = ["pre-merge-check", "go-ahead", "merge-confirmations", "production-merge"]
 AFTER_DEPLOY = ["post-deploy-check", "update-docs", "sync-knowledge-base", "write-release-notes"]
+DOCS_STEPS = ["update-docs", "sync-knowledge-base"]
 
 SECOND = ["hotfix-merged-mid-review", "hotfix-same-tree", "hotfix-landed-at-go-ahead", "hotfix-landed-at-merge", "head-moved-restarts", "head-moved-exhausted",
           "stamp-changed-at-final-gate", "stamp-behind-at-final-gate", "stamp-error-at-final-gate", "checks-stamp-rebuilds",
@@ -1097,24 +1110,28 @@ check("(107) M: the tower is handed back right after the confirmation and the es
 # Health.
 rs = ref("post-deploy-result")
 s = load("health-fail-s")
-check("(108) S: FAIL stops at the check; no sync, documentation or notes", (issued(s), s["expect"]["outcome"]), (["post-deploy-check"], "stopped"))
+check("(108) S: FAIL stops at the check, after the documentation already published; no sync or notes", (issued(s), s["expect"]["outcome"]),
+      (["update-docs", "sync-knowledge-base", "post-deploy-check"], "stopped"))
 s = load("health-not-run-accepted-s")
 check("(109) S: NOT RUN asks; a yes accepts the verdict without running it again, and the close-out goes on",
-      (attempts(s, "post-deploy-check"), issued(s)[1]), ([1], "sync-production"))
+      (attempts(s, "post-deploy-check"), issued(s)[issued(s).index("post-deploy-check") + 1]), ([1], "sync-production"))
 s = load("health-not-run-declined-s")
-check("(110) S: a no ends the run as declined, nothing after it", (issued(s), s["expect"]["outcome"]), (["post-deploy-check"], "declined"))
+check("(110) S: a no ends the run as declined, nothing after it (the documentation already published)", (issued(s), s["expect"]["outcome"]),
+      (["update-docs", "sync-knowledge-base", "post-deploy-check"], "declined"))
 for k in ("c", "m"):
     s = load("health-fail-" + k)
-    check("(111) %s: FAIL never stops the check; the status posts failure, then stops; no documentation or notes" % k.upper(),
-          (said(s, "post-deploy-check"), issued(s)[-1], said(s, "post-deploy-status"), none_of(s, AFTER_DEPLOY[1:])),
-          (["POST-DEPLOY HEALTH: FAIL"], "post-deploy-status", ["POST-DEPLOY STATUS: FAILURE POSTED"], []))
+    check("(111) %s: FAIL never stops the check; the status posts failure, then stops; the documentation already published, no notes" % k.upper(),
+          (said(s, "post-deploy-check"), issued(s)[-1], said(s, "post-deploy-status"), none_of(s, ["write-release-notes"]),
+           [d for d in DOCS_STEPS if d not in issued(s)[:issued(s).index("post-deploy-check")]]),
+          (["POST-DEPLOY HEALTH: FAIL"], "post-deploy-status", ["POST-DEPLOY STATUS: FAILURE POSTED"], [], []))
     s = load("health-not-run-yes-" + k)
     check("(112) %s: NOT RUN asks at the status step; the yes is handed on, success is posted and the close-out goes on" % k.upper(),
           (attempts(s, "post-deploy-status"), said(s, "post-deploy-status")[-1], "update-docs" in issued(s)),
           ([1, 2], "POST-DEPLOY STATUS: SUCCESS POSTED", True))
     s = load("health-not-run-no-" + k)
-    check("(113) %s: a no posts error and stops; no documentation or notes" % k.upper(),
-          (said(s, "post-deploy-status")[-1], none_of(s, AFTER_DEPLOY[1:])), ("POST-DEPLOY STATUS: ERROR POSTED", []))
+    check("(113) %s: a no posts error and stops; the documentation already published, no notes" % k.upper(),
+          (said(s, "post-deploy-status")[-1], none_of(s, ["write-release-notes"]), [d for d in DOCS_STEPS if d not in issued(s)]),
+          ("POST-DEPLOY STATUS: ERROR POSTED", [], []))
 check("(114) M: a failed check stops before production is synced back", "sync-production" in issued(load("health-fail-m")), False)
 # An accepted failure: the owner's `accept: <reason>` reaches the status step's next
 # attempt, which posts success naming it and records it on the pull request, and the close-out
@@ -1131,8 +1148,13 @@ check("(114b) the status step's accept rule: the owner's words and reason on the
                    "its standing yes applies, with no override", "an unaccepted failure keeps holding the next release's merge",
                    "never relayed from another session, never built from an earlier authorization, never", "also asks for a rollback or revert",
                    "`SIDE STEP FAILED: <name> — <what was done>`") if n not in rs], [])
-check("(114d) documentation and release notes run after an accepted failure, as the replays expect",
-      [m for m in ("release-docs", "release-notes") if "(`post-deploy-status` state `accepted`)" not in ref(m)], [])
+check("(114d) release notes run after an accepted failure, as the replays expect",
+      [m for m in ("release-notes",) if "(`post-deploy-status` state `accepted`)" not in ref(m)], [])
+check("(114e) the documentation never waits on the health check: it needs only a confirmed deploy, and comes before the check in every full release",
+      ("(`post-deploy-status` state `accepted`)" in ref("release-docs"), "whose deploy is in question" in ref("release-docs"),
+       [i for i in ("release", "release-cut-to-deploy", "release-merge-and-deploy")
+        if not steps_of(i).index("confirm-deploy") < steps_of(i).index("update-docs") < steps_of(i).index("sync-knowledge-base") < steps_of(i).index("post-deploy-check")]),
+      (False, True, []))
 pdc = flat("skills/release/references/post-deploy-check.md")
 check("(114c) the contract: a side step that failed under a healthy production is PASS with its own line, never FAIL, never hidden",
       [n for n in ("## A side step that failed while production is healthy", "`SIDE STEP FAILED: <name> — <what was done>`",
@@ -1377,6 +1399,16 @@ else:
             "stops, whichever comes first, settled by `owed --done` as always; its own `release-recap` runs then too,",
         "5a, so this step does nothing): the provider's `release --owed <item>` for":
             "`hand-back-after-deploy`, so this step does nothing): the provider's `release --owed <item>` for",
+        # The documentation moved ahead of the post-deploy check (docs never wait on it), so the
+        # check is no longer the FIRST owed item; the records these lines tell a step to write are kept.
+        "runs `release --owed post-deploy-check` with the other `--owed` items. The post-deploy check is then the FIRST owed":
+            "runs `release --owed post-deploy-check` with the other `--owed` items. The documentation runs first",
+        "item: `post-deploy check`, its result posted as `release/post-deploy`, then `owed --done":
+            "then the post-deploy check: `post-deploy check`, its result posted as `release/post-deploy`, then `owed --done",
+        "owed sync` with the other `--owed` items. The post-deploy check runs FIRST (its result posted":
+            "owed sync` with the other `--owed` items. The documentation runs first",
+        "as `release/post-deploy`, then `owed --done post-deploy-check`), so the release behind merges as":
+            "as `release/post-deploy`, then `owed --done post-deploy-check`), before the sync, so the release behind",
     }
     def spans(text):
         return set(re.findall(r"`[^`]+`|<!--.*?-->", text))

@@ -147,7 +147,8 @@ run (`docs.updateSkill`; `docs.knowledgeBaseSyncSkill`; `docs.releaseNotesSkill`
 `--release-notes` asked), check that `.claude/skills/<name>/SKILL.md` exists:
 
 - **Resolves** → it joins the plan in the `go-ahead` recap and is owed at `tower-hand-back` (`docs`,
-  `knowledge-base`, `release-notes`), unless `no docs` suppresses the first two. **The
+  `knowledge-base`, `release-notes`), unless `no docs` suppresses the first two. Scope `release`:
+  docs run before the hand-back, which owes only what they left owed below. **The
   knowledge-base sync joins only beside a `docs.updateSkill` that resolves**: with no valid docs
   hook the docs can never publish, so a configured sync would sit owed forever — it is left out
   and the plan says why.

@@ -6,7 +6,7 @@ load: contract
 **Goal:** when releases are cut from several machines, people or agents, only one is in flight. A session asks for CLEARANCE before it touches anything a release touches
 (the release train, the cut, the release pull request), keeps a heartbeat while it works, and hands
 clearance back as soon as nothing the next release depends on is left: after the post-deploy check
-and the source sync, before documentation and the rest of the close-out. A second session is told
+and the source sync, before the rest of the close-out (docs publish once the deploy is confirmed). A second session is told
 who holds it and waits; the next cleared release carries that session's work, so there is never a
 reason for two.
 
@@ -192,13 +192,14 @@ the START of each phase** (under `merge-and-deploy`, only from the `go-ahead` ph
 --branch <b>` before `cut-branch` pushes, `pr --pr <n>` after `open-release-pr` opens it, `review` before
 `release-review`, `pre-ship` before `pre-ship-release`, `final` as `go-ahead` presents READY and waits
 for the yes (the owner-wait measure reads it), `merging` on the owner's yes BEFORE the merge,
-`deploy` before `approve-deploy`, `close-out` before `sync-production` — so a lost clearance (exit 4)
+`deploy` before `approve-deploy`, `close-out` before `update-docs` and `sync-production` — so a lost clearance (exit 4)
 stops the release before it touches anything. **`go-ahead`** appends `status` to the recap: a `Hotfix landed` line goes to `release-branch.md` §4 first; a
 `Waiting` line names who is next; on the yes, the release pull request must be the one `On final`,
 else STOP (the GitHub check is a snapshot; this is the order at the moment of merge).
 **Hand-back (`tower-hand-back`):** `release` once the post-deploy check passed (including anything the next
 release needs it to publish), production is synced into the source, the release branch deleted
-and the train level (`release-branch.md` §5 steps 1–3) — BEFORE documentation, the check's
+and the train level (`release-branch.md` §5 steps 1–3; docs ran before the check, and what they left owed is
+owed too) — BEFORE the check's
 close-out and release notes, each passed as `--owed <item>` and settled by `owed --done <item>`,
 run by the same session one after another. A failed check, or a close-out that stops early, KEEPS
 clearance for the retry, and the recap says so. **`branch-hotfix` and the hotfix path never
@@ -236,11 +237,11 @@ the release skill calls it does.
   confirm the merge and the deploy, and stop there. The close-out then runs its branch work (`heartbeat close-out`, the sync, the release branch
   deleted, the train level), posts `post-deploy-status.sh <merge sha> pending "<release> by
   <machine> / <session name>: post-deploy check running"` (a session NAME, never the holder), and
-  runs `release --owed post-deploy-check` with the other `--owed` items. The post-deploy check is then the FIRST owed
-  item: `post-deploy check`, its result posted as `release/post-deploy`, then `owed --done
+  runs `release --owed post-deploy-check` with the other `--owed` items. The documentation runs first (docs never
+  wait on the check), then the post-deploy check: `post-deploy check`, its result posted as `release/post-deploy`, then `owed --done
   post-deploy-check`. `PASS` posts `success` (a failed side step only named in its description,
   `post-deploy-check.md`). `FAIL` posts `failure`, then STOP for the rollback
-  decision; documentation and release notes never run. The owner's `accept: <reason>` instead
+  decision; release notes never run (docs already did). The owner's `accept: <reason>` instead
   (no rollback) records their words on the pull request and posts `success` naming the acceptance
   (`post-deploy-result.md`), so the next release merges on its standing yes with no override; a
   failure nobody accepted keeps holding it. `NOT RUN` asks the owner: a yes posts
@@ -257,7 +258,7 @@ the release skill calls it does.
 ## Scope `merge-and-deploy`
 
 `"merge-and-deploy"` keeps everything `cut-to-deploy` keeps — the train runs uncleared, the holder
-markers, the post-deploy check as the first owed item, the previous-release gate — and holds the
+markers, the post-deploy check right after the documentation, the previous-release gate — and holds the
 tower ONLY for the merge into production and the deploy. Where `cut-to-deploy` waits at the tower
 claim before it cuts (and re-reads the release's shape and re-levels the train once cleared), this scope
 waits at the queue below and does both once the queue says `CLEAR`. **There is no heartbeat before
@@ -343,9 +344,10 @@ without one there is none (doctor ERRORs; the release STOPs at `release-shape` n
   (so the next release's gate reads pending, never no status, from the merge on); then
   `approve-deploy` and `confirm-deploy` approve and confirm the deploy, and
   `hand-back-after-deploy` hands the tower back right there: `release --owed post-deploy-check
-  --owed sync` with the other `--owed` items. The post-deploy check runs FIRST (its result posted
-  as `release/post-deploy`, then `owed --done post-deploy-check`), so the release behind merges as
-  soon as this one is healthy and never waits on the sync's own pull request. `sync` is
+  --owed sync` with the other `--owed` items. The documentation runs first (the owner's choice: docs
+  never wait on the check, so the release behind also waits on them), then the post-deploy check
+  (its result posted as `release/post-deploy`, then `owed --done post-deploy-check`), before the
+  sync, so the release behind never waits on the sync's own pull request. `sync` is
   `release-branch.md` §5 steps 1–3 (production synced into the source, the release branch deleted,
   the train level), with `heartbeat` calls skipped (nothing is held) and `owed --done sync` at the
   end; the release behind does not need it, since it brings production in itself. `FAIL` posts

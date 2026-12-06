@@ -301,7 +301,7 @@ K8. With `release.clearance` set, `release` CLAIMS clearance before the train or
     `release --force`; a hotfix NEVER claims and is never held; hotfix landings
     are DERIVED from GitHub, not recorded. The `release-tower` check is the floor, the commands
     the speed bump. Opt-in `release.clearance.scope` `"cut-to-deploy"` claims just before the cut
-    and hands back once the deploy is confirmed; the post-deploy check is then the first owed item,
+    and hands back once the deploy is confirmed; the documentation then the post-deploy check are the first owed items,
     posted as the `release/post-deploy` commit status, and the NEXT release's merge (never its
     cut, review or a hotfix) waits for that status to read success. A failure the owner accepts
     without a rollback (`accept: <reason>`, recorded on the pull request) posts success naming it,
@@ -549,9 +549,10 @@ P2. Assert what you are measuring: scope DOM/API queries to the live container a
 Q1. `release` must declare DRIVEN mode when invoking `review`, or the release pauses on standalone
     ask-gates.
 Q2. `release.postDeployCheckSkill` names a LOCAL skill invoked once, after the deploy is confirmed
-    and before the hand-back/docs/release notes, with `check` + `{productionBranch, mergeCommit,
+    and the docs published (docs never wait on it: a failure is fixed forward), and before the
+    hand-back/release notes, with `check` + `{productionBranch, mergeCommit,
     deployConfirmedAt}`; a `CLOSE-OUT OWED` line asks for one `close-out` invocation after docs. Its first line is `POST-DEPLOY HEALTH: PASS|FAIL|NOT RUN`, evidence lines
-    name their commands. `FAIL` STOPS for a rollback decision — never on to `sync-production`, `update-docs` or `release-recap` alone; the owner's acceptance without a rollback, with a reason, is the one way on without a fix; `NOT RUN`
+    name their commands. `FAIL` STOPS for a rollback decision — never on to `sync-production`, `write-release-notes` or `release-recap` alone; the owner's acceptance without a rollback, with a reason, is the one way on without a fix; `NOT RUN`
     is degradation and asked about; absent key reports **not configured**. `NOT RUN` and **not
     configured** are different facts and never collapse into each other.
 Q3. Doctor checks that a configured `postDeployCheckSkill` names an existing local skill; `setup`
