@@ -1,5 +1,5 @@
 {
- "_about": "Shared fixtures for skills/build-item/scripts/release-holds.py, git-free (`live` supplied; `config` and `now` supplied). Run `decide` on each case's request; `expect` is the answer with each hold's `reason` and the top-level `reason` removed. An `errors` case must exit 2 with one release-holds: line containing `contains`. Tooling that re-implements the rule, or calls it, should run these against the installed script.",
+ "_about": "Shared fixtures for skills/build-item/scripts/release-holds.py, git-free (`live` and `checkRuns` supplied; `config` and `now` supplied). Run `decide` on each case's request; `expect` is the answer with each hold's `reason` and the top-level `reason` removed. An `errors` case must exit 2 with one release-holds: line containing `contains`. Tooling that re-implements the rule, or calls it, should run these against the installed script.",
  "cases": [
   {
    "name": "no hold line: not held",
@@ -365,6 +365,386 @@
     "held": false,
     "holds": []
    }
+  },
+  {
+   "name": "a check that passes lifts its hold",
+   "request": {
+    "items": [
+     {
+      "number": "I20104",
+      "description": "<p>Release hold: until check catalog passes</p>"
+     }
+    ],
+    "now": "2026-11-08T23:30:00-06:00",
+    "config": {
+     "release": {
+      "productionBranch": "master",
+      "holdTimeZone": "America/Chicago",
+      "holdChecks": {
+       "catalog": {
+        "command": "./check-catalog",
+        "passLine": "CATALOG: READY"
+       }
+      }
+     }
+    },
+    "checkRuns": {
+     "catalog": {
+      "exitCode": 0,
+      "output": "checking\nCATALOG: READY\n"
+     }
+    }
+   },
+   "expect": {
+    "held": false,
+    "holds": [
+     {
+      "item": "I20104",
+      "kind": "check",
+      "value": "catalog",
+      "satisfied": true
+     }
+    ]
+   }
+  },
+  {
+   "name": "a check that exits non-zero holds",
+   "request": {
+    "items": [
+     {
+      "number": "I20104",
+      "description": "<p>Release hold: until check catalog passes</p>"
+     }
+    ],
+    "now": "2026-11-08T23:30:00-06:00",
+    "config": {
+     "release": {
+      "productionBranch": "master",
+      "holdTimeZone": "America/Chicago",
+      "holdChecks": {
+       "catalog": {
+        "command": "./check-catalog",
+        "passLine": "CATALOG: READY"
+       }
+      }
+     }
+    },
+    "checkRuns": {
+     "catalog": {
+      "exitCode": 1,
+      "output": "CATALOG: READY\n"
+     }
+    }
+   },
+   "expect": {
+    "held": true,
+    "holds": [
+     {
+      "item": "I20104",
+      "kind": "check",
+      "value": "catalog",
+      "satisfied": false
+     }
+    ]
+   }
+  },
+  {
+   "name": "a check whose last line is anything else holds",
+   "request": {
+    "items": [
+     {
+      "number": "I20104",
+      "description": "<p>Release hold: until check catalog passes</p>"
+     }
+    ],
+    "now": "2026-11-08T23:30:00-06:00",
+    "config": {
+     "release": {
+      "productionBranch": "master",
+      "holdTimeZone": "America/Chicago",
+      "holdChecks": {
+       "catalog": {
+        "command": "./check-catalog",
+        "passLine": "CATALOG: READY"
+       }
+      }
+     }
+    },
+    "checkRuns": {
+     "catalog": {
+      "exitCode": 0,
+      "output": "CATALOG: READY\nretrying\n"
+     }
+    }
+   },
+   "expect": {
+    "held": true,
+    "holds": [
+     {
+      "item": "I20104",
+      "kind": "check",
+      "value": "catalog",
+      "satisfied": false
+     }
+    ]
+   }
+  },
+  {
+   "name": "a check that prints nothing holds",
+   "request": {
+    "items": [
+     {
+      "number": "I20104",
+      "description": "<p>Release hold: until check catalog passes</p>"
+     }
+    ],
+    "now": "2026-11-08T23:30:00-06:00",
+    "config": {
+     "release": {
+      "productionBranch": "master",
+      "holdTimeZone": "America/Chicago",
+      "holdChecks": {
+       "catalog": {
+        "command": "./check-catalog",
+        "passLine": "CATALOG: READY"
+       }
+      }
+     }
+    },
+    "checkRuns": {
+     "catalog": {
+      "exitCode": 0,
+      "output": ""
+     }
+    }
+   },
+   "expect": {
+    "held": true,
+    "holds": [
+     {
+      "item": "I20104",
+      "kind": "check",
+      "value": "catalog",
+      "satisfied": false
+     }
+    ]
+   }
+  },
+  {
+   "name": "a check that runs past its time holds",
+   "request": {
+    "items": [
+     {
+      "number": "I20104",
+      "description": "<p>Release hold: until check catalog passes</p>"
+     }
+    ],
+    "now": "2026-11-08T23:30:00-06:00",
+    "config": {
+     "release": {
+      "productionBranch": "master",
+      "holdTimeZone": "America/Chicago",
+      "holdChecks": {
+       "catalog": {
+        "command": "./check-catalog",
+        "passLine": "CATALOG: READY"
+       }
+      }
+     }
+    },
+    "checkRuns": {
+     "catalog": {
+      "timedOut": true
+     }
+    }
+   },
+   "expect": {
+    "held": true,
+    "holds": [
+     {
+      "item": "I20104",
+      "kind": "check",
+      "value": "catalog",
+      "satisfied": false
+     }
+    ]
+   }
+  },
+  {
+   "name": "a check that is not configured holds",
+   "request": {
+    "items": [
+     {
+      "number": "I20104",
+      "description": "<p>Release hold: until check bridge passes</p>"
+     }
+    ],
+    "now": "2026-11-08T23:30:00-06:00",
+    "config": {
+     "release": {
+      "productionBranch": "master",
+      "holdTimeZone": "America/Chicago",
+      "holdChecks": {
+       "catalog": {
+        "command": "./check-catalog",
+        "passLine": "CATALOG: READY"
+       }
+      }
+     }
+    },
+    "checkRuns": {}
+   },
+   "expect": {
+    "held": true,
+    "holds": [
+     {
+      "item": "I20104",
+      "kind": "check",
+      "value": "bridge",
+      "satisfied": false
+     }
+    ]
+   }
+  },
+  {
+   "name": "a check configured without a pass line holds",
+   "request": {
+    "items": [
+     {
+      "number": "I20104",
+      "description": "<p>Release hold: until check catalog passes</p>"
+     }
+    ],
+    "now": "2026-11-08T23:30:00-06:00",
+    "config": {
+     "release": {
+      "holdChecks": {
+       "catalog": {
+        "command": "./check-catalog"
+       }
+      }
+     }
+    },
+    "checkRuns": {
+     "catalog": {
+      "exitCode": 0,
+      "output": "CATALOG: READY\n"
+     }
+    }
+   },
+   "expect": {
+    "held": true,
+    "holds": [
+     {
+      "item": "I20104",
+      "kind": "check",
+      "value": "catalog",
+      "satisfied": false
+     }
+    ]
+   }
+  },
+  {
+   "name": "a release request reads no start hold",
+   "request": {
+    "items": [
+     {
+      "number": "I20104",
+      "description": "<p>Start hold: until check catalog passes</p>"
+     }
+    ],
+    "now": "2026-11-08T23:30:00-06:00",
+    "config": {
+     "release": {
+      "productionBranch": "master",
+      "holdTimeZone": "America/Chicago",
+      "holdChecks": {
+       "catalog": {
+        "command": "./check-catalog",
+        "passLine": "CATALOG: READY"
+       }
+      }
+     }
+    },
+    "checkRuns": {}
+   },
+   "expect": {
+    "held": false,
+    "holds": []
+   }
+  },
+  {
+   "name": "a start request reads start holds only",
+   "request": {
+    "items": [
+     {
+      "number": "I20104",
+      "description": "<p>Release hold: not before 2099-01-01</p><p>Start hold: until check catalog passes</p>"
+     }
+    ],
+    "scope": "start",
+    "now": "2026-11-08T23:30:00-06:00",
+    "config": {
+     "release": {
+      "productionBranch": "master",
+      "holdTimeZone": "America/Chicago",
+      "holdChecks": {
+       "catalog": {
+        "command": "./check-catalog",
+        "passLine": "CATALOG: READY"
+       }
+      }
+     }
+    },
+    "checkRuns": {}
+   },
+   "expect": {
+    "held": true,
+    "holds": [
+     {
+      "item": "I20104",
+      "kind": "check",
+      "value": "catalog",
+      "satisfied": false
+     }
+    ]
+   }
+  },
+  {
+   "name": "a start date hold lifts at its day like a release hold",
+   "request": {
+    "items": [
+     {
+      "number": "I20104",
+      "description": "<p>Start hold: not before 2026-11-08</p>"
+     }
+    ],
+    "scope": "start",
+    "now": "2026-11-08T23:30:00-06:00",
+    "config": {
+     "release": {
+      "productionBranch": "master",
+      "holdTimeZone": "America/Chicago",
+      "holdChecks": {
+       "catalog": {
+        "command": "./check-catalog",
+        "passLine": "CATALOG: READY"
+       }
+      }
+     }
+    }
+   },
+   "expect": {
+    "held": false,
+    "holds": [
+     {
+      "item": "I20104",
+      "kind": "notBefore",
+      "value": "2026-11-08T00:00:00-06:00",
+      "satisfied": true
+     }
+    ]
+   }
   }
  ],
  "errors": [
@@ -509,6 +889,46 @@
       "holdTimeZone": "America/Chicago"
      }
     }
+   },
+   "contains": "does not parse"
+  },
+  {
+   "name": "a misspelt start hold fails closed, naming its kind",
+   "request": {
+    "items": [
+     {
+      "number": "I1234",
+      "description": "<p>Start hold: until chek catalog passes</p>"
+     }
+    ],
+    "scope": "start",
+    "config": {}
+   },
+   "contains": "\"... until check <name> passes\")"
+  },
+  {
+   "name": "an unknown scope",
+   "request": {
+    "items": [
+     {
+      "number": "I1234",
+      "description": ""
+     }
+    ],
+    "scope": "merge"
+   },
+   "contains": "scope must be release or start"
+  },
+  {
+   "name": "a check name with a path in it does not parse",
+   "request": {
+    "items": [
+     {
+      "number": "I1234",
+      "description": "<p>Release hold: until check ../x passes</p>"
+     }
+    ],
+    "config": {}
    },
    "contains": "does not parse"
   }

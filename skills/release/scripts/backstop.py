@@ -15,12 +15,17 @@ stores with that claim, and carries the exact claim to make (`claim`, `trainClai
       SKIP <reason>                      nothing to do now, and why                             exit 11
       OFF <reason>                       no release.backstop block, or its mode is off          exit 12
       HOLDS <I#> [<I#>...]               read these items and their ancestors; run again        exit 13
+      HOLDS held epic release ...        `heldEpics`: resume them (held-epic-release.md)          exit 13
       ERROR <reason>                     a bad config, an unreadable train or holds request     exit 1
     SKIP covers: not waiting long enough, nothing waiting, a release in progress, held, clearance
     or release pull requests unreadable, no release train, no claims block, and under --recheck
     any answer other than the same START or SHADOW for KEY ("changed since the claim"). HOLDS: the
     release delta names these items; write release-holds.py's request for each and its ancestors
-    and run `due` again with --holds <file>.
+    and run `due` again with --holds <file>. A record carrying `heldEpics` is the other HOLDS: the
+    train check had nothing to start, and an epic release held at its merge (an open, ready pull
+    request labelled `release-held`) now reads every hold it recorded as met, so a session reads
+    those epics afresh and resumes each at its merge (`build-item/references/held-epic-release.md`).
+    Its `claim` is that epic's `epic-release` claim, which the resuming session takes.
   decide   (stdin {"stage": "before"|"after", "response": <get_claim | claim_work answer>, "now"?,
             "before"?: <the before stage's action, on the after stage>})
       {"action": "claim"|"takeover"|"skip"|"proceed"|"degrade", "message", "takeoverDigest"?}  exit 0
@@ -83,6 +88,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 AUTO_START = os.path.join(HERE, "auto-start.py")
 CLEARANCE_CORE = os.path.join(HERE, "clearance_core.py")
 HOLDS = os.path.join(os.path.dirname(os.path.dirname(HERE)), "build-item/scripts/release-holds.py")
+HELD_EPICS = os.path.join(os.path.dirname(os.path.dirname(HERE)), "build-item/scripts/held-epics.py")
+PORTABLE = os.path.join(os.path.dirname(os.path.dirname(HERE)), "build-item/scripts/portable.py")
+HELD_BUDGET = 150   # seconds for every held epic's hold reading together: the whole check must answer well inside the scheduler's 300
 MODES = ("off", "shadow", "live")
 DEFAULT_WAIT, MIN_WAIT, MAX_WAIT = 120, 15, 1440   # a claim lives at most a day
 PR_LIMIT = 200   # a list this long is truncated, never trusted
@@ -101,6 +109,7 @@ class Answer(Exception):
 def load(name, path):
     """auto-start.py (config, train check, repository key) and clearance_core.py (the branch-patterns
     rule) are reused, never copied."""
+    sys.dont_write_bytecode = True   # never a __pycache__ in the installed plugin
     spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -187,11 +196,14 @@ def git(root, *args):
     return done.stdout
 
 
-def fetch_production(root, production):
+def fetch_production(root, production, timeout=None):
     if os.environ.get("AUTO_START_NO_FETCH") == "1":
         return
-    done = run(["git", "-C", root, "fetch", "-q", "origin",
-                "+refs/heads/%s:refs/remotes/origin/%s" % (production, production)], root)
+    try:
+        done = run(["git", "-C", root, "fetch", "-q", "origin",
+                    "+refs/heads/%s:refs/remotes/origin/%s" % (production, production)], root, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise Answer("ERROR", "git fetch of %s ran past %d s" % (production, timeout))
     if done.returncode != 0:
         raise Answer("ERROR", "git fetch of %s failed: %s" % (production, (done.stderr or "").strip()[:200]))
 
@@ -351,6 +363,7 @@ def check_holds(path, items, now, root):
     if missing:
         raise Answer("ERROR", "the holds request leaves out %s: read every release item and its ancestors" % " ".join(missing))
     request.setdefault("now", now.isoformat())
+    request["scope"] = "release"   # the train waits on release holds; a start hold never holds a release
     ran = subprocess.run([sys.executable, HOLDS, "decide"], input=json.dumps(request), capture_output=True,
                          text=True, encoding="utf-8", errors="replace", cwd=root)
     if ran.returncode == 2:   # a hold nobody can read holds
@@ -362,6 +375,101 @@ def check_holds(path, items, now, root):
     except ValueError:
         raise Answer("ERROR", "release-holds.py answered something other than JSON")
     return bool(answer.get("held")), answer.get("reason") or ""
+
+
+def gh_json(argv, root, timeout=120):
+    """-> the parsed answer of one `gh ... --json` call, or None when it cannot be read."""
+    try:
+        done = run(argv, root, timeout=timeout)
+        return json.loads(done.stdout) if done.returncode == 0 else None
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        return None
+
+
+def monotonic():
+    import time
+    return time.monotonic()
+
+
+def bounded(argv, stdin_text, root, seconds):
+    """-> (exit code, stdout, stderr); past `seconds` the child and everything it started are
+    stopped, and the answer is (None, "", "ran out of time")."""
+    portable = load("portable", PORTABLE)
+    child = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                             cwd=root, **portable.group())
+    try:
+        out, err = child.communicate(stdin_text.encode("utf-8"), timeout=seconds)
+    except subprocess.TimeoutExpired:
+        portable.kill_tree(child)
+        try:
+            child.communicate(timeout=5)
+        except Exception:
+            pass
+        return None, "", "the hold reading ran out of time"
+    return child.returncode, out.decode("utf-8", "replace"), err.decode("utf-8", "replace")
+
+
+def lifted_epics(root, gh_repo, now, production):
+    """-> (resumable, notes): held epic releases whose recorded holds all read met now. Anything
+    unreadable leaves that epic waiting (a person, or the next check, resumes it); never an error,
+    because the train answer this follows stands on its own. Everything here shares HELD_BUDGET,
+    and the epics are read in a random order, so one slow check never starves the same one."""
+    deadline = monotonic() + HELD_BUDGET
+    listed = gh_json(["gh", "pr", "list", "--repo", gh_repo, "--label", "release-held", "--state", "open",
+                      "--json", "number,headRefName,baseRefName,isDraft,labels", "--limit", str(PR_LIMIT)], root, timeout=60)
+    if not isinstance(listed, list) or not listed:
+        return [], [] if isinstance(listed, list) else ["held epic releases could not be listed"]
+    try:
+        fetch_production(root, production, timeout=max(1, min(60, int(deadline - monotonic()))))
+    except Answer as error:
+        return [], ["held epic releases wait: %s" % error.line]
+    held = load("held_epics", HELD_EPICS)
+    try:
+        rows = held.decide({"pullRequests": listed})["epics"]
+    except held.Refuse as error:
+        return [], ["held epic releases could not be read: %s" % error]
+    import random
+    random.shuffle(rows)   # a slow check never holds the same epic back on every check
+    resumable, notes = [], []
+    for row in rows:
+        unnamed = row["epic"] is None and row["action"] == "wait"   # a branch name with no epic number
+        if row["action"] != "read-holds" and not unnamed:
+            notes.append("#%s %s: %s" % (row["pullRequest"], row["epic"], row["reason"]))
+            continue
+        if deadline - monotonic() <= 2:
+            notes.append("#%s %s: not read this time (the hold readings ran out of time)" % (row["pullRequest"], row["epic"]))
+            continue
+        view = gh_json(["gh", "pr", "view", str(row["pullRequest"]), "--repo", gh_repo, "--json", "comments"], root,
+                       timeout=max(1, min(120, int(deadline - monotonic()))))
+        comments = view.get("comments") if isinstance(view, dict) else None
+        bodies = [c.get("body") for c in comments if isinstance(c, dict)] if isinstance(comments, list) else []
+        latest = next((body for body in reversed(bodies) if held.recorded_items(body)), None)
+        if unnamed:
+            row["epic"] = held.recorded_epic(latest)
+            if row["epic"] is None:
+                notes.append("#%s: %s" % (row["pullRequest"], row["reason"]))
+                continue
+        items = held.recorded_items(latest) if latest else None
+        if not items:
+            notes.append("#%s %s: no recorded holds to read, so a person resumes it" % (row["pullRequest"], row["epic"]))
+            continue
+        left = deadline - monotonic()
+        if left <= 1:
+            notes.append("#%s %s: not read this time (the hold readings ran out of time)" % (row["pullRequest"], row["epic"]))
+            continue
+        code, out, err = bounded([sys.executable, HOLDS, "decide"],
+                                 json.dumps({"items": items, "now": now.isoformat(), "scope": "release",
+                                             "budgetSeconds": max(1, int(left) - 5)}), root, left)
+        try:
+            answer = json.loads(out) if code == 0 else None
+        except ValueError:
+            answer = None
+        if not isinstance(answer, dict) or answer.get("held") is not False:
+            why = answer.get("reason") if isinstance(answer, dict) else (err.strip().splitlines() or ["unreadable"])[0]
+            notes.append("#%s %s: %s" % (row["pullRequest"], row["epic"], why))
+            continue
+        resumable.append({"epic": row["epic"], "pullRequest": row["pullRequest"], "head": row["head"]})
+    return resumable, notes
 
 
 def quiet(function, *args):
@@ -384,6 +492,36 @@ def due(now_text, holds_path):
     record = {"mode": mode, "now": now.isoformat(), "maxWaitMinutes": wait}
     if not isinstance(config.get("claims"), dict):
         raise Answer("SKIP", "release.backstop needs a claims block; without one it does nothing", **record)
+    try:
+        train_due(auto, config, root, now, mode, wait, record, holds_path)
+    except Answer as answer:
+        if answer.verdict != "SKIP":
+            raise
+        if section(config, "release").get("mergeTrainBeforeCut") is not True or not (
+                section(config, "releaseTrain").get("branch") or section(config, "supportTrain").get("branch")):
+            raise answer   # no release train: the backstop starts nothing, held epics included
+        try:
+            repo_key = quiet(auto.repo_key, root)
+            gh_repo = origin_repo(root, repo_key)
+        except Answer:
+            raise answer
+        production = section(config, "release").get("productionBranch") or "master"
+        resumable, notes = lifted_epics(root, gh_repo, now, production)
+        if not resumable:
+            if notes:
+                answer.record["heldEpicNotes"] = notes
+            raise answer
+        resumable.sort(key=lambda r: int(r["epic"][1:]))   # the claim's key stays put while these wait
+        first = resumable[0]
+        raise Answer("HOLDS", "held epic release(s) whose holds read met: %s" % ", ".join(
+                         "%s (#%s)" % (r["epic"], r["pullRequest"]) for r in resumable),
+                     **dict(answer.record, heldEpics=resumable, heldEpicNotes=notes, trainCheck=answer.line,
+                            key=None, trainClaim=None,
+                            claim={"kind": "release-train", "key": "%s@held:%s" % (repo_key, first["epic"]),
+                                   "expiryMinutes": wait, "purpose": "held epic release"}))
+
+
+def train_due(auto, config, root, now, mode, wait, record, holds_path):
     state = quiet(auto.train_state, config, root)
     if state[0] != "AHEAD":
         raise Answer(state[0], state[1], **record)

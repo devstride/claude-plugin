@@ -6,7 +6,7 @@ load: contract
 Generated from `schemas/seam-registry.json` by `scripts/build-config-schema.py --write`;
 never edit it by hand. The same registry generates `schemas/ds-config.schema.json`, which
 `${CLAUDE_PLUGIN_ROOT}/skills/doctor/scripts/validate-config.py` checks a repository's
-`.claude/ds-config.json` against. Schema version: 6.7.0.
+`.claude/ds-config.json` against. Schema version: 6.8.0.
 
 A key written `a[].b` is the field `b` of each entry in the array `a`. `since` is the first
 release that carries the key, `pre-registry` for every key older than the registry, and
@@ -96,6 +96,7 @@ starting with `_` and `$schema` are never reported as unknown.
 | `epicIntegrationBranches.fastStoryMerges.epicReleaseIsFirstCloudPass` | boolean | — | `true` | the release pull request is the first cloud review | pre-registry |
 | `epicIntegrationBranches.fastStoryMerges.localEngines` | any | — | — | descriptive only: the expected local review roster for a fast story merge; the skills resolve behaviour from the active settings | pre-registry |
 | `epicIntegrationBranches.autoRelease` | boolean, string | `true`, `false`, ask | `false` | true, false or "ask": whether a finished release unit's pull request merges unasked | pre-registry |
+| `epicIntegrationBranches.earlyDraftPullRequest` | boolean | — | `false` | open a release unit's draft release pull request at its first story landing and keep it up to date at each later one, so the release takes over that draft; only where opening a draft starts no CI | 6.8.0 |
 | `epicIntegrationBranches.deleteBranchAfterRelease` | boolean | — | `true` | delete the integration branch after its release | pre-registry |
 | `epicIntegrationBranches.mergedStatusName` | string, null | — | Review | the status a landed story moves to, by name | pre-registry |
 | `planIntegrationBranches` | object | — | — | the plan integration branch a plan marked Release scope: plan releases its epics onto | 3.30.0 |
@@ -173,6 +174,7 @@ starting with `_` and `$schema` are never reported as unknown.
 | `release` | object | — | — | production release settings | pre-registry |
 | `release.productionBranch` | string | — | master | the production release target | pre-registry |
 | `release.holdTimeZone` | string | — | UTC | the IANA time zone a release hold's date is read in ("America/Chicago") | 3.36.0 |
+| `release.holdChecks` | object | each value any | — | named checks a hold line can wait on ("Release hold: until check <name> passes", or a Start hold): each name maps to {command, passLine, timeoutSeconds?}; the check passes when the command exits 0 and its last line of output is passLine, and anything else holds | 6.8.0 |
 | `release.releaseSource` | string | — | develop | the branch promoted in a release | pre-registry |
 | `release.autoDeployOnMerge` | string, null | — | — | one plain-English sentence on what merging to production does | pre-registry |
 | `release.releaseBranchPattern` | string | — | — | cut each release as its own protected branch | pre-registry |

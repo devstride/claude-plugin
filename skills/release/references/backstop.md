@@ -57,7 +57,7 @@ repository's last check and how its last session ended.
 | `SHADOW` | 10 | shadow: claim the backstop key, record, start nothing |
 | `SKIP` | 11 | stop, saying the reason once: not waiting long enough, nothing waiting, a release in progress, held, unreadable, no train, no claims block, or changed since the claim |
 | `OFF` | 12 | stop silently |
-| `HOLDS` | 13 | read every listed item and each ancestor up to the root (`get_item(view: 'full')`), write `{"items": [{"number", "description"}...]}` to a file and run `due` again with `--holds <file>` |
+| `HOLDS` | 13 | read every listed item and each ancestor up to the root (`get_item(view: 'full')`), write `{"items": [{"number", "description"}...]}` to a file and run `due` again with `--holds <file>`; a record with `heldEpics` instead: resume each as `build-item/references/held-epic-release.md` says |
 | `ERROR` | 1 | say it once and stop |
 
 - **Waiting work** is every landing on the train not yet on `release.releaseSource`: each
@@ -82,6 +82,12 @@ repository's last check and how its last session ended.
   open), so an open release pull request or a held tower is a release that has already left this
   waiting work behind. The train claim alone decides, and the `--json`
   record's `releasePullRequests` and `clearance` say "not read".
+- **Held epic releases**, read only when the train has nothing to start (a `SKIP`): open pull
+  requests labelled `release-held` whose recorded holds now all read met (`held-epic-release.md`).
+  The answer becomes `HOLDS` with `heldEpics`, and its `claim` is the backstop's own (kind
+  `release-train`, key `<owner>/<repo>@held:<first epic>`), never the epic's `epic-release` claim,
+  which the woken session takes; one still held, a draft or one with no recording is noted in
+  `heldEpicNotes` and wakes nothing. The whole reading shares 150 s, the epics taken in a random order, each check held to what is left; an unread one waits for the next check. A branch whose name names no epic is read through the recording's `Epic:` line.
 - **Holds** are `release-holds.md`'s, decided by `release-holds.py` after fetching
   `origin/<productionBranch>`, over every item the release itself would check: the commits on the
   train or the source that are not on production. A line it cannot parse holds.

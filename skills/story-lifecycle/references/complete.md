@@ -32,6 +32,9 @@ stops the run.
    `link_pull_request` with the review's `pullRequest`. Fast path: the landed comment, which names
    the merge SHA. Never invent a PR number: one the merge or review result does not carry does not
    exist.
+4b. **The epic's early draft** (a landing on an integration branch with
+   `epicIntegrationBranches.earlyDraftPullRequest` true):
+   `${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/epic-early-draft.md`; it never fails the step.
 5. **Reconcile as-built** on a material deviation (the `deviations` of the build, the risk check
    and the review, all three read): read `${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/as-built.md` in full before
    acting on it. None → report "shipped as specified" and write nothing. The dismissed-findings

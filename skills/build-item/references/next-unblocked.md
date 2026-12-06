@@ -18,7 +18,9 @@ that is the user's). With `claims` configured it also skips a candidate another 
 (`story-claims.md`; several agents on one plan: `parallel-building.md`). **It also skips a candidate held for release**: one the merge answered `HELD`
 for a release hold (its built branch waits, the item still in progress) is passed over while
 `release-holds.py decide` still answers held for it and its ancestors (`release-holds.md`), and
-selected again only once the hold lifts — never rebuilt while it waits.
+selected again only once the hold lifts — never rebuilt while it waits. **A start-held candidate is
+blocked**: the same decision with `"scope": "start"` over it and its ancestors answering held
+(each of its readings said once in the ready-set report).
 
 **A `blocked_by` target is satisfied** when it is Done, OR when it is in the git-confirmed landed
 set (below) AND has the SAME nearest release-unit ancestor as the dependent leaf, so the same
@@ -82,6 +84,8 @@ carries the landed comment.
   guard: it is never rebuilt and stops before its run starts. Done → report it; in the landed set → report
   "landed, awaiting its release"; the landed comment outside the set → the recovery above; the
   release-train comment ("merged to the release train …") → report it ships with the next release.
+  A start hold on it or an ancestor (`release-holds.md`, `"scope": "start"`) → report its readings:
+  it ends held before any branch, nothing moved.
 - **Close-out (`build-item` step 8, first thing after the release pull request merges; or
   recovery).** Capture the landed set BEFORE the merge — when step 7 reports the unit at zero, and
   again right before step 8 merges (the range is empty after it). A release already merged, by
@@ -115,7 +119,10 @@ as `excluded` and `release-holds.py decide` over it, its ancestors and its leave
 for `WAITING` each `remaining` child and why.
 
 Report it beside "N landed, awaiting their release". It starts nothing: whatever it says, the exit
-is `build-item` step 0's (gate on → step 8 for it, then step 0). No rollup tools → silent;
+is `build-item` step 0's (gate on → step 8 for it, then step 0), except a unit whose open release
+pull request is labelled `release-held`: its holds decided again from the tracker
+(`release-holds.py`, over it, its ancestors and its leaves); still held → "reviewed, held until …",
+never step 8; met, or the run named it → step 8, its resume (`held-epic-release.md`). No rollup tools → silent;
 a refusal (an undetermined chain names who must publish which workflow) → said once.
 
 ## Projection warning — fetch relationships EXPLICITLY

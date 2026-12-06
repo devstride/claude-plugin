@@ -50,7 +50,9 @@ With `claims` set, the release is declared as
 - **Migrations first**: before the cut, always, run the check in
   `${CLAUDE_PLUGIN_ROOT}/skills/release/references/migration-approval.md` on the unit's head; an
   unapproved migration is asked about now, never after the cut.
-- **Cut via `/devstride:pr`** autonomously, declaring `merge-only: true`: head = epic branch, base =
+- **Cut via `/devstride:pr`** autonomously, declaring `merge-only: true` (an early draft already
+  open from the epic branch is given the release's title and body, then named to it as already open:
+  `${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/epic-early-draft.md`): head = epic branch, base =
   `routing.py release-target`'s branch (`epicIntegrationBranches.releaseTarget` without plan scope), flagged **EPIC RELEASE PR** (body leads with the epic and
   lists its stories), with the profile, the verification plan and the aggregate risk-check ledger.
   Full review → uncovered pre-ship checks → ready flip → CI.
@@ -63,6 +65,9 @@ With `claims` set, the release is declared as
 - **Consequence notices**, just before the merge: gather the release's notices, run the release
   unit's own check on the final reviewed head, then reconcile
   (`${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/consequence-notices.md`).
+- **Holds, then merge.** Decide the release holds right before the merge; held → stop at the merge
+  as `${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/held-epic-release.md` says (reviewed, it
+  waits; the backstop resumes it). A resumed release skips every step already done and starts here.
 - **Merge** with the `MERGE` line of `python3 ${CLAUDE_PLUGIN_ROOT}/skills/pr/scripts/merge-gate.py
   <n> <head>` (`<head>`: review's final reviewed head, never the live one) once green and settled (landed set captured first; anything else STOPS), then
   **close out** (`next-unblocked.md`): `add_comment` on the RELEASE-UNIT item (release PR, leaves,

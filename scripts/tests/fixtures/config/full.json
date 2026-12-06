@@ -27,6 +27,7 @@
     "fastStoryMerges": { "enabled": true, "requireLocalVerifyGreen": true, "epicReleaseIsFirstCloudPass": true, "_note": "silent",
       "localEngines": ["a build-time risk screen; the full roster reviews the release pull request"] },
     "autoRelease": "ask",
+    "earlyDraftPullRequest": false,
     "deleteBranchAfterRelease": true,
     "mergedStatusName": "Review"
   },
@@ -81,6 +82,7 @@
   "release": {
     "productionBranch": "main",
     "holdTimeZone": "America/Chicago",
+    "holdChecks": {"catalog": {"command": "./scripts/catalog-ready.sh", "passLine": "CATALOG: READY"}},
     "releaseSource": "develop",
     "autoDeployOnMerge": "Merging to main deploys production.",
     "releaseBranchPattern": "release/<YY-MM-DD>[-n]",

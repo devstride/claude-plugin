@@ -916,6 +916,13 @@
       "since": "pre-registry"
     },
     {
+      "key": "epicIntegrationBranches.earlyDraftPullRequest",
+      "type": "boolean",
+      "default": false,
+      "description": "open a release unit's draft release pull request at its first story landing and keep it up to date at each later one, so the release takes over that draft; only where opening a draft starts no CI",
+      "since": "6.8.0"
+    },
+    {
       "key": "epicIntegrationBranches.deleteBranchAfterRelease",
       "type": "boolean",
       "default": true,
@@ -1428,6 +1435,15 @@
       "default": "UTC",
       "description": "the IANA time zone a release hold's date is read in (\"America/Chicago\")",
       "since": "3.36.0"
+    },
+    {
+      "key": "release.holdChecks",
+      "type": "object",
+      "values": {
+        "type": "any"
+      },
+      "description": "named checks a hold line can wait on (\"Release hold: until check <name> passes\", or a Start hold): each name maps to {command, passLine, timeoutSeconds?}; the check passes when the command exits 0 and its last line of output is passLine, and anything else holds",
+      "since": "6.8.0"
     },
     {
       "key": "release.releaseSource",

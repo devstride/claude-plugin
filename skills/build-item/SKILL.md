@@ -15,6 +15,7 @@ they do.**
 Argument — an item number, or `next`/empty for the next unblocked item; `next under I20100`, or
 **`I20100` alone, means "the next unblocked item under this root"** — a bare plan root (any grouping
 level) is a SCOPE, never a story to build. `--board-root I<n>` is set aside first (Active Agents).
+`ship-fixes <epic> <item>...` → only `references/selected-fixes.md`, read in full.
 An item outside a sequenced plan is auto-detected as a one-off: $ARGUMENTS
 
 ## Hard floors — no profile, override or shortcut removes these
@@ -167,7 +168,7 @@ ask. **The same workflow runs, with `oneOff` true.** Deltas:
 - **Release scope**: once the root resolves, BEFORE selection, read any `Release scope:` line on it,
   its ancestors and the grouping items above each release unit (`view: 'full'`). The nearest one
   above a unit decides, any case: `plan` → read
-  `${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/plan-scope.md` now; `epic` or none → default;
+  `references/plan-scope.md` now; `epic` or none → default;
   another value → STOP.
 - **Plan slot** (plan mode), before selection: take it per
   `${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/parallel-building.md`; full → its
@@ -189,7 +190,8 @@ ask. **The same workflow runs, with `oneOff` true.** Deltas:
   on (a stopped merge: back on the story branch, `resume` with `"landed": false`), unless the item
   is already merged or Done without this run's merge: then `resume` with `"close": true`, tell a
   person what finished it and that it was never checked or reviewed here, then the next rule.
-- A given story number IS the story; merged or Done → never started, no run (`next-unblocked.md`).
+- A given story number IS the story; merged or Done → never started, no run; start-held too
+  (`next-unblocked.md`).
   Otherwise apply `${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/next-unblocked.md` in full
   (projection warning too), minus other agents' claims (`parallel-building.md`). **Never auto-select from the deferred container.** Surface the
   whole ready-set.
@@ -285,10 +287,11 @@ command, and again after a compaction**: the commands, the answers, the stops an
 
 ## 8. EPIC RELEASE — epic branch → develop, fully reviewed
 
-**Gate**: zero remaining leaves, working base the unit's integration branch, no release hold on the
-unit, an ancestor or a leaf it carries (`references/release-holds.md`; held → wait, said), **auto-release on** —
-`epicIntegrationBranches.autoRelease` when PRESENT, the profile default only when ABSENT. Off →
-cut nothing; report release-ready and stop — after the owner merges it, one
+**Gate**: zero remaining leaves, working base its integration branch (a hold stops only the
+merge; a `release-held` one resumes there past this gate, claimed:
+`references/held-epic-release.md`), **auto-release on** —
+`epicIntegrationBranches.autoRelease` when PRESENT, else the profile default. Off → cut nothing;
+report release-ready (held: its readings) and stop — after the owner merges it, one
 `/devstride:build-item <root>` run marks its stories Done (plan scope: landed, `plan-scope.md`). **`"ask"` is a third legal value**: ask
 the owner once per unit, cutting nothing meanwhile; unanswerable → `false`, said. **Claim first**, from step 7 or step 0 (dry chain, recovery), unless auto-release is off: the
 `epic-release` claim (`parallel-building.md`), before any question; held → say who, carry on (dry chain: exit). **Read

@@ -30,6 +30,7 @@ cat > "$WORK/bin/gh" <<SH
 #!/bin/bash
 echo "gh \$*" >> "$WORK/gh-calls"
 if [ "\$1 \$2" = "pr list" ] && [ ! -e "$WORK/gh-fail" ]; then cat "$WORK/prs.json"; exit 0; fi
+if [ "\$1 \$2" = "pr view" ] && [ -e "$WORK/pr-view.json" ]; then cat "$WORK/pr-view.json"; exit 0; fi
 echo "gh: not available here" >&2; exit 1
 SH
 chmod +x "$WORK/bin/gh"
@@ -486,6 +487,34 @@ import json, sys
 d = json.load(sys.stdin)
 assert d["oldestLanding"] == sys.argv[1] and d["landedAt"] == "2026-11-10T07:00:00+00:00" and d["waitedMinutes"] == 121 and d["verdict"] == "START", d
 ' "$SKEWED" && ok "(28) clock skew: the later merge stamped 07:00 is the oldest by committer time, keyed and aged from 07:00" || bad "(28) $out"
+
+# --- an epic release held at its merge: woken once its recorded holds read met ----------------------
+HELDPR='[{"number": 41, "headRefName": "jane/26-11-01/epic-I20110-billing", "baseRefName": "train/release", "isDraft": false, "labels": [{"name": "release-held"}]}]'
+recorded() { python3 -c 'import json,sys; print(json.dumps({"comments": [{"body": "looks good"}, {"body": "<!-- release-held -->\nRelease held.\n\n- I20110: " + sys.argv[1] + "\n"}]}))' "$1" > "$WORK/pr-view.json"; }
+prs "$HELDPR"; recorded "Release hold: not before 2026-11-10"
+out="$(run due --now 2026-11-10T07:30:00Z --holds "$WORK/clear.json" --json)"; code=$?
+printf '%s' "$out" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+assert d["verdict"] == "HOLDS" and d["heldEpics"] == [{"epic": "I20110", "pullRequest": 41, "head": "jane/26-11-01/epic-I20110-billing"}], d
+assert d["claim"]["kind"] == "release-train" and d["claim"]["key"] == "acme/widgets@held:I20110" and d["trainClaim"] is None and d["trainCheck"].startswith("not waiting long enough"), d
+' && [ "$code" = 13 ] && ok "(31) the train has nothing to start, a held epic reads every recorded hold met → HOLDS naming it, under a backstop claim of its own (never the epic-release claim the woken session takes)" || bad "(31) exit $code $out"
+recorded "Release hold: not before 2026-11-11"
+out="$(run due --now 2026-11-10T07:30:00Z --holds "$WORK/clear.json" --json)"; code=$?
+printf '%s' "$out" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+assert d["verdict"] == "SKIP" and "heldEpics" not in d and "not before" in d["heldEpicNotes"][0], d
+' && [ "$code" = 11 ] && ok "(31b) a recorded hold still standing: the train answer stands, the reading noted, no session woken" || bad "(31b) exit $code $out"
+rm -f "$WORK/pr-view.json"
+out="$(run due --now 2026-11-10T07:30:00Z --holds "$WORK/clear.json" --json)"; code=$?
+printf '%s' "$out" | grep -q '"verdict": "SKIP"' && printf '%s' "$out" | grep -q 'no recorded holds' && [ "$code" = 11 ] \
+  && ok "(31c) no recording comment (or an unreadable one): it waits for a person, never wakes a session" || bad "(31c) exit $code $out"
+prs "$(printf '%s' "$HELDPR" | sed 's/"isDraft": false/"isDraft": true/')"; recorded "Release hold: not before 2026-11-10"
+expect "(31d) a held release still a draft is its own run's: the train answer stands" 11 '^SKIP not waiting long enough' due --now 2026-11-10T07:30:00Z --holds "$WORK/clear.json"
+prs "$HELDPR"
+expect "(31e) a train START is never replaced by a held epic" 0 '^START ' due --now 2026-11-10T12:00:00Z --holds "$WORK/clear.json"
+prs '[]'; rm -f "$WORK/pr-view.json"
 
 # --- exit codes and the contract -----------------------------------------------------------------
 CONTRACT="$ROOT/skills/release/references/backstop.md"; T=0

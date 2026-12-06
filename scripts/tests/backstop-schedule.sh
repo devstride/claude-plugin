@@ -114,7 +114,9 @@ BEFORE="$(launches)"; OUT="$(run tick --now "$(far 9100)")"
 printf '#!/bin/bash\necho "$PWD" >> "%s/launches"; echo "unattended: no-claude: the claude command is not on this PATH" >&2; exit 2\n' "$WORK" > "$WORK/refuse.sh"
 chmod +x "$WORK/refuse.sh"
 printf '{"verdict": "START", "reason": "r", "mode": "live", "landings": 1, "claim": {"kind": "release-train", "key": "acme/widgets@g"}}\n' > "$WORK/answer-one"
-DEVSTRIDE_BACKSTOP_LAUNCHER="$WORK/refuse.sh" run tick >/dev/null; sleep 0.5
+PRIOR="$(launches)"; DEVSTRIDE_BACKSTOP_LAUNCHER="$WORK/refuse.sh" run tick >/dev/null
+# the launcher runs in the background: wait for its line, not a fixed time (a loaded machine is slower)
+for _ in $(seq 1 100); do [ "$(launches)" -gt "$PRIOR" ] && break; sleep 0.1; done; sleep 0.5
 setcount() { python3 - "$XDG_CACHE_HOME/devstride-plugin/backstop/schedule.json" "$ONE" "$1" <<'PY'
 import json, sys
 values = json.load(open(sys.argv[1])); values["repositories"][sys.argv[2]]["tries"]["count"] = int(sys.argv[3])

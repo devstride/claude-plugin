@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/devstride/claude-plugin/devstride--v6.7.0/schemas/ds-config.schema.json",
+  "$id": "https://raw.githubusercontent.com/devstride/claude-plugin/devstride--v6.8.0/schemas/ds-config.schema.json",
   "title": "DevStride delivery-loop repository config (.claude/ds-config.json)",
   "type": "object",
   "properties": {
@@ -319,6 +319,11 @@
           ],
           "default": false,
           "description": "true, false or \"ask\": whether a finished release unit's pull request merges unasked"
+        },
+        "earlyDraftPullRequest": {
+          "type": "boolean",
+          "default": false,
+          "description": "open a release unit's draft release pull request at its first story landing and keep it up to date at each later one, so the release takes over that draft; only where opening a draft starts no CI"
         },
         "deleteBranchAfterRelease": {
           "type": "boolean",
@@ -1088,6 +1093,15 @@
           "type": "string",
           "default": "UTC",
           "description": "the IANA time zone a release hold's date is read in (\"America/Chicago\")"
+        },
+        "holdChecks": {
+          "type": "object",
+          "properties": {},
+          "patternProperties": {
+            "^_": {}
+          },
+          "additionalProperties": {},
+          "description": "named checks a hold line can wait on (\"Release hold: until check <name> passes\", or a Start hold): each name maps to {command, passLine, timeoutSeconds?}; the check passes when the command exits 0 and its last line of output is passLine, and anything else holds"
         },
         "releaseSource": {
           "type": "string",

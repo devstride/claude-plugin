@@ -72,8 +72,37 @@ q = subprocess.run([sys.executable, helper, "decide"], input=json.dumps({"items"
 say(q.returncode == 2 and "release/post-deploy" in q.stderr, "git: under merge-and-deploy the status is looked up as under cut-to-deploy", q.stdout + q.stderr)
 p = run(dict(req, productionRef="origin/nowhere"), cwd=repo)
 say(p.returncode == 2, "git: an unknown production ref refuses", p.stderr)
+# a named check runs for real, from the top folder of the repository, once however many items name it
+sub = os.path.join(repo, "sub"); os.makedirs(sub)
+with open(os.path.join(repo, "probe.sh"), "w") as f:
+    f.write("echo ran >> runs.log\necho looking\necho \"$PROBE_RESULT\"\n")
+checks = {"probe": {"command": "PROBE_RESULT=READY sh probe.sh", "passLine": "READY"},
+          "failing": {"command": "sh probe.sh; exit 3", "passLine": "READY"},
+          "slow": {"command": "sleep 5; echo READY", "passLine": "READY", "timeoutSeconds": 1},
+          "deep": {"command": "sh -c 'sleep 41.7'; echo READY", "passLine": "READY", "timeoutSeconds": 1},
+          "patient": {"command": "sleep 5; echo READY", "passLine": "READY", "timeoutSeconds": 60}}
+cfg = {"release": {"holdChecks": checks}}
+two = [{"number": "I20102", "description": "<p>Release hold: until check probe passes</p>"},
+       {"number": "I20103", "description": "<p>Release hold: until check probe passes</p>"}]
+p = run({"items": two, "config": cfg}, cwd=sub); out = json.loads(p.stdout) if p.returncode == 0 else {}
+runs = open(os.path.join(repo, "runs.log")).read().split() if os.path.exists(os.path.join(repo, "runs.log")) else []
+say(out.get("held") is False and len(runs) == 1 and "READY" in out["holds"][0]["reason"],
+    "check: a passing command lifts the hold, run once from the top folder", p.stdout + p.stderr + repr(runs))
+p = run({"items": [{"number": "I20102", "description": "<p>Release hold: until check failing passes</p>"}], "config": cfg}, cwd=repo)
+out = json.loads(p.stdout) if p.returncode == 0 else {}
+say(out.get("held") is True and "exited 3" in out["holds"][0]["reason"], "check: a failing command holds, saying how it ended", p.stdout + p.stderr)
+p = run({"items": [{"number": "I20102", "description": "<p>Release hold: until check slow passes</p>"}], "config": cfg}, cwd=repo)
+out = json.loads(p.stdout) if p.returncode == 0 else {}
+say(out.get("held") is True and "past 1 s" in out["holds"][0]["reason"], "check: a command past its time holds", p.stdout + p.stderr)
+p = run({"items": [{"number": "I20102", "description": "<p>Release hold: until check deep passes</p>"}], "config": cfg}, cwd=repo)
+pg = subprocess.run(["pgrep", "-f", "sleep 41.7"], capture_output=True, text=True); left = pg.stdout.split()
+say("past 1 s" in p.stdout and pg.returncode == 1 and not left, "check: past its time, everything the command started is stopped too", p.stdout + repr(left))
+p = run({"items": [{"number": "I20102", "description": "<p>Release hold: until check patient passes</p>"}], "config": cfg, "budgetSeconds": 2}, cwd=repo)
+out = json.loads(p.stdout) if p.returncode == 0 else {}
+say(out.get("held") is True and "past 1 s" in out["holds"][0]["reason"], "check: the caller's budget cuts a check's own longer time", p.stdout + p.stderr)
 PY
-)"
+)"; RC=$?
 echo "$OUT"
+[ "$RC" -eq 0 ] || { echo "release-holds: the test driver itself failed (exit $RC)"; exit 1; }
 FAILS=$(printf '%s\n' "$OUT" | grep -c '^FAIL')
 [ "$FAILS" -eq 0 ] || { echo "release-holds: $FAILS failed"; exit 1; }

@@ -184,7 +184,7 @@
  ],
  "scripts": {
   "skills/release/scripts/auto-start.py": "9a83be791406c48bc3d3446f73ab7141c837cc0536f2190f32c02608d6af2ecb",
-  "skills/release/scripts/backstop.py": "27a401967a8431f49f84e871bdde44074381018fc08bf4c8effbb70a558417a7",
+  "skills/release/scripts/backstop.py": "2afc00c6c530d163d486930e83e8d7488d83adba241544aafda4e8b6a4310f87",
   "skills/release/scripts/clearance-devstride.sh": "3241f033fff4c9673c7ca6b50d45f57c81859e356ac4134db82f4fc6683dc940",
   "skills/release/scripts/clearance-github.sh": "15937403aee205b251cd6aed18a1fb3238208e45ca9c9ff9a295abce4edef85f",
   "skills/release/scripts/clearance_core.py": "bfca50d2475e396b960ab86f9e4f4ee6c519c3b8c0d76db2b661a711de34725a",
