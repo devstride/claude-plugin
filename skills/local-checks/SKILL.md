@@ -9,7 +9,7 @@ Read `${CLAUDE_PLUGIN_ROOT}/skills/release/references/step-skills.md` first: the
 
 Arguments: $ARGUMENTS — one JSON object, the `local-checks@1` payload
 (`${CLAUDE_PLUGIN_ROOT}/schemas/step-contracts.json`): `item`, `profile`, `workingBase`, `route`,
-`oneOff`, `branch`, `previousProof` (its last proof, or null) and `reviewMoment`. **Read `${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/verification-receipts.md`
+`oneOff`, `branch`, `previousProof` (its last proof, or null), `reviewMoment` and `settings`. **Read `${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/verification-receipts.md`
 in full before the first command**: the receipt rules.
 
 ## Verdict
@@ -23,7 +23,8 @@ in full before the first command**: the receipt rules.
    (the review then takes the pull-request path, CI its gate).
 2. **The width**, decided here before anything runs. The profile's complete `storyVerify` gate
    runs once on the final story SHA, at the profile's width (`delivery-profiles.md`) unless
-   `profileOverrides.storyVerify` (`touched` | `full`) pins it, a train one-off too. **The full suite
+   `profileOverrides.storyVerify` (`touched` | `full`) pins it, a train one-off too;
+   `settings.storyVerify` widens it, never narrows it (said). **The full suite
    runs only where it is needed**: when a change is broad (the repository's own gate decides, where it
    does), and once in CI on the pull request that carries the work to the release source; never as a
    second pass after a passing gate. **Local suites are the gate** (`fastStoryMerges.requireLocalVerifyGreen`).

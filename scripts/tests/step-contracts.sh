@@ -735,7 +735,7 @@ check("the loop half points at the contracts half, and the Build loop reads the 
       and re.search(r"Read\s+`\$\{CLAUDE_PLUGIN_ROOT\}/%s` in full" % re.escape(reference),
                     open(os.path.join(root, "skills/build-item/SKILL.md"), encoding="utf-8").read()) is not None)
 SECTIONS = {reference: ["## Commands", "## A step's answer", "## Waiting and parked", "## Going back", "## Counting a step's re-issues", "## Stops", "## History", "## Heartbeat and ship intent", "## Resuming", "## Cited by"],
-            authoring: ["## What `start` refuses", "## What is reported", "## Payloads", "## Proofs",
+            authoring: ["## What `start` refuses", "## What is reported", "## Payloads", "## Step settings", "## Proofs",
                         "## satisfiedBy — one step standing in for another's proof", "## Cited by"]}
 check("every section of the reference before the split is in exactly one half",
       re.findall(r"^## .*$", text, re.M) == SECTIONS[reference] and re.findall(r"^## .*$", rules, re.M) == SECTIONS[authoring],
@@ -746,7 +746,7 @@ codes = ["bad-schema", "duplicate-step-id", "unknown-contract", "unknown-contrac
          "requires-not-after", "rewind-missing", "rewind-not-always", "required-not-always", "required-not-stop", "required-off", "skill-missing",
          "skill-dormant", "plugin-too-old", "repository-required",
          "unsupported-gate", "unsupported-when", "unsupported-source", "library-version", "unsupported-on-fail", "credential-in-definition",
-         "bad-condition", "unsupported-checkpoint", "gate-needs-item"]
+         "bad-condition", "unsupported-checkpoint", "gate-needs-item", "unknown-setting", "bad-setting", "unknown-runner"]
 source = open(os.path.join(root, "skills/run-workflow/scripts/workflow.py"), encoding="utf-8").read()
 check("every validation code is in the runner and in the contracts half", all('"%s"' % c in source and "`%s`" % c in rules for c in codes),
       [c for c in codes if '"%s"' % c not in source or "`%s`" % c not in rules])

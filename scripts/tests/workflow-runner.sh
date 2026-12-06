@@ -2030,9 +2030,11 @@ def section_static():
     check("the runner imports no network module", not set(imported) & {"socket", "http", "urllib", "ssl", "ftplib", "smtplib", "xmlrpc", "asyncio", "requests"}
           and not re.search(r"\b(socket|urllib|http\.client|ssl|requests)\b", source))
     helpers = re.findall(r'for name in \(([^)]*)\):\n\s+spec = importlib\.util\.spec_from_file_location', source)
-    check("the three helpers, the library skill cache, the branch matcher, the DevStride connection and the conversation reader are loaded by file path, and nothing else is",
-          helpers == ['"workflow_report", "claim_record", "session_stop"'] and source.count("spec_from_file_location") == 5
+    check("the three helpers, the library skill cache, the branch matcher, the DevStride connection, the conversation reader and "
+          "the approved runners' reader are loaded by file path, and nothing else is",
+          helpers == ['"workflow_report", "claim_record", "session_stop"'] and source.count("spec_from_file_location") == 6
           and 'spec_from_file_location("library_skill", LIBRARY_PATH)' in source
+          and 'spec_from_file_location("step_runner", os.path.join(HERE, "step_runner.py"))' in source
           and 'spec_from_file_location("run_conversation", os.path.join(HERE, "run_conversation.py"))' in source
           and 'spec_from_file_location("routing", path)' in source and "__import__" not in source
           and len(re.findall(r'spec_from_file_location\("devstride_connection", ', source)) == 1, helpers)

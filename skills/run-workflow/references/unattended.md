@@ -24,7 +24,7 @@ A definition's optional top-level block. The step runner ignores it; the launche
 
 | Key | Required | Meaning |
 |---|---|---|
-| `allowedTools` | yes | 1 to 200 Claude Code allow rules, passed as written. `${CLAUDE_PLUGIN_ROOT}` stands for the plugin folder: a rule naming it is given twice when the folder is a link, as given and resolved. A rule is 1 to 300 characters, never starts with `-`, and holds no control character. |
+| `allowedTools` | yes | 1 to 200 Claude Code allow rules, passed as written, plus the plugin folder's read rule (`Read(/${CLAUDE_PLUGIN_ROOT}/**)`), which the launcher always adds so a session never stops to ask to read its own step instructions. `${CLAUDE_PLUGIN_ROOT}` stands for the plugin folder: a rule naming it is given twice when the folder is a link, as given and resolved. A rule is 1 to 300 characters, never starts with `-`, and holds no control character. |
 | `maxTurns` | yes | The turn limit, a whole number of at least 1. |
 | `maxBudgetUsd` | yes | The spend limit in whole dollars, at least 1. |
 | `maxMinutes` | yes | The time limit in minutes from the session's start, at least 1. |

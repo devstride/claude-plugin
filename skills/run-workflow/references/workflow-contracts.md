@@ -44,7 +44,12 @@ answer `rewind:<contract>`, which names another catalog contract, has no such st
 `skill-dormant` (a step runs what the catalog lists under `dormantSkills`, a built-in skill or the
 reserved reference `gate` or `checkpoint`: it ships but is not switched on, and only a `start` with
 `rehearsal` true runs it, whoever handed the definition over), `skill-missing` (a step names
-a skill this plugin does not have) and `repository-required` (a contract bound to the tree, the patch or the
+a skill this plugin does not have), `unknown-setting` and `bad-setting` (a step's `settings` names a
+setting its contract does not declare, or a value that setting does not list: Step settings, below),
+`unknown-runner` (a `command` or `agent` step names a runner the repository's `workflowRunners`
+does not approve as that kind; `unsupported-source` when the step is not a team's own, `custom@1`,
+or names a version, which an approved runner never has)
+and `repository-required` (a contract bound to the tree, the patch or the
 story, outside a git work tree). Required steps come only from each contract's `requires` list in
 the catalog, plus the `neverOptional` marks, so a renamed or re-sourced step is covered whatever
 skill runs it: a workflow can replace a required step, never drop, weaken or move it. A step that is
@@ -84,7 +89,23 @@ its last accepted pass (`passedProof`, `passedResult`: null until one; a `passed
 this checkout cannot read is handed as null, with `passedUnreadable` true, never as a baseline), or
 the commit it was issued on (`head`). A trailing `?`
 makes a path optional (null when missing). The runner then adds two reserved keys, `step` (the
-issued step's id) and `contract` (its contract).
+issued step's id) and `contract` (its contract), and a third, `settings`, only when the workflow
+set any on the step.
+
+## Step settings
+
+The catalog's `stepSettings` gives a contract its settings, each a name, a summary and its values,
+listed from the least to the most strict (beside the contracts, so a new setting is never a new
+contract version) (the local checks' `storyVerify`, `touched` or `full`; the risk check's `fixFloor`,
+`p1-security`, `likely-important` or `all-confirmed`). A workflow sets them per step (`settings`,
+a name mapped to one of its values); `start` refuses a name the contract does not declare
+(`unknown-setting`) and a value it does not list (`bad-setting`), and DevStride's editor refuses
+both before publishing. No value goes below the repository's own (its profile and
+`profileOverrides`): the local checks widen to a workflow's `full`, never narrow, and say when they
+ignored a narrower one; the risk check fixes what either fix floor requires (the floors are not one
+scale: `p1-security` fixes every security finding, `likely-important` every likely, material one).
+So no setting turns off or narrows a check the repository requires. An older plugin ignores `settings`,
+which leaves each step at the repository's own, never below it.
 
 ## Proofs
 

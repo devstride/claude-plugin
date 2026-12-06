@@ -77,7 +77,7 @@
                   "required": ["source", "ref", "version"],
                   "additionalProperties": true,
                   "properties": {
-                    "source": { "enum": ["builtin", "library", "repo", "off"] },
+                    "source": { "enum": ["builtin", "library", "repo", "off", "command", "agent"], "description": "builtin: a skill this plugin ships; library: a pinned skill from the organization's library; repo: a committed skill file; off: the step is switched off; command or agent: only on a team's own step (custom@1), a command or another agent the repository approves by name (ref) in workflowRunners." },
                     "ref": { "type": ["string", "null"] },
                     "version": { "type": ["integer", "string", "null"] }
                   }
@@ -90,6 +90,13 @@
                     "mode": { "enum": ["always", "condition", "manual"] },
                     "condition": {"type": ["string", "null"], "maxLength": 200, "pattern": "^!?(?:review-path:(?:fast|pull-request)|(?:item-tag|item-work-type):[^\\s\\x00-\\x1f\\x7f](?:[^\\x00-\\x1f\\x7f]*[^\\s\\x00-\\x1f\\x7f])?|touches:[^\\s\\x00-\\x1f\\x7f]+|has-repository|step-verdict:[a-z0-9][a-z0-9-]*:[A-Z][A-Z0-9 -]*)$", "description": "null unless the mode is condition. One predicate, optionally after one ! (NOT): review-path:fast or review-path:pull-request; item-tag:<name> or item-work-type:<name> (1 to 100 characters); touches:<glob> (1 to 150 characters, no date token, no trailing [-n]); has-repository; step-verdict:<earlier step id>:<VERDICT WORD>. No and, or or free text. The pattern documents the shape; the length limits per predicate, the date-token rule and the step-verdict checks are the runner's and DevStride's (schemas/when-condition-fixtures.json lists the cases)."}
                   }
+                },
+                "settings": {
+                  "type": "object",
+                  "maxProperties": 10,
+                  "propertyNames": { "pattern": "^[a-z][A-Za-z0-9]{0,31}$" },
+                  "additionalProperties": { "type": "string", "minLength": 1, "maxLength": 100 },
+                  "description": "Optional: how this step behaves, from the settings its contract has in schemas/step-contracts.json (stepSettings), each one of that setting's values. A name the contract does not declare, or a value it does not list, is refused. No value goes below the repository's own: the local checks only widen, and the risk check fixes what either fix floor requires, so no setting lowers a check the repository requires."
                 },
                 "onFail": { "enum": ["stop", "continue"], "description": "continue: a failure is recorded and shown, and the run goes on; never on a gate or a required step. On a checkpoint, continue means the run does not wait for the person." },
                 "answerers": {

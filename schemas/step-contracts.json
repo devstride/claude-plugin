@@ -4300,5 +4300,26 @@
       "summary": "A step's failure is shown and the workflow carries on (onFail continue).",
       "since": "4.10.0"
     }
+  },
+  "stepSettings": {
+    "local-checks@1": {
+      "storyVerify": {
+        "summary": "How wide the story's local gate runs: the checks the change touches, or the full suite. The repository's own width wins when it is wider.",
+        "values": [
+          "touched",
+          "full"
+        ]
+      }
+    },
+    "risk-check@1": {
+      "fixFloor": {
+        "summary": "Which verified findings below the always-fixed floor are fixed now, on top of the repository's own floor: what either requires is fixed.",
+        "values": [
+          "p1-security",
+          "likely-important",
+          "all-confirmed"
+        ]
+      }
+    }
   }
 }

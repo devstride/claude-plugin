@@ -375,12 +375,18 @@ def judge_match(match, trigger, report):
     return None, (definition, match)
 
 
+# Every unattended session may read the plugin's own folder, whatever its workflow lists: its step
+# instructions and their references live there, and a read it must ask for stops a run nobody watches.
+PLUGIN_READ = "Read(/${CLAUDE_PLUGIN_ROOT}/**)"
+
+
 def tool_list(block):
     """The block's rules, with the plugin folder put in: each rule naming it once as the path is
-    given and, when the resolved path differs, once more resolved."""
+    given and, when the resolved path differs, once more resolved. The plugin folder's read rule
+    is always among them."""
     given, real = PLUGIN_ROOT, os.path.realpath(PLUGIN_ROOT)
     tools = []
-    for rule in block["allowedTools"]:
+    for rule in list(block["allowedTools"]) + [PLUGIN_READ]:
         for root in ([given, real] if "${CLAUDE_PLUGIN_ROOT}" in rule and real != given else [given]):
             filled = rule.replace("${CLAUDE_PLUGIN_ROOT}", root)
             if filled not in tools:

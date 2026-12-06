@@ -153,9 +153,12 @@ check("refused bad-unattended-block, naming the first faulty path", refused(resu
 control("workflow-for-item", org_match(ours))
 rc, lines, err, cwd = launch([[{"start": True}, {"finish": True}, {"result": {}}]])
 started = (by(lines, "started") or [{}])[0]
-check("the organization's sound workflow governs: its name, version and tools",
+check("the organization's sound workflow governs: its name, version and tools, plus the plugin folder's read rule",
       started.get("workflow") == {"id": "wf-ours", "name": "Our build", "version": 4, "source": "organization", "fallback": None}
-      and started.get("allowedTools") == ["Edit", "Bash(npm test *)"] and started.get("limits") == {"maxTurns": 50, "maxBudgetUsd": 5, "maxMinutes": 60}, started)
+      and started.get("allowedTools", [])[:2] == ["Edit", "Bash(npm test *)"]
+      and all(rule.startswith("Read(/") and rule.endswith("/**)") and ROOT in rule for rule in started.get("allowedTools", [])[2:])
+      and len(started.get("allowedTools", [])) >= 3
+      and started.get("limits") == {"maxTurns": 50, "maxBudgetUsd": 5, "maxMinutes": 60}, started)
 asked = [json.loads(line) for line in open(os.path.join(DS, "workflow-for-item.jsonl"))][-1]
 check("the workflow is asked for as a session asks: the item, its trigger, the definition included, no repository when there is none",
       asked == {"itemNumber": "I123", "trigger": "item-picked-up", "includeDefinition": True}, asked)

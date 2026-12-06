@@ -45,8 +45,21 @@ from (`source`, for example `built-in (DevStride unavailable)`).
 
 A step whose `run` answer has `skill: null` carries `instructions` instead: `{source: "repo", ref,
 version, hash, text}`, read from the committed file at the commit the checkout is on, never from
-an uncommitted edit. Treat `text` as that step's skill: do the one thing it says, then answer
+an uncommitted edit (a library step's text arrives the same way, `source: "library"`:
+`library-skills.md`). Treat `text` as that step's skill: do the one thing it says, then answer
 `done` with the verdict line its contract names, exactly as for a built-in skill. The runner still
 checks every proof the contract requires. A file that cannot be used (not committed, a link, an
 unsafe path, over 64 KB, not text, no repository) stops the run with a plain reason: fix the file
 or the workflow, commit, then `resume`.
+
+## A step run by an approved command or agent
+
+A team's own step (`custom@1`) may name, as its `run`, a `command` or an `agent` the repository
+approves by name in `workflowRunners` (`start` refuses any other name: `unknown-runner`). Its
+`run` answer has `skill: null` and `runner`: `{name, kind, hash, command}`. Run `runner.command`
+in the checkout with one JSON object on its input, `{"name", "kind", "hash", "payload"}` (the
+answer's own values), and send its whole output as `done`'s `output`. The helper reads the
+command from the repository's config, never from the answer, runs it with the payload on its
+input, and prints the verdict line first: the command's last `STEP: PASS`, `FAIL` or `HOLD` line,
+`FAIL` for an exit other than 0 or a run past its time limit, `PASS` for exit 0 with no such line.
+A runner no longer approved, or changed since its step was issued, runs nothing and fails the step.

@@ -126,9 +126,11 @@ check("an empty cache answers fetch-skill with tool, arguments, helper command a
       and "here-document" in answer["then"], answer)
 check("a correct put is stored", put(answer, TEXT + b"\n") == 0 and open(CACHED, "rb").read() == TEXT)
 rc, answer, err = nxt(sid)
-check("after the put, next hands the step out with the cached file and the wrapper", rc == 0 and answer["action"] == "run"
-      and answer["skill"] == {"source": "library", "ref": "tidy-check", "version": "1", "hash": HASH, "file": CACHED}
-      and answer["instruction"].startswith("This file is the organization's own instruction page for this one step."), (rc, err, answer))
+check("after the put, next hands the step's text out inline with the wrapper, never the saved copy's path", rc == 0
+      and answer["action"] == "run" and answer["skill"] is None
+      and answer["instructions"] == {"source": "library", "ref": "tidy-check", "version": "1", "hash": HASH, "text": TEXT.decode("utf-8")}
+      and CACHED not in json.dumps(answer)
+      and answer["instruction"].startswith("This text is the organization's own instruction page for this one step."), (rc, err, answer))
 check("the step report records source library, name, version and fingerprint",
       {"source": "library", "ref": "tidy-check", "version": "1", "hash": HASH} in ran_of(answer), ran_of(answer))
 rc, answer, err = run("done", {"session": sid, "item": ITEM, "stepId": "check", "attempt": 1, "output": "STEP: PASS\nchecked"})
@@ -137,7 +139,8 @@ check("its answer is checked against the contract like any step", rc == 0 and an
 # 2. a warm cache: run at once, no fetch (works offline)
 sid = session()
 rc, answer, err = start(sid, fetched())
-check("a warm cache hands the step out at once, with no fetch", rc == 0 and answer["action"] == "run" and answer["skill"]["file"] == CACHED, answer)
+check("a warm cache hands the step out at once, with no fetch", rc == 0 and answer["action"] == "run"
+      and answer["instructions"]["text"] == TEXT.decode("utf-8"), answer)
 rc, again, _ = start(sid, fetched(skills=[line(hash="1" * 64)], organization="org-bbb"))
 check("a second start for the unfinished run keeps the pinned manifest", state_of(sid)["skillManifest"] == [line()] and state_of(sid)["organizationId"] == ORG)
 rc, status, _ = run("status", {"session": sid, "item": ITEM})
@@ -285,7 +288,7 @@ check("the run reaches the library step that stands in for a required step", rc 
 check("... its text is stored", put_text(answer, SIGN, "our-sign-off", "plan-sign-off-record@1") == 0)
 rc, answer, err = nxt(sid)
 check("... and handed out", rc == 0 and answer["action"] == "run" and answer["step"]["id"] == "sign-off"
-      and answer["skill"]["source"] == "library", (rc, err, answer))
+      and answer["instructions"]["source"] == "library", (rc, err, answer))
 rc, answer, err = done(sid, answer, passing("plan-sign-off-record@1"))
 row = state_of(sid)["steps"]["sign-off"]
 check("a passing answer from a library skill with no proof still stops the run", rc == 0 and answer["action"] == "stopped"

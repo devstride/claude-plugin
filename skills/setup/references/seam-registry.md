@@ -6,7 +6,7 @@ load: contract
 Generated from `schemas/seam-registry.json` by `scripts/build-config-schema.py --write`;
 never edit it by hand. The same registry generates `schemas/ds-config.schema.json`, which
 `${CLAUDE_PLUGIN_ROOT}/skills/doctor/scripts/validate-config.py` checks a repository's
-`.claude/ds-config.json` against. Schema version: 6.8.1.
+`.claude/ds-config.json` against. Schema version: 6.9.0.
 
 A key written `a[].b` is the field `b` of each entry in the array `a`. `since` is the first
 release that carries the key, `pre-registry` for every key older than the registry, and
@@ -234,6 +234,10 @@ starting with `_` and `$schema` are never reported as unknown.
 | `workflows` | object, null | — | — | the one switch for what a workflow run tells DevStride. On (the key absent, or an object): before a run starts the agent asks DevStride which workflow applies to the item (`get_workflow_for_item`), at an approval gate it asks a person through `request_workflow_gate` and reads the answer once through `get_workflow_gate`, and the step runner keeps the run's history, one event for each thing that happens, and sends it itself with the machine's own DevStride key, so the agent forwards nothing. null switches both off for the repository, and the machine variable DEVSTRIDE_WORKFLOWS=0 for one machine: nothing is asked, kept or sent, and every run uses the built-in workflow. Sending never stops a step: history DevStride cannot take yet waits in a file beside the run's state and goes later | 4.1.0 |
 | `workflows.provider` | any | — | — | **Deprecated (warn):** ignored: the step runner sends a run's history itself, with the machine's own DevStride key; remove it | 4.1.0 |
 | `workflows.commands` | any | — | — | **Deprecated (warn):** ignored: no report command is run any more, the step runner sends a run's history itself; remove it | 4.1.0 |
+| `workflowRunners` | object | each value any | — | the commands and other agents a workflow's own steps (custom@1) may be run by, each a name mapped to `kind` (command or agent), `command` (the text run in the checkout's top folder, the step's payload as JSON on its input; its last `STEP: PASS`, `FAIL` or `HOLD` line decides, a non-zero exit fails), `timeoutSeconds` (1 to 3600, default 600) and an optional `summary`. A workflow names a runner, never a command: a name not listed here, or listed with the other kind, is refused when the run starts. Absent: no step runs a command or an agent | 6.9.0 |
+| `agentModels` | object | — | — | the model and effort each kind of step agent runs on, for every workflow run in the repository: `routine` (the steps that follow a set procedure) and `judgement` (the late steps that weigh evidence or write for a person). Absent: the step agents' own defaults (a smaller model for routine steps, the session's own for judgement). The runner hands the choice to the driver on each step it starts an agent for, and records the model and effort each step's `done` reports | 6.9.0 |
+| `agentModels.routine` | object | each value any | — | the routine step agent's `model` (a model name the agent tool accepts, such as sonnet or haiku) and `effort` (low, medium, high, xhigh or max); either may be left out | 6.9.0 |
+| `agentModels.judgement` | object | each value any | — | the judgement step agent's `model` and `effort`, as for routine | 6.9.0 |
 | `consequenceNotices` | object | — | — | the notice build-item posts on an item whose change could add billable infrastructure, remove something callers use, remove someone's access or break a published interface; absent means on, with the four default categories, notifying the item's author | 3.41.0 |
 | `consequenceNotices.enabled` | boolean | — | `true` | false posts no notice and repeats none | 3.41.0 |
 | `consequenceNotices.notify` | string[] | — |  | DevStride users (name, username or email) mentioned on every notice beside the item's author | 3.41.0 |

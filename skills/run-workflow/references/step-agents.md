@@ -26,21 +26,25 @@ with one JSON object on stdin (a file, never inside quotes), run in the
 checkout. Exit 0 is an answer. Exit 2 is a refusal, one line `workflow: <code>: <message>`: act on
 it as the entry skill says, else say it and stop. Exit 1: say its line and stop, never retrying.
 `start`, `resume` and `status` as the entry skill says; every other command carries the `runId`:
-`next`; `done` with `stepId`, `attempt` and `output`, the step's whole final answer; and `wait`.
+`next`; `done` with `stepId`, `attempt` and `output`, the step's whole final answer, plus `model`
+and `effort` when the one running the step knows them (its own model's name, and the effort it was
+started at), which the runner records as what ran the step; and `wait`.
 
 **Answers.** Every answer carries `runId`. The runner sends the run's history itself: forward nothing. An answer may carry `say`, one line to say to the person once.
 `decided` lists the steps the runner answered from the config with no model turn, each with its
 verdict: name them in the next progress line, in plain words. The action is one of:
 
 - **`run`**: `step`, `skill`, `payload`, `argument`, `heartbeat` and `agent`, which says where it
-  runs:
-  - **`routine`**: start the `devstride:workflow-steps` agent (a smaller model) through the Agent
+  runs, and, when the repository chose one for that agent (`agentModels`), `model`: its `model`
+  and `effort`, passed to the Agent tool as its `model` and `effort` when starting it (a word the
+  tool does not take is left out, said once):
+  - **`routine`**: start the `devstride:workflow-steps` agent (a smaller model, unless `agentModels` names one) through the Agent
     tool and wait for it, running nothing of the run meanwhile (in the foreground: pass
     `run_in_background: false`, as some hosts default to the background; one moved there anyway:
     arm the stall timer below). It runs this step and each routine step after it.
   - **`judgement`**: the same, with the `devstride:workflow-judgement` agent (the session's own
     model). It runs this step and each `judgement` step after it; the routine ones between go
-    back to the smaller model.
+    back to the routine agent.
   - **`conversation`** (a review, a merge that may need its conflicts resolved, the owner's
     go-ahead, a step that writes what this conversation approved, talks with the person or starts
     agents of its own, a repository's own step): run it here, exactly as steps 2 and 3 of "The
@@ -61,7 +65,7 @@ stop after: <a step id the entry skill must act after, or none>
 ```
 
 The agent's answer ends with one fenced `json` block: the runner's latest answer: for a `run`,
-only `action`, `runId`, `step` and `agent`. A `routine` or `judgement` run starts that agent; a `conversation`
+only `action`, `runId`, `step`, `agent` and `model` (when the answer has one). A `routine` or `judgement` run starts that agent, with that `model`; a `conversation`
 run is fetched with `next` first, so its payload and argument come from the runner, never from an
 agent's copy. Act on any other answer exactly as on the runner's own, showing the evidence lines
 the agent quoted for a step that stopped to ask, and any recap it quoted. A line `say: <text>` above the block is a `say` the runner handed the agent
@@ -114,7 +118,7 @@ steps). Read the whole of this section; nothing above it is yours.
    (`${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/ship-intent.md`). Invoke the named skill
    through the Skill tool with `argument` unchanged (plus ` answer: <it>` when the payload carries
    a person's `answer` and the argument does not); `skill` null → follow `instructions.text` as
-   that skill. A step that waits inside itself, or runs a command expected to take more than a few
+   that skill, or, for a `runner`, run it as `fetching-the-workflow.md` says. A step that waits inside itself, or runs a command expected to take more than a few
    minutes or that the tool moved to the background, is reported with `wait` (`runId`, `stepId`,
    `attempt`, a one-line `reason`) once that wait or command is under way, never before it, so the
    driver can tell it from a stuck one: a command held at a prompt never starts, and its step
@@ -126,7 +130,9 @@ steps). Read the whole of this section; nothing above it is yours.
    you, and you finish the step then. Either way **never a loop, a `sleep` or a search of the
    process list to wait**, only a command's end is followed by `done`, and nothing you started is
    left running when the step is recorded.
-3. **`done`** with `runId`, `stepId`, `attempt` and `output`, the skill's WHOLE final answer. Its result
+3. **`done`** with `runId`, `stepId`, `attempt` and `output`, the skill's WHOLE final answer, and
+   `model` and `effort` when you know what you run on (your model's name as your instructions give
+   it, the effort you were started at; leave out what you do not know). Its result
    block holds every field the contract's `result` requires, as the type it names (a missing or
    mistyped field fails the step): read that entry of `${CLAUDE_PLUGIN_ROOT}/schemas/step-contracts.json`
    with one `python3` line, never the whole file. Forward no history to DevStride for a step: the

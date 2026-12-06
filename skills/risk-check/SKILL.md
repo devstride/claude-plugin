@@ -9,13 +9,13 @@ Read `${CLAUDE_PLUGIN_ROOT}/skills/release/references/step-skills.md` first: the
 
 Arguments: $ARGUMENTS — one JSON object, the `risk-check@1` payload
 (`${CLAUDE_PLUGIN_ROOT}/schemas/step-contracts.json`): `item`, `profile`, `reviewMoment`,
-`workingBase`, `build`, `answer` (a person's reply), and
-`previousProof` and `previousResult` (its last ACCEPTED screen; null: a full screen) and
-`baselineUnreadable` (true: screen in full). **Read
+`workingBase`, `build`, `answer` (a person's reply),
+`previousProof` and `previousResult` (its last ACCEPTED screen; null: a full screen),
+`baselineUnreadable` (true: screen in full) and `settings`. **Read
 `${CLAUDE_PLUGIN_ROOT}/skills/risk-check/references/story-risk-check.md` in full before
-inspecting the diff**: every rule below is spelled there. Then load, once per story and after a
-compaction, what it applies: config's `conventionsDoc` (binding) and `lessonsDoc` (fallback
-`.claude/ds-lessons.md`, advisory), and, before choosing a verifier's model or effort,
+inspecting the diff**: every rule below is spelled there. Then load once per story (and after a
+compaction): config's `conventionsDoc` (binding) and `lessonsDoc` (fallback
+`.claude/ds-lessons.md`, advisory), and, for a verifier's model or effort,
 `${CLAUDE_PLUGIN_ROOT}/skills/ultracode-build/references/engineering-economy.md`.
 
 ## Verdict
@@ -34,7 +34,7 @@ compaction, what it applies: config's `conventionsDoc` (binding) and `lessonsDoc
    boundary); each matching `review.mandatoryLenses` entry → its own verifier, routine diff too.
 4. A configured `review.localAssistCommand` may add one read-only, advisory call.
 5. Fix every verified P1 or serious P2 and re-verify with the cumulative ledger, no numeric cap;
-   then apply the profile's `fixFloor`. A stall → `BLOCKED`, for a person.
+   then the profile's `fixFloor` (`settings.fixFloor` adds to it). A stall → `BLOCKED`.
 6. Nothing unaccounted for: each unfixed finding deferred with a home, untracked, or dismissed
    with its reason.
 7. A genuinely ambiguous risky finding → `NEEDS DECISION` with the question and your

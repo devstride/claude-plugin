@@ -14,7 +14,10 @@ and the review. Invoked by the Build workflow, or by hand after `ultracode-build
   human help (`RISK CHECK: BLOCKED`).
 - **Config wins**: `review.localAssistCommand`, `review.mandatoryLenses`, `commitConventions`,
   `generated.*`, `profile` and `profileOverrides` come from `.claude/ds-config.json`; the profile's
-  `fixFloor` from `${CLAUDE_PLUGIN_ROOT}/skills/plan/references/delivery-profiles.md`, as passed.
+  `fixFloor` from `${CLAUDE_PLUGIN_ROOT}/skills/plan/references/delivery-profiles.md`, as passed. A
+  workflow's `settings.fixFloor` in the payload adds to that floor, never replaces it: fix what either
+  floor requires (they are not one scale: `p1-security` fixes every security finding, likely or not,
+  `likely-important` every likely and material one; `all-confirmed` covers both), and say so.
 
 ## The check
 

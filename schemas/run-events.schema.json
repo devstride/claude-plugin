@@ -78,10 +78,12 @@
       "type": ["object", "null"],
       "required": ["source"],
       "properties": {
-        "source": { "enum": ["builtin", "library", "repo", "off"] },
+        "source": { "enum": ["builtin", "library", "repo", "off", "command", "agent"] },
         "ref": { "type": ["string", "null"], "maxLength": 200 },
         "version": { "type": ["string", "null"], "maxLength": 200 },
-        "hash": { "type": ["string", "null"], "maxLength": 200 }
+        "hash": { "type": ["string", "null"], "maxLength": 200 },
+        "model": { "type": "string", "maxLength": 100, "description": "The model the step ran on, as the agent that ran it reported it." },
+        "effort": { "enum": ["low", "medium", "high", "xhigh", "max"], "description": "The effort the step ran at, as reported." }
       }
     },
     "evidence": { "type": "array", "maxItems": 40, "items": { "type": "string", "minLength": 1, "maxLength": 1000 } },
@@ -173,6 +175,7 @@
         "result": { "type": ["object", "null"] },
         "proof": { "type": ["object", "null"] },
         "recordsOutcome": { "type": ["string", "null"], "maxLength": 32 },
+        "ran": { "$ref": "#/$defs/ran" },
         "fault": { "$ref": "#/$defs/nullableLine" },
         "checks": {
           "type": "object",

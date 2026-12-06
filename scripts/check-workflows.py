@@ -22,7 +22,7 @@ PAIRING = ({"properties": {"startsWhen": {"const": "children-complete"}}, "requi
            {"properties": {"endsBy": {"enum": ["ship", "hand-up"]}}},
            {"properties": {"endsBy": {"const": None}}})
 KINDS = ["step", "gate"]
-RUN_SOURCES = ["builtin", "library", "repo", "off"]
+RUN_SOURCES = ["builtin", "library", "repo", "off", "command", "agent"]
 WHEN_MODES = ["always", "condition", "manual"]
 # A built-in workflow's conditions: the closed list. An organization's workflow may use the whole
 # grammar (skills/run-workflow/references/conditions.md), which the schema's pattern documents and
@@ -168,6 +168,8 @@ def check_definition(name, document, plugin_version, helper, block_rule=None):
                     fault(at + ".run.ref", "must be text or null")
                 elif run["source"] != "off" and not run["ref"]:
                     fault(at + ".run.ref", "must name what runs the step unless the source is off")
+                elif run["source"] in ("command", "agent"):
+                    fault(at + ".run.source", "a built-in workflow runs no repository's approved command or agent")
                 if "version" not in run or not (run["version"] is None or isinstance(run["version"], str) or whole(run["version"])):
                     fault(at + ".run.version", "must be a whole number, text or null")
             when = step.get("when")
