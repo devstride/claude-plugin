@@ -43,6 +43,31 @@ for path in "../escape.json" "/abs.json" "a/../../b" "" "a//b" "./a"; do
 done
 [ ! -e "$COMMON/escape.json" ] && ok "nothing is written outside the folder" || bad "escaped"
 
+for path in "reviews/local-full/record.json" "reviews/local-full/x.md" "verification/abc.md" "verification/ABC.json" \
+            "settings.json" "reviews/.hidden.md" "session/x.json" "verification/abc.json/x"; do
+  err="$(cd "$WORK/repo" && python3 "$STORE" write "$path" < "$WORK/in.json" 2>&1 >/dev/null)"; rc=$?
+  [ $rc -eq 2 ] && case "$err" in git_store:*) true ;; *) false ;; esac \
+    && ok "refuses $path: only a receipt or a ledger is stored" || bad "name $path (rc=$rc)"
+done
+mkdir -p "$COMMON/devstride/reviews/local-full"; printf 'settled\n' > "$COMMON/devstride/reviews/local-full/r.json"
+(cd "$WORK/repo" && python3 "$STORE" delete reviews/local-full/r.json >/dev/null 2>&1); rc=$?
+[ $rc -eq 2 ] && [ -f "$COMMON/devstride/reviews/local-full/r.json" ] && ok "a settled review record is never deleted" \
+  || bad "deleted a settled record (rc=$rc)"
+
+mkdir -p "$WORK/elsewhere"
+mv "$COMMON/devstride/verification" "$WORK/verification-kept" && ln -s "$WORK/elsewhere" "$COMMON/devstride/verification"
+(cd "$WORK/repo" && python3 "$STORE" write verification/abc.json < "$WORK/in.json" >/dev/null 2>&1); rc=$?
+[ $rc -eq 2 ] && [ ! -e "$WORK/elsewhere/abc.json" ] && ok "a linked folder on the way is refused, and nothing is written through it" \
+  || bad "followed a linked folder (rc=$rc)"
+rm "$COMMON/devstride/verification" && mv "$WORK/verification-kept" "$COMMON/devstride/verification"
+printf 'outside\n' > "$WORK/elsewhere/target.md"
+ln -s "$WORK/elsewhere/target.md" "$COMMON/devstride/reviews/linked.md"
+(cd "$WORK/repo" && python3 "$STORE" write reviews/linked.md < "$WORK/in.json" >/dev/null 2>&1); rc=$?
+[ $rc -eq 2 ] && [ "$(cat "$WORK/elsewhere/target.md")" = "outside" ] && ok "a linked file is refused, and what it points at is untouched" \
+  || bad "wrote through a linked file (rc=$rc)"
+(cd "$WORK/repo" && python3 "$STORE" delete reviews/linked.md >/dev/null 2>&1); rc=$?
+[ $rc -eq 2 ] && [ -L "$COMMON/devstride/reviews/linked.md" ] && ok "delete refuses a linked file too" || bad "delete link (rc=$rc)"
+
 mkdir -p "$WORK/plain"
 (cd "$WORK/plain" && python3 "$STORE" write a.json < "$WORK/in.json" >/dev/null 2>&1); rc=$?
 [ $rc -eq 2 ] && ok "outside a repository: exit 2" || bad "outside a repository (rc=$rc)"

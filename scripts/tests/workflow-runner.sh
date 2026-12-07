@@ -2101,18 +2101,28 @@ def section_static():
     check("the runner imports no network module", not set(imported) & {"socket", "http", "urllib", "ssl", "ftplib", "smtplib", "xmlrpc", "asyncio", "requests"}
           and not re.search(r"\b(socket|urllib|http\.client|ssl|requests)\b", source))
     helpers = re.findall(r'for name in \(([^)]*)\):\n\s+spec = importlib\.util\.spec_from_file_location', source)
-    check("the three helpers, the library skill cache, the branch matcher, the DevStride connection, the conversation reader and "
-          "the approved runners' reader are loaded by file path, and nothing else is",
-          helpers == ['"workflow_report", "claim_record", "session_stop"'] and source.count("spec_from_file_location") == 6
+    check("the three helpers, the library skill cache, the branch matcher, the DevStride connection, the conversation reader, "
+          "the approved runners' reader and the step engine's client are loaded by file path, and nothing else is",
+          helpers == ['"workflow_report", "claim_record", "session_stop"'] and source.count("spec_from_file_location") == 7
           and 'spec_from_file_location("library_skill", LIBRARY_PATH)' in source
           and 'spec_from_file_location("step_runner", os.path.join(HERE, "step_runner.py"))' in source
           and 'spec_from_file_location("run_conversation", os.path.join(HERE, "run_conversation.py"))' in source
+          and 'spec_from_file_location("workflow_engine", os.path.join(HERE, "workflow_engine.py"))' in source
           and 'spec_from_file_location("routing", path)' in source and "__import__" not in source
           and len(re.findall(r'spec_from_file_location\("devstride_connection", ', source)) == 1, helpers)
     sends = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "call_tool"]
     check("one place calls DevStride, through the connection helper, once and inside a time limit",
           len(sends) == 1 and ast.get_source_segment(source, sends[0]) == 'module.call_tool(tool, arguments, key, timeout=seconds, attempts=1)'
           and module_constant(tree, "SEND_SECONDS") == 5, [ast.get_source_segment(source, n) for n in sends])
+    # A run DevStride hands out (workflow_engine.py) makes its worker calls in one place too, one
+    # attempt each inside a time limit, tried again only while DevStride cannot be reached.
+    engine_source = open(os.path.join(ROOT, "skills/run-workflow/scripts/workflow_engine.py")).read()
+    engine_tree = ast.parse(engine_source)
+    engine_sends = [n for n in ast.walk(engine_tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "call_tool"]
+    check("the step engine's calls go through the connection helper in one place, once and inside a time limit",
+          len(engine_sends) == 1 and ast.get_source_segment(engine_source, engine_sends[0]) == 'module.call_tool(tool, arguments, key, timeout=CALL_SECONDS, attempts=1)'
+          and module_constant(engine_tree, "CALL_SECONDS") == 20 and "subprocess" not in engine_source,
+          [ast.get_source_segment(engine_source, n) for n in engine_sends])
     started = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and isinstance(n.func.value, ast.Name) and n.func.value.id == "subprocess"]
     check("one place starts a process, and it starts git, never in literal-pathspec mode", len(started) == 1 and started[0].func.attr == "run" and ast.get_source_segment(source, started[0].args[0]).startswith('["git", "-C", cwd, "--no-literal-pathspecs"]')
           and "os.system" not in source and "os.popen" not in source and "os.exec" not in source and "os.spawn" not in source, len(started))

@@ -7,12 +7,16 @@ protocol only, driven by a script, never a model.
 
 Every start appends one JSON line to FAKE_CLAUDE_LOG: the arguments and the few variables the
 launcher sets or removes. Then (with "init": false, it writes an error line and exits 5 instead)
-it reads one message a line from its input, and says nothing until the first arrives, as Claude
-Code does: then it prints an `init` event (session id, version, `apiKeySource` none, and `plugins`:
-devstride at --plugin-dir, else at FAKE_CLAUDE_PLUGIN) and writes the session's live-status record
-through the plugin's own presence hook (as the plugin's start hook does). FAKE_CLAUDE_SCRIPT names a JSON file:
+it writes the session's live-status record through the plugin's own presence hook, with a report
+DevStride accepted, before any message (as the plugin's start hook does: start hooks run before a
+stream input's first message), then reads one message a line from its input, and says nothing until
+the first arrives, as Claude Code does: then it prints an `init` event (session id, version,
+`apiKeySource` none, and `plugins`: devstride at --plugin-dir, else at FAKE_CLAUDE_PLUGIN).
+FAKE_CLAUDE_SCRIPT names a JSON file:
 
-  {"init": true, "record": true, "plugins": [...]?, "turns": [[action, ...], ...]}
+  {"init": true, "record": true, "accepted": true, "plugins": [...]?, "turns": [[action, ...], ...]}
+
+"accepted": false writes a record whose report DevStride refused (exit 3).
 
 Each message takes the next turn; a message with no turn left gets one plain `result`. Actions:
   {"start": true}       start a one-step run (the fixtures' claim-only workflow) for the item the
@@ -96,6 +100,9 @@ def main(args):
         sys.stderr.write("boom: no sign-in\n")
         return 5
     hook = presence()
+    if script.get("record", True):
+        hook.save(sid, {"schema": 1, "state": "working", "background": 0, "sent": 0, "owner": 0,
+                        "last": {"event": "start", "exit": 0 if script.get("accepted", True) else 3, "at": time.time()}})
     fixtures = json.load(open(os.path.join(PLUGIN, "skills/run-workflow/scripts/workflow-fixtures.json"), encoding="utf-8"))
     step = {}
     greeted = False
@@ -105,8 +112,6 @@ def main(args):
             if script.get("init", True):
                 out({"type": "system", "subtype": "init", "session_id": sid, "claude_code_version": "2.1.332",
                      "apiKeySource": "none", "plugins": script.get("plugins") or [{"name": "devstride", "path": folder}]})
-            if script.get("record", True):
-                hook.save(sid, {"schema": 1, "state": "working", "background": 0, "sent": 0, "owner": 0})
         try:
             message = json.loads(line)
         except ValueError:

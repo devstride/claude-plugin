@@ -8,6 +8,109 @@ for what each version component means here and how a release is cut.
 
 ## [Unreleased]
 
+## [6.13.0] — 2026-12-07
+
+### Changed
+
+- **A session with nobody at the terminal can only do what its Build needs.** Every unattended
+  session now gets a deny floor that wins over any allow rule, the workflow's, an organization's or
+  the machine's: no forced or mirroring push, no program or file git would run or write, no
+  skipped hook, no branch moved by force, no remote changed, no git option before the command, no
+  credential-bearing git setting read, no script reached through `..`, no second unattended session
+  or `claude` run (the launcher also refuses to start inside one), and no edit of Claude Code's
+  settings or the installed plugin's files. The Build workflow (version 4) fetches from and pushes
+  to `origin` only, runs only the plugin's script and hook folders, reads but never changes
+  remotes and git settings, and leaves a rebase to a person. A run carried on keeps the limits of the workflow it started under when
+  they are no looser than today's. Nothing is sent to the session until DevStride has accepted its live status, the time limit
+  covers the start-up, the spend reported is the session's own total rather than a sum of running
+  totals, and a refused command is recorded by its program's name only, never its arguments.
+  `probe` gains `cost-total` and `deny-rules`.
+
+### Fixed
+
+- **The receipt writer stores only receipts and review ledgers.** It refuses every other name under
+  the repository's shared folder in `.git`, the settled review records included, and any symbolic
+  link on the way.
+- **A handed-back re-claim leaves no re-claim mark.** When an adopted run's re-asked story claim was
+  handed back from outside the session, the step runner kept a mark DevStride's replay dropped; both
+  now drop it, and DevStride asks the claim again only on the resume that took the run over.
+- **A shortened listing of git settings is refused too.** An unattended session can no longer list
+  git settings, or read every setting matching a pattern, by shortening the option (`--li` for
+  `--list`, `--get-r` for `--get-regexp`, and the same for `--get-all` and `--get-urlmatch`), or by
+  opening the settings file in an editor (`git config --edit`, `-e` or `edit`). A setting's name
+  written in capitals is still not refused, and `unattended.md` now says so.
+- **An unattended Build can notify a published file's owner and load a team's library step.** The
+  Build workflow's list now allows the two DevStride lookups those steps make (finding the owner to
+  mention, and fetching the library step's published text), so neither step is handed back to a
+  person on a machine with nobody at it. A fast-forward pull that names a remote must name
+  `origin`.
+
+### Added
+
+- **DevStride can hand out the steps of planning, rebalancing and building runs.** Once an
+  organization switches Plan, Rebalance or Build over on the workflow's page in DevStride,
+  DevStride decides every step of a new run of it and hands it to one agent session at a time.
+  The same person can carry the run on from any machine with resume, at exactly the step it
+  reached: a run is no longer stuck on the laptop that started it. While one session holds the
+  run's current step no other can answer it, and a stopped agent or an organization-wide stop is
+  honoured before any step goes out. When DevStride cannot be reached the run waits and says so
+  (`devstride-unreachable`), keeps the answer it could not send, and sends it first when
+  DevStride answers again. A step handed to a session that went away and never answered comes back
+  as `issued-unanswered`, so the person checks what it did before the run goes on. Until a
+  workflow is switched, nothing changes: each machine decides its own steps as before. Hotfix is
+  never handed out by DevStride.
+
+### Cost
+
+<!-- scripts/measure-cost.sh --table --since 5171d37384 @ 75c1c494f6, method: tokens = ceil(utf8_bytes / 3); bytes as `wc -c` -->
+| File | bytes@5171d37384 | tokens@5171d37384 | bytes now | tokens now | Δ tokens | budget |
+|---|---:|---:|---:|---:|---:|---:|
+| skills/setup/SKILL.md | 32,099 | 10,700 | 32,099 | 10,700 | +0 | 10,700 |
+| skills/doctor/SKILL.md | 23,997 | 7,999 | 23,997 | 7,999 | +0 | 8,000 |
+| skills/review/SKILL.md | 23,997 | 7,999 | 23,997 | 7,999 | +0 | 7,999 |
+| skills/build-item/SKILL.md | 23,991 | 7,997 | 23,987 | 7,996 | -1 | 8,000 |
+| skills/rationalize-gantt/SKILL.md | 12,332 | 4,111 | 12,332 | 4,111 | +0 | 4,200 |
+| skills/release/SKILL.md | 11,970 | 3,990 | 11,970 | 3,990 | +0 | 4,000 |
+| skills/pr/SKILL.md | 11,557 | 3,853 | 11,557 | 3,853 | +0 | 3,853 |
+| skills/ultracode-build/SKILL.md | 11,004 | 3,668 | 11,004 | 3,668 | +0 | 3,668 |
+| skills/rebalance/SKILL.md | 8,469 | 2,823 | 8,617 | 2,873 | +50 | 2,873 |
+| skills/plan/SKILL.md | 8,316 | 2,772 | 8,464 | 2,822 | +50 | 2,822 |
+| skills/ci-audit/SKILL.md | 7,570 | 2,524 | 7,570 | 2,524 | +0 | 2,600 |
+| skills/create-defect/SKILL.md | 6,730 | 2,244 | 6,730 | 2,244 | +0 | 2,500 |
+| skills/create-story/SKILL.md | 6,321 | 2,107 | 6,321 | 2,107 | +0 | 2,108 |
+| skills/comprehend-plan/SKILL.md | 6,073 | 2,025 | 6,073 | 2,025 | +0 | 2,100 |
+| skills/insert-defect/SKILL.md | 5,605 | 1,869 | 5,605 | 1,869 | +0 | 1,869 |
+| skills/insert-story/SKILL.md | 4,928 | 1,643 | 4,928 | 1,643 | +0 | 1,643 |
+| skills/branch-hotfix/SKILL.md | 4,882 | 1,628 | 4,882 | 1,628 | +0 | 1,636 |
+| skills/branch-feature/SKILL.md | 4,413 | 1,471 | 4,413 | 1,471 | +0 | 1,471 |
+| skills/update/SKILL.md | 3,964 | 1,322 | 3,964 | 1,322 | +0 | 1,400 |
+| skills/machine/SKILL.md | 3,672 | 1,224 | 3,672 | 1,224 | +0 | 1,300 |
+| skills/hotfix-steps/SKILL.md | 3,596 | 1,199 | 3,596 | 1,199 | +0 | 1,200 |
+| skills/local-checks/SKILL.md | 3,597 | 1,199 | 3,597 | 1,199 | +0 | 1,200 |
+| skills/pre-ship/SKILL.md | 3,595 | 1,199 | 3,595 | 1,199 | +0 | 1,200 |
+| skills/risk-check/SKILL.md | 3,597 | 1,199 | 3,597 | 1,199 | +0 | 1,200 |
+| skills/run-workflow/SKILL.md | 3,501 | 1,167 | 3,591 | 1,197 | +30 | 1,200 |
+| skills/plan-steps/SKILL.md | 3,578 | 1,193 | 3,578 | 1,193 | +0 | 1,200 |
+| skills/merge-story/SKILL.md | 3,376 | 1,126 | 3,376 | 1,126 | +0 | 1,126 |
+| skills/release-steps/SKILL.md | 3,288 | 1,096 | 3,288 | 1,096 | +0 | 1,200 |
+| skills/claim-story/SKILL.md | 3,157 | 1,053 | 3,157 | 1,053 | +0 | 1,053 |
+| skills/review-story/SKILL.md | 3,020 | 1,007 | 3,020 | 1,007 | +0 | 1,007 |
+| skills/push/SKILL.md | 3,005 | 1,002 | 3,005 | 1,002 | +0 | 1,100 |
+| skills/capture-findings/SKILL.md | 2,961 | 987 | 2,961 | 987 | +0 | 987 |
+| skills/story-lifecycle/SKILL.md | 2,867 | 956 | 2,867 | 956 | +0 | 956 |
+| skills/update-docs/SKILL.md | 2,614 | 872 | 2,614 | 872 | +0 | 900 |
+| skills/sync-knowledge-base/SKILL.md | 2,425 | 809 | 2,425 | 809 | +0 | 900 |
+| skills/lease-checkout/SKILL.md | 2,208 | 736 | 2,208 | 736 | +0 | 736 |
+| skills/post-deploy/SKILL.md | 2,203 | 735 | 2,203 | 735 | +0 | 735 |
+| skills/local-environment/SKILL.md | 2,083 | 695 | 2,083 | 695 | +0 | 700 |
+| skills/return-checkout/SKILL.md | 1,837 | 613 | 1,837 | 613 | +0 | 613 |
+| skills/sync-base/SKILL.md | 1,652 | 551 | 1,652 | 551 | +0 | 551 |
+| skills/pre-merge-check/SKILL.md | 1,589 | 530 | 1,589 | 530 | +0 | 600 |
+| skills/write-release-notes/SKILL.md | 1,563 | 521 | 1,563 | 521 | +0 | 600 |
+| skills/classify-release/SKILL.md | 1,423 | 475 | 1,423 | 475 | +0 | 500 |
+| alwaysOn.context (skill listing) | 6,573 | 2,191 | 6,573 | 2,191 | +0 | 2,200 |
+| **total (bodies)** | 284,625 | 94,889 | 285,007 | 95,018 | +129 | |
+
 ## [6.12.0] — 2026-12-07
 
 ### Added
@@ -9855,7 +9958,8 @@ holes found while fixing them.
 - Initial scaffold: plugin manifest, marketplace entry, MIT license, and repository conventions.
   Installed an empty plugin — no skills yet.
 
-[unreleased]: https://github.com/devstride/claude-plugin/compare/devstride--v6.12.0...HEAD
+[unreleased]: https://github.com/devstride/claude-plugin/compare/devstride--v6.13.0...HEAD
+[6.13.0]: https://github.com/devstride/claude-plugin/compare/devstride--v6.12.0...devstride--v6.13.0
 [6.12.0]: https://github.com/devstride/claude-plugin/compare/devstride--v6.11.0...devstride--v6.12.0
 [6.11.0]: https://github.com/devstride/claude-plugin/compare/devstride--v6.10.0...devstride--v6.11.0
 [6.10.0]: https://github.com/devstride/claude-plugin/compare/devstride--v6.9.1...devstride--v6.10.0

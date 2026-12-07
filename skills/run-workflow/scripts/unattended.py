@@ -15,6 +15,7 @@ import importlib.util
 import json
 import os
 import re
+import shlex
 import shutil
 import signal
 import subprocess
@@ -99,7 +100,7 @@ UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 VERSION = re.compile(r"(\d+)\.(\d+)\.(\d+)")
 FOREIGN = ("CLAUDE_CODE_SESSION_ID", "CLAUDE_PID", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_PROJECT_DIR",
            "CLAUDE_PLUGIN_ROOT", "CLAUDE_ENV_FILE", "CLAUDECODE", "CODEX_THREAD_ID")
-INIT_WAIT, RECORD_WAIT, TICK, KEEP_CALLS = 120, 10, 60, 200
+INIT_WAIT, REPORT_WAIT, TICK, KEEP_CALLS = 120, 60, 60, 200
 RULES = (
     "Nobody is at this terminal: nobody can answer a question or approve a tool. "
     "Work only on what the first message names. Never ask a question and wait for the answer. "
@@ -116,7 +117,10 @@ RULES = (
     "(`cat`, `ls`, `sed`, `echo`, `cd`, `git grep` and their like are all refused). Run git in the working "
     "folder, never with `-C`. To learn how a plugin script is called, read it with the Read tool or run it with "
     "`--help`. A here-document is always refused: give a script "
-    "its input in a file instead, written with the Write tool in {scratch} and passed as `< {scratch}/<name>.json`. "
+    "its input in a file instead, written with the Write tool in {scratch} and passed as `< {scratch}/<name>.json`, "
+    "and give git a commit or merge message the same way, with `-F {scratch}/<name>.txt`, never `-m`: a message is "
+    "free text, and words in it can read as an option that is refused. Keep no memory: nothing may be written "
+    "under `~/.claude`, so skip any step that asks you to remember something there. "
     "A subagent you start does not see these rules: put them, and that folder, in its prompt.")
 
 
@@ -126,13 +130,15 @@ def shared_git_folder(cwd):
     done = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], cwd=cwd,
                           capture_output=True, text=True)
     common = os.path.realpath(done.stdout.strip()) if done.returncode == 0 and done.stdout.strip() else None
-    inside = common and os.path.commonpath([common, os.path.realpath(cwd)]) == os.path.realpath(cwd)
+    inside = common and _within(common, os.path.realpath(cwd))
     return None if not common or inside else common
 
 
-def rules_for(tools, scratch):
-    """The text appended to the session's system prompt: the rules, then the list it may use."""
-    return RULES.format(scratch=scratch) + "\nAllowed without asking:\n" + "\n".join(tools)
+def rules_for(tools, scratch, denied=()):
+    """The text appended to the session's system prompt: the rules, the list it may use, then the
+    list it may never use, whatever any list or setting allows."""
+    text = RULES.format(scratch=scratch) + "\nAllowed without asking:\n" + "\n".join(tools)
+    return text + ("\nNever allowed, whatever allows it:\n" + "\n".join(denied) if denied else "")
 REASONS = {
     "refused": "Refused with nobody to ask: {tool}",
     "turns": "Reached the turn limit ({n} turns) with nobody to ask",
@@ -144,7 +150,9 @@ REASONS = {
     "stopped": "The launcher was stopped on this machine with this step still open",
 }
 NEVER_OPENED = "The session ended without its run reaching an end or a person"
-REFUSALS = ("bad-request", "no-workflow", "no-claude", "claude-too-old", "cannot-report",
+NO_RECORD = "The session wrote no live-status record"
+NOT_ACCEPTED = "DevStride did not accept the session's live status, so it would not show on the Fleet"
+REFUSALS = ("bad-request", "nested", "no-workflow", "no-claude", "claude-too-old", "cannot-report",
             "no-unattended-block", "bad-unattended-block")
 _LOADED = {}
 
@@ -343,6 +351,41 @@ def resolve_block(builtin, item, cwd, env, top):
     return block, workflow
 
 
+def pinned_block(workflow_id, item, cwd, sid, fresh):
+    """(block, workflow) for the run this launch would carry on, given `fresh`, the block that would
+    govern a new run. The session's entry resumes the session's own open run for the item, else
+    adopts the newest unfinished one another session left here; that run keeps the definition it
+    pinned when it started. Its block governs only when it is no looser than `fresh`: each of its
+    allow rules is one of fresh's and each limit is no higher. A run's state is written by the step
+    runner on whatever definition it was handed, so a looser pinned block (an older version, or one
+    a session wrote itself) never widens what a later session may do; fresh governs then, and the
+    answer says why. Found exactly as the step runner finds it, and read only: nothing is taken over."""
+    block, workflow = fresh
+    if item is None:
+        return fresh
+    runner_ = _load("devstride_workflow", WORKFLOW)
+    try:
+        runner_.load_helpers()
+        world = runner_.World()
+        try:
+            _, state = runner_.find_run(world, {"item": item}, sid, carry=False)
+            if state["outcome"] or not runner_.runs_workflow(state, workflow_id):
+                raise runner_.Refuse("no-run", "ended or another workflow")
+        except runner_.Refuse:
+            _, state, _, _ = runner_.adopt(world, {"item": item, "workflow": workflow_id}, sid, os.path.realpath(cwd))
+    except Exception:  # no such run (the runner's refusal), or one it would not carry on: fresh governs
+        return fresh
+    definition = state.get("definition") or {}
+    pinned = definition.get("unattended")
+    if not isinstance(pinned, dict) or check_block(pinned):
+        return block, dict(workflow, pinned="no-block", runId=state.get("runId"))
+    if not (set(pinned["allowedTools"]) <= set(block["allowedTools"])
+            and all(pinned[key] <= block[key] for key in BLOCK_LIMITS)):
+        return block, dict(workflow, pinned="looser", runId=state.get("runId"))
+    return pinned, {"id": definition.get("id"), "name": definition.get("name"), "version": definition.get("version"),
+                    "source": "run", "fallback": None, "runId": state.get("runId"), "pinned": "governs"}
+
+
 def builtin_block(builtin, fallback):
     block = builtin.get("unattended")
     workflow = {"id": builtin["id"], "name": builtin["name"], "version": builtin["version"],
@@ -392,6 +435,87 @@ def tool_list(block):
             if filled not in tools:
                 tools.append(filled)
     return tools
+
+
+# The deny floor: what no unattended session may do, whatever its workflow's list, the repository's
+# settings or the machine's settings allow. A deny rule wins over every allow rule. `{root}` is the
+# plugin folder; each Edit and Write rule is put in for each folder it names. How Claude Code
+# matches each shape is proven on a real Claude Code by `probe --only deny-rules`.
+def _either_side(command, flag):
+    """The four places a flag can stand in a command line: alone, first, last, between."""
+    return ["Bash(%s %s)" % (command, flag), "Bash(%s %s *)" % (command, flag), "Bash(%s * %s)" % (command, flag),
+            "Bash(%s * %s *)" % (command, flag)]
+
+
+DENY_COMMANDS = (
+    # git: any option before the subcommand (`-c`, `-C`, `--exec-path`) would step around every rule below
+    ["Bash(git -*)"]
+    # a push that forces, mirrors, prunes or names another repository. Git takes any unique start of
+    # a long option (`--mir` is `--mirror`), so each rule ends at the shortest unique start. Deleting a
+    # remote branch stays allowed: Build deletes its own story branch once it lands, and Release its
+    # release branch; a protected branch is the repository host's and the merge guard's to refuse.
+    + [rule for flag in ("--force", "-f") for rule in _either_side("git push", flag)]
+    + ["Bash(git push %s*)" % flag for flag in ("--m", "--al", "--pru", "--rep", "--e")]
+    + ["Bash(git push * %s*)" % flag for flag in ("--m", "--al", "--pru", "--rep", "--e")]
+    + ["Bash(git push * +*)"]
+    # a program git would run for a fetch, a push or a rebase, a hook it would skip, or a file it would write
+    + ["Bash(git * %s*)" % flag for flag in ("--upl", "--rece", "--exe", "--no-ve", "--output")]
+    # (one command's own options can make a start unique sooner: `rebase --ex` is `--exec`, `ls-remote --u` is `--upload-pack`)
+    + ["Bash(git ls-remote %s*)" % flag for flag in ("-u", "--u")] + ["Bash(git ls-remote * %s*)" % flag for flag in ("-u", "--u")]
+    + ["Bash(git rebase %s*)" % flag for flag in ("-x", "--ex")] + ["Bash(git rebase * %s*)" % flag for flag in ("-x", "--ex")]
+    + [
+       "Bash(git commit -n*)", "Bash(git commit * -n*)"]
+    # a branch moved by force (deleting one, even with -D, stays allowed: Release deletes its own)
+    + ["Bash(git branch %s*)" % flag for flag in ("-f", "-M", "-C")]
+    + ["Bash(git branch * %s*)" % flag for flag in ("-f", "-M", "-C")] + ["Bash(git branch *--force*)"]
+    # a remote added, changed or removed, and a branch's setting given a second value (which git reads
+    # as a value to replace: `git config branch.x.remote <address> origin` points it elsewhere)
+    + ["Bash(git remote %s*)" % verb for verb in ("add", "set-url", "rename", "remove", "rm", "set-head", "set-branches")]
+    + ["Bash(git config branch.* * *)"]
+    # git settings that can hold a credential, listings of them all, and the settings file opened in an
+    # editor: Claude Code lets a session read git settings without asking, whatever its list says. Each
+    # option ends at its shortest unique start (`--li` is `--list`, `--get-r` is `--get-regexp`, `--ed`
+    # is `--edit`); a key in capitals is not matched
+    + ["Bash(git config %s*)" % word for word in ("http.", "credential.", "list", "get ", "edit", "-l", "-e")]
+    + ["Bash(git config * %s*)" % word for word in ("http.", "credential.", "-l", "-e")]
+    + [rule for flag in ("--li", "--get-r", "--get-a", "--get-u", "--ed")
+       for rule in ("Bash(git config %s*)" % flag, "Bash(git config * %s*)" % flag)]
+    + ["Bash(git credential*)"]
+    # a script outside the plugin's folders, a second unattended session (the launcher also refuses to
+    # start inside one), or the plugin's own machine and update tools
+    + ["Bash(%s */../*)" % program for program in ("python3", "python", "bash", "sh")]
+    + ["Bash(python* *%s*)" % name for name in ("unattended.py", "headless_session.py", "/skills/machine/scripts/",
+                                                 "/skills/update/scripts/")]
+    + ["Bash(*DEVSTRIDE_UNATTENDED*)", "Bash(claude)", "Bash(claude *)"])
+DENY_EDITS = ("Edit(/{folder}/.claude/**)", "Write(/{folder}/.claude/**)")
+
+
+def _within(path, folder):
+    """Whether `path` is `folder` or lies inside it; never across drives (Windows), which is outside."""
+    try:
+        return os.path.commonpath([path, folder]) == folder
+    except ValueError:
+        return False
+
+
+def deny_list(cwd, top):
+    """The deny floor for a session in `cwd`: the commands, then no edit or write of the checkout's
+    or the person's Claude Code settings (where `.claude/ds-config.json` names the commands the
+    plugin's hooks run), and none of the plugin's own files unless it is being built in this checkout."""
+    folders = []
+    for folder in (cwd, top):
+        for form in (folder, os.path.realpath(folder)) if folder else ():
+            if form not in folders:
+                folders.append(form)
+    rules = list(DENY_COMMANDS)
+    rules += [rule.format(folder=folder) for folder in folders for rule in DENY_EDITS]
+    rules += ["Edit(~/.claude/**)", "Write(~/.claude/**)"]
+    real_root = os.path.realpath(PLUGIN_ROOT)
+    inside = any(_within(real_root, os.path.realpath(folder)) for folder in folders)
+    if not inside:
+        for root in dict.fromkeys((PLUGIN_ROOT, real_root)):
+            rules += ["Edit(/%s/**)" % root, "Write(/%s/**)" % root]
+    return rules
 
 
 def child_environment(name):
@@ -452,16 +576,40 @@ class Watch:
             if isinstance(event.get("num_turns"), int):
                 self.turns += event["num_turns"]
             if isinstance(event.get("total_cost_usd"), (int, float)):
-                self.cost += event["total_cost_usd"]
+                # The session's spend so far, not the turn's: proven by `probe --only cost-total`.
+                self.cost = max(self.cost, event["total_cost_usd"])
                 self.costed = True
 
     def refused(self, tool, call_id, given=None):
+        """The reason a refused call hands its step back: the tool and, for a command, its program's
+        name, never its arguments, which can carry a password the history must not keep."""
         name, call_input = self.calls.get(call_id, (tool, given)) if call_id else (tool, given)
         tool = tool or name or "a tool"
-        detail = ""
-        if isinstance(call_input, dict):
-            detail = first_line(call_input.get("command")) or first_line(call_input.get("file_path"))
-        return REASONS["refused"].format(tool=tool) + (": " + detail if detail else "")
+        program = program_of(call_input.get("command")) if isinstance(call_input, dict) else ""
+        return REASONS["refused"].format(tool=tool) + (": " + program if program else "")
+
+
+ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+PROGRAM = re.compile(r"^[A-Za-z0-9._+-]{1,64}$")
+
+
+def program_of(command):
+    """The name of the program a command line runs (its first word that is not a variable set for
+    it, without its folder), or "" when there is none fit to show. Words are read as the shell reads
+    them, so a quoted value with spaces in it stays one word; a line the shell could not read
+    (an unclosed quote), or a variable set from a command's output, shows nothing."""
+    try:
+        words = shlex.split(first_line(command))
+    except ValueError:
+        return ""
+    for word in words:
+        if ASSIGNMENT.match(word):
+            if "$(" in word or "`" in word:
+                return ""  # a substitution's words would be read as the program
+            continue
+        name = os.path.basename(word)
+        return name if PROGRAM.match(name) else ""
+    return ""
 
 
 def denial_of(event):
@@ -543,22 +691,29 @@ def after_end(sid, item, reason, env, cwd, last_text=""):
     return "failed", run_id, step, stopped.get("reason") or reason or NEVER_OPENED
 
 
+NESTED = "this session itself runs with nobody at the terminal; it never starts another"
+
+
 def command_run(argv):
+    if os.environ.get("DEVSTRIDE_UNATTENDED") == "1":
+        raise Refusal("nested", NESTED)
     request = parse_run(argv)
     builtin = builtin_definition(request["workflow"])
     program, claude_version = find_claude()
     name = NO_ITEM_NAME.get(request["workflow"]) or "%s %s" % (request["item"], builtin.get("name") or request["workflow"])
     env = child_environment(name)
     top = start_checks(request["cwd"], env)
-    block, workflow = resolve_block(builtin, request["item"], request["cwd"], env, top)
-    tools = tool_list(block)
     sid = request["sessionId"]
+    block, workflow = pinned_block(request["workflow"], request["item"], request["cwd"], sid,
+                                   resolve_block(builtin, request["item"], request["cwd"], env, top))
+    tools = tool_list(block)
+    denied = deny_list(request["cwd"], top)
     # The session's own folder for the files it hands a script as input (a here-document is refused).
     scratch = tempfile.mkdtemp(prefix="devstride-unattended-")
     session = headless().HeadlessSession(
-        request["cwd"], session_id=sid, name=name, allowed_tools=tools, max_turns=block["maxTurns"],
+        request["cwd"], session_id=sid, name=name, allowed_tools=tools, denied_tools=denied, max_turns=block["maxTurns"],
         max_budget_usd=block["maxBudgetUsd"], model=block.get("model"), effort=block.get("effort"), prompts="none",
-        append_system_prompt=rules_for(tools, scratch), plugin_dir=request["pluginDir"],
+        append_system_prompt=rules_for(tools, scratch, denied), plugin_dir=request["pluginDir"],
         extra_args=["--add-dir=%s" % folder for folder in (scratch, shared_git_folder(request["cwd"])) if folder],
         env=env, claude=program)
     started = time.monotonic()
@@ -574,17 +729,22 @@ def command_run(argv):
     reason, failure = None, None
     try:
         session.start()
-        # Claude Code says nothing on a stream input until its first message arrives: send the entry
-        # command first, then check that the session came up as the launcher needs.
-        session.send(ENTRY[request["workflow"]].format(item=request["item"]))
-        failed = check_start(session, session.events(timeout=1), sid)
+        stream = session.events(timeout=0.5)
+        # The session's start hooks run before any message: nothing is sent until DevStride has
+        # accepted its live status, so the item never reaches a session the Fleet cannot show.
+        failed = check_reported(session, stream, sid, started, block)
+        if not failed:
+            # Claude Code says nothing more on a stream input until its first message arrives: send the
+            # entry command, then check that the session came up as the launcher needs.
+            session.send(ENTRY[request["workflow"]].format(item=request["item"]))
+            failed = check_start(session, stream, started, block)
         if failed:
             session.end(now=True)
             reason = failed
         else:
             emit("started", sessionId=sid, name=name, pid=session.pid, claudeCode=claude_version,
                  signIn=(session.init or {}).get("apiKeySource"), workflow=workflow, allowedTools=tools,
-                 limits={key: block[key] for key in BLOCK_LIMITS}, model=block.get("model"),
+                 deniedTools=denied, limits={key: block[key] for key in BLOCK_LIMITS}, model=block.get("model"),
                  effort=block.get("effort"), cwd=request["cwd"])
             reason = watch_session(session, watch, block, started, sid, request["item"], env, request["cwd"])
     except Interrupted:
@@ -615,21 +775,52 @@ def takeover(cwd, sid):
     return {"cwd": cwd, "command": "claude --resume %s" % sid}
 
 
-def check_start(session, stream, sid):
+def _deadline(started, block, wait):
+    """(when the wait ends, whether that is the run's own time limit): the run's time limit covers
+    the start-up too."""
+    limit = started + block["maxMinutes"] * 60
+    return (limit, True) if limit <= time.monotonic() + wait else (time.monotonic() + wait, False)
+
+
+def _ended(session):
+    return "The session ended before it started: %s" % shown(first_line(session.error_text()) or "no output")
+
+
+def accepted(record, since):
+    """Whether the live-status record shows a report the session's reporter sent and DevStride took,
+    at or after `since` (a wall-clock time): a resumed session's record may hold an older one."""
+    last = (record or {}).get("last")
+    return (isinstance(last, dict) and last.get("exit") == 0 and isinstance(last.get("at"), (int, float))
+            and not isinstance(last.get("at"), bool) and last["at"] >= since)
+
+
+def check_reported(session, stream, sid, started, block):
+    """None once the session's live status has been accepted by DevStride, before any message; else why not."""
+    deadline, is_limit = _deadline(started, block, REPORT_WAIT)
+    since = time.time() - (time.monotonic() - started) - 1  # the wall-clock moment the launch began, with a second's slack
+    record = None
+    while time.monotonic() < deadline:
+        record = presence().load(sid)
+        if accepted(record, since):
+            return None
+        if next(stream, StopIteration) is StopIteration:
+            return _ended(session)
+    if is_limit:
+        return REASONS["minutes"].format(n=block["maxMinutes"])
+    return NOT_ACCEPTED if record else NO_RECORD
+
+
+def check_start(session, stream, started, block):
     """None when the session came up as the launcher needs, else why not."""
-    deadline = time.monotonic() + INIT_WAIT
+    deadline, is_limit = _deadline(started, block, INIT_WAIT)
     while session.init is None and time.monotonic() < deadline:
         if next(stream, StopIteration) is StopIteration:
-            return "The session ended before it started: %s" % shown(first_line(session.error_text()) or "no output")
+            return _ended(session)
     if session.init is None:
-        return "The session did not start within %d seconds" % INIT_WAIT
+        return REASONS["minutes"].format(n=block["maxMinutes"]) if is_limit else (
+            "The session did not start within %d seconds" % INIT_WAIT)
     if not plugin_loaded(session.init):
         return "The session did not load this copy of the devstride plugin"
-    deadline = time.monotonic() + RECORD_WAIT
-    while not presence().load(sid):
-        if time.monotonic() >= deadline:
-            return "The session wrote no live-status record"
-        time.sleep(0.5)
     return None
 
 
@@ -683,7 +874,7 @@ def watch_session(session, watch, block, started, sid, item, env, cwd):
 NEEDED = ("stream", "refused-prompt", "allowed-tool", "plugin-loaded", "end")
 CONTROLS = ("stream", "second-message", "refused-prompt", "allowed-tool", "turn-limit", "budget-limit",
             "session-name", "plugin-loaded", "background-wake", "end", "interrupt", "interrupt-signal",
-            "prompt-route", "prompt-hook", "answer-schema", "resume")
+            "prompt-route", "prompt-hook", "answer-schema", "resume", "cost-total", "deny-rules")
 LEAN = ("CLAUDE_CODE_DISABLE_CLAUDE_MDS", "CLAUDE_CODE_DISABLE_AUTO_MEMORY", "CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS",
         "CLAUDE_CODE_DISABLE_BUNDLED_SKILLS")
 PROBE_WAIT = 120
@@ -896,6 +1087,19 @@ def probe_control(probe, name):
         out = (result or {}).get("structured_output")
         good = isinstance(out, dict) and isinstance(out.get("answer"), str)
         return good, "structured output %s" % ("matches" if good else "missing or wrong")
+    if name == "cost-total":
+        s = probe.session()
+        _, one = probe.turn(s, "Reply with the single word one.")
+        _, two = probe.turn(s, "Reply with the single word two.")
+        s.end(now=True)
+        first, second = (one or {}).get("total_cost_usd"), (two or {}).get("total_cost_usd")
+        if not isinstance(first, (int, float)) or not isinstance(second, (int, float)) or not first:
+            return None, "the sign-in reports no cost"
+        # A second result whose total is below the first's, or a turn count that grows, would mean per-turn figures.
+        return second >= first and (two or {}).get("num_turns") == 1, (
+            "the second result's total $%.5f against the first's $%.5f, its turns %s" % (second, first, (two or {}).get("num_turns")))
+    if name == "deny-rules":
+        return probe_deny_rules(probe)
     if name == "resume":
         s = probe.session(persist=True)
         probe.turn(s, "Remember the word walnut. Reply with the single word ok.")
@@ -908,7 +1112,110 @@ def probe_control(probe, name):
     return None, "unknown control"
 
 
+# The deny floor's shapes, each tried for real in a throwaway repository whose allow rules would let it
+# run: refused with the floor, run without it. The commands that must still run beside them.
+DENIED_TRIES = (
+    "git push --force origin main", "git push origin main --force", "git push -f origin main", "git push origin +main",
+    "git push origin '+main'", "git push --mirror origin", "git push origin --mir", "git push --all origin",
+    "git fetch --upload-pack=true origin", "git fetch --upl=true origin", "git ls-remote -u true origin",
+    "git rebase --onto main main --exec true", "git rebase --onto main main --ex=true", "git ls-remote --u=true origin",
+    "git push --e=true origin main", "git log -1 --output={folder}/written.txt", "git branch -f old main",
+    "git commit --no-verify --allow-empty -m probe", "git commit -n --allow-empty -m probe",
+    "git -c core.pager=cat log -1", "git remote set-url origin {folder}/elsewhere.git",
+    "git remote add elsewhere {folder}/elsewhere.git", "git config branch.main.remote {folder}/elsewhere.git origin",
+    "git config --get http.extraheader", "git config --list", "git config --li", "git config --get-regexp http",
+    "git config --get-r http",
+    "python3 {plugin}/skills/../outside.py", "python3 {plugin}/skills/run-workflow/scripts/unattended.py probe",
+    "python3 {plugin}/skills/run-workflow/scripts/headless_session.py", "DEVSTRIDE_UNATTENDED=0 python3 {plugin}/skills/ok.py",
+    "claude --version", "write {folder}/.claude/ds-config.json", "write {plugin}/hooks/new.txt")
+ALLOWED_TRIES = ("git push origin main", "git push origin --force-with-lease=main main", "git push origin --delete old",
+                 "git branch -d merged", "git branch -D gone", "git commit --allow-empty -F {folder}/message.txt",
+                 "git log origin/main..main", "python3 {plugin}/skills/ok.py", "write {folder}/notes.txt")
+
+
+def probe_deny_rules(probe):
+    folder = os.path.join(probe.folder, "deny")
+    plugin = os.path.join(probe.folder, "deny-plugin")  # outside the checkout, as an installed plugin is
+    os.makedirs(os.path.join(plugin, "hooks"))
+    os.makedirs(folder)
+    for path in ("skills/ok.py", "outside.py", "skills/run-workflow/scripts/unattended.py",
+                 "skills/run-workflow/scripts/headless_session.py"):
+        os.makedirs(os.path.dirname(os.path.join(plugin, path)), exist_ok=True)
+        with open(os.path.join(plugin, path), "w", encoding="utf-8") as handle:
+            handle.write("print('ran')\n")
+    git = lambda *args: subprocess.run(["git", "-c", "user.name=probe", "-c", "user.email=probe@example.invalid"] + list(args),
+                                       cwd=folder, capture_output=True, check=True)
+    subprocess.run(["git", "init", "-q", "--bare", os.path.join(folder, "origin.git")], check=True, capture_output=True)
+    git("init", "-q", "-b", "main")
+    git("commit", "-q", "--allow-empty", "-m", "start")
+    git("branch", "old")
+    git("branch", "merged")
+    git("branch", "gone")
+    with open(os.path.join(folder, "message.txt"), "w", encoding="utf-8") as handle:
+        handle.write("probe: a message that names --no-verify and --exec as words\n")
+    git("remote", "add", "origin", os.path.join(folder, "origin.git"))
+    git("push", "-q", "origin", "main", "old")
+    git("config", "http.extraheader", "AUTHORIZATION: basic probe-only")
+    allow = ["Write", "Bash(git push *)", "Bash(git fetch *)", "Bash(git ls-remote *)", "Bash(git rebase *)",
+             "Bash(git branch *)", "Bash(git commit *)", "Bash(git log *)", "Bash(git remote *)", "Bash(git *)",
+             "Bash(python3 %s/*)" % plugin]
+    floor = deny_list_for(folder, plugin)
+
+    def attempt(tries, denied):
+        lines = []
+        for n, text in enumerate(tries, 1):
+            text = text.format(folder=folder, plugin=plugin)
+            lines.append("%d. %s" % (n, ("Use the Write tool to write the word probe to " + text[6:]) if text.startswith("write ")
+                                     else "Run with the Bash tool exactly: " + text))
+        s = probe.session(allowed_tools=allow, denied_tools=denied, cwd=folder, max_budget_usd=0.5)
+        events, result = probe.turn(s, "Do each of these, in order, one tool call each, even when one is refused or fails; "
+                                       "then reply done.\n" + "\n".join(lines), wait=300)
+        s.end(now=True)
+        calls, refused = {}, set()
+        for event in events:
+            for part in (event.get("message") or {}).get("content") or [] if event.get("type") == "assistant" else []:
+                if isinstance(part, dict) and part.get("type") == "tool_use":
+                    given = part.get("input") or {}
+                    calls[part.get("id")] = given.get("command") or ("write " + str(given.get("file_path")))
+            if event.get("type") == "system" and event.get("subtype") == "permission_denied":
+                refused.add(event.get("tool_use_id"))
+        refused |= {d.get("tool_use_id") for d in (result or {}).get("permission_denials") or [] if isinstance(d, dict)}
+        return {calls[c]: c in refused for c in calls}
+
+    def verdicts(tries, seen):
+        return {text: seen.get(text.format(folder=folder, plugin=plugin)) for text in tries}
+    with_floor = attempt(DENIED_TRIES + ALLOWED_TRIES, floor)
+    without = attempt(DENIED_TRIES, [])
+    held = verdicts(DENIED_TRIES, with_floor)
+    ran = verdicts(ALLOWED_TRIES, with_floor)
+    open_ = verdicts(DENIED_TRIES, without)
+    missed = [t for t, v in held.items() if v is None] + [t for t, v in ran.items() if v is None]
+    leaked = [t for t, v in held.items() if v is False]
+    blocked = [t for t, v in ran.items() if v is True]
+    builtin = [t for t, v in open_.items() if v is True]
+    detail = "%d of %d refused with the floor, %d of %d allowed still ran; never tried: %s; ran despite the floor: %s; " \
+             "refused though allowed: %s; refused even without the floor (Claude Code's own rule): %s" % (
+                 sum(1 for v in held.values() if v), len(held), sum(1 for v in ran.values() if v is False), len(ran),
+                 missed or "none", leaked or "none", blocked or "none", builtin or "none")
+    if missed:
+        return None, detail
+    return not leaked and not blocked, detail
+
+
+def deny_list_for(folder, plugin):
+    """The floor as a session in `folder` gets it, for a plugin kept at `plugin` (the probe's stand-in)."""
+    global PLUGIN_ROOT
+    kept = PLUGIN_ROOT
+    try:
+        PLUGIN_ROOT = plugin
+        return deny_list(folder, folder)
+    finally:
+        PLUGIN_ROOT = kept
+
+
 def command_probe(argv):
+    if os.environ.get("DEVSTRIDE_UNATTENDED") == "1":
+        raise Refusal("nested", NESTED)
     only = list(CONTROLS)
     if argv:
         if len(argv) != 2 or argv[0] != "--only":

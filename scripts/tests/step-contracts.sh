@@ -745,7 +745,7 @@ check("the loop half points at the contracts half, and the Build loop reads the 
       "${CLAUDE_PLUGIN_ROOT}/" + authoring in text
       and re.search(r"Read\s+`\$\{CLAUDE_PLUGIN_ROOT\}/%s` in full" % re.escape(reference),
                     open(os.path.join(root, "skills/build-item/SKILL.md"), encoding="utf-8").read()) is not None)
-SECTIONS = {reference: ["## Commands", "## A step's answer", "## Waiting and parked", "## Going back", "## Counting a step's re-issues", "## Stops", "## History", "## Heartbeat and ship intent", "## Resuming", "## Cited by"],
+SECTIONS = {reference: ["## Commands", "## A step's answer", "## Waiting and parked", "## Going back", "## Counting a step's re-issues", "## Stops", "## History", "## Heartbeat and ship intent", "## Resuming", "## Runs DevStride hands out", "## Cited by"],
             authoring: ["## What `start` refuses", "## What is reported", "## Payloads", "## Step settings", "## Proofs",
                         "## satisfiedBy — one step standing in for another's proof", "## Cited by"]}
 check("every section of the reference before the split is in exactly one half",

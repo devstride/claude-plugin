@@ -91,7 +91,7 @@ full before the first command, and again after a compaction.**
    never stops a step.
 5. **`stopped`**: say why in plain words; a question → ask it, then `resume` with the person's
    reply as `answer`. **`finished`**: say the outcome (`another-round` → re-invoke on the same
-   root, which extends the partial plan).
+   root, which extends the partial plan). **`devstride-unreachable`**: say its `say` once and end the turn. A stop of kind `issued-unanswered`: check whether that step acted, then `resume`.
 
 **No runner** (no `python3`, or a runner failure, exit 1, rather than a refusal): read
 `${CLAUDE_PLUGIN_ROOT}/workflows/plan.json` and `${CLAUDE_PLUGIN_ROOT}/schemas/step-contracts.json`

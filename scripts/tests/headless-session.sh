@@ -52,8 +52,14 @@ check("each value is passed as --flag=value; extra arguments next; the allow rul
                     "--plugin-dir=/p", "--strict-mcp-config", "--allowedTools", "Edit", "Bash(git status *)"], argv[11:])
 bare = H.HeadlessSession(WORK).command()
 check("a limit, model, effort, schema or rule left as None is left out, and a session id is made",
-      not any(a.startswith(("--max-", "--model", "--effort", "--json-schema", "--name", "--allowedTools")) for a in bare)
+      not any(a.startswith(("--max-", "--model", "--effort", "--json-schema", "--name", "--allowedTools", "--disallowedTools"))
+              for a in bare)
       and any(a.startswith("--session-id=") and len(a) == len("--session-id=") + 36 for a in bare), bare)
+denied = H.HeadlessSession(WORK, allowed_tools=["Bash(git push *)"], denied_tools=["Bash(git push --force *)", "Edit(//r/.claude/**)"],
+                           extra_args=["--strict-mcp-config"]).command()
+check("deny rules come after the extra arguments and before the allow rules, each a value of its own",
+      denied[-6:] == ["--strict-mcp-config", "--disallowedTools", "Bash(git push --force *)", "Edit(//r/.claude/**)",
+                      "--allowedTools", "Bash(git push *)"], denied[-6:])
 routed = H.HeadlessSession(WORK, prompts="host", resume="11111111-2222-3333-4444-555555555555",
                            answer_schema={"type": "object"}).command()
 check("routed prompts use the host route; resume takes the place of a new session id; a schema is JSON text",
@@ -62,6 +68,8 @@ check("routed prompts use the host route; resume takes the place of a new sessio
 for label, options in (("a rule that starts with -", {"allowed_tools": ["--dangerously-skip-permissions"]}),
                        ("a rule with a line break", {"allowed_tools": ["Bash(ls)\nBash(rm *)"]}),
                        ("an empty rule", {"allowed_tools": [""]}),
+                       ("a deny rule that starts with -", {"denied_tools": ["--allowedTools"]}),
+                       ("a deny rule with a line break", {"denied_tools": ["Bash(ls)\nBash(rm *)"]}),
                        ("a name with a control character", {"name": "a\x07b"}),
                        ("a model that starts with -", {"model": "-x"}),
                        ("an effort that starts with -", {"effort": "--x"}),

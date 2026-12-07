@@ -2745,6 +2745,321 @@
    ]
   },
   {
+   "name": "adopted-at-a-gate-reclaim-handed-back",
+   "readme": "A rehearsal parked at a gate, taken over by another session whose re-asked story claim is handed back from outside the session: the re-claim mark goes with that answer, so resuming issues the claim step again as a plain step, then the gate is answered.",
+   "workflow": "build.json",
+   "context": {
+    "item": "I123",
+    "goal": "Add the export button",
+    "profile": {
+     "name": "extended",
+     "source": "config"
+    },
+    "workingBase": "main",
+    "oneOff": false,
+    "route": "epic-release",
+    "releaseUnit": "I120",
+    "reviewMoment": "release-deferred",
+    "branchSlug": "export-button",
+    "mode": "named"
+   },
+   "edits": [
+    {
+     "after": "review",
+     "add": {
+      "id": "approve",
+      "name": "Approve the change",
+      "summary": "A person approves before the merge.",
+      "contract": "approval@1",
+      "kind": "gate",
+      "run": {
+       "source": "builtin",
+       "ref": "gate",
+       "version": null
+      },
+      "when": {
+       "mode": "always",
+       "condition": null
+      },
+      "onFail": "stop",
+      "answerers": [
+       {
+        "kind": "item-owner"
+       }
+      ]
+     }
+    }
+   ],
+   "commands": [
+    {
+     "command": "start",
+     "expect": "run",
+     "request": {
+      "rehearsal": true
+     }
+    },
+    {
+     "command": "done",
+     "step": "claim"
+    },
+    {
+     "command": "done",
+     "step": "start"
+    },
+    {
+     "command": "done",
+     "step": "branch"
+    },
+    {
+     "command": "done",
+     "step": "build"
+    },
+    {
+     "command": "done",
+     "step": "risk-check"
+    },
+    {
+     "command": "done",
+     "step": "local-checks"
+    },
+    {
+     "command": "done",
+     "step": "review"
+    },
+    {
+     "command": "done",
+     "step": "approve",
+     "output": "APPROVAL: REQUESTED\n```json\n{\n \"id\": \"gate-1\",\n \"gateId\": \"gate-1\",\n \"status\": \"pending\",\n \"requestedAt\": \"2026-01-02T03:00:00.000Z\"\n}\n```\n",
+     "expect": "parked"
+    },
+    {
+     "command": "resume",
+     "byItem": true,
+     "session": "other-session",
+     "request": {
+      "workflow": "build"
+     },
+     "expect": "run"
+    },
+    {
+     "command": "hand-back",
+     "request": {
+      "stepId": "claim",
+      "attempt": 2,
+      "reason": "Refused with nobody to ask: Bash"
+     },
+     "expect": "stopped",
+     "session": "other-session",
+     "byItem": true
+    },
+    {
+     "command": "resume",
+     "byItem": true,
+     "session": "other-session",
+     "request": {
+      "workflow": "build"
+     },
+     "expect": "run"
+    },
+    {
+     "command": "done",
+     "step": "claim",
+     "expect": "parked",
+     "session": "other-session",
+     "byItem": true
+    },
+    {
+     "command": "next",
+     "request": {
+      "gateAnswer": {
+       "id": "gate-1",
+       "status": "approved"
+      }
+     },
+     "expect": "run",
+     "session": "other-session",
+     "byItem": true
+    },
+    {
+     "command": "done",
+     "step": "merge",
+     "session": "other-session",
+     "byItem": true
+    },
+    {
+     "command": "done",
+     "step": "complete",
+     "session": "other-session",
+     "byItem": true
+    },
+    {
+     "command": "done",
+     "step": "capture",
+     "session": "other-session",
+     "byItem": true
+    },
+    {
+     "command": "done",
+     "step": "sync",
+     "expect": "finished",
+     "session": "other-session",
+     "byItem": true
+    }
+   ]
+  },
+  {
+   "name": "adopted-at-a-gate-resumed-again",
+   "readme": "A rehearsal parked at a gate, taken over by another session, which answers the re-asked story claim and then resumes the run again while it still waits at the gate: only the resume that took the run over asks the claim again, so the second one just waits at the gate.",
+   "workflow": "build.json",
+   "context": {
+    "item": "I123",
+    "goal": "Add the export button",
+    "profile": {
+     "name": "extended",
+     "source": "config"
+    },
+    "workingBase": "main",
+    "oneOff": false,
+    "route": "epic-release",
+    "releaseUnit": "I120",
+    "reviewMoment": "release-deferred",
+    "branchSlug": "export-button",
+    "mode": "named"
+   },
+   "edits": [
+    {
+     "after": "review",
+     "add": {
+      "id": "approve",
+      "name": "Approve the change",
+      "summary": "A person approves before the merge.",
+      "contract": "approval@1",
+      "kind": "gate",
+      "run": {
+       "source": "builtin",
+       "ref": "gate",
+       "version": null
+      },
+      "when": {
+       "mode": "always",
+       "condition": null
+      },
+      "onFail": "stop",
+      "answerers": [
+       {
+        "kind": "item-owner"
+       }
+      ]
+     }
+    }
+   ],
+   "commands": [
+    {
+     "command": "start",
+     "expect": "run",
+     "request": {
+      "rehearsal": true
+     }
+    },
+    {
+     "command": "done",
+     "step": "claim"
+    },
+    {
+     "command": "done",
+     "step": "start"
+    },
+    {
+     "command": "done",
+     "step": "branch"
+    },
+    {
+     "command": "done",
+     "step": "build"
+    },
+    {
+     "command": "done",
+     "step": "risk-check"
+    },
+    {
+     "command": "done",
+     "step": "local-checks"
+    },
+    {
+     "command": "done",
+     "step": "review"
+    },
+    {
+     "command": "done",
+     "step": "approve",
+     "output": "APPROVAL: REQUESTED\n```json\n{\n \"id\": \"gate-1\",\n \"gateId\": \"gate-1\",\n \"status\": \"pending\",\n \"requestedAt\": \"2026-01-02T03:00:00.000Z\"\n}\n```\n",
+     "expect": "parked"
+    },
+    {
+     "command": "resume",
+     "byItem": true,
+     "session": "other-session",
+     "request": {
+      "workflow": "build"
+     },
+     "expect": "run"
+    },
+    {
+     "command": "done",
+     "step": "claim",
+     "expect": "parked",
+     "session": "other-session",
+     "byItem": true
+    },
+    {
+     "command": "resume",
+     "byItem": true,
+     "session": "other-session",
+     "request": {
+      "workflow": "build"
+     },
+     "expect": "parked"
+    },
+    {
+     "command": "next",
+     "request": {
+      "gateAnswer": {
+       "id": "gate-1",
+       "status": "approved"
+      }
+     },
+     "expect": "run",
+     "session": "other-session",
+     "byItem": true
+    },
+    {
+     "command": "done",
+     "step": "merge",
+     "session": "other-session",
+     "byItem": true
+    },
+    {
+     "command": "done",
+     "step": "complete",
+     "session": "other-session",
+     "byItem": true
+    },
+    {
+     "command": "done",
+     "step": "capture",
+     "session": "other-session",
+     "byItem": true
+    },
+    {
+     "command": "done",
+     "step": "sync",
+     "expect": "finished",
+     "session": "other-session",
+     "byItem": true
+    }
+   ]
+  },
+  {
    "name": "plan-end-to-end",
    "readme": "The built-in Plan workflow, every step answered with its passing answer.",
    "workflow": "plan.json",

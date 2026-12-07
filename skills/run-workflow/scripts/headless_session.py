@@ -6,7 +6,8 @@ nothing about DevStride or workflows: unattended.py uses it to run a workflow wi
 terminal, and its probe uses it to prove each control. Standard library only.
 
     from headless_session import HeadlessSession
-    session = HeadlessSession(cwd, allowed_tools=["Edit"], max_turns=5, max_budget_usd=1)
+    session = HeadlessSession(cwd, allowed_tools=["Edit"], denied_tools=["Bash(git push --force *)"], max_turns=5,
+                              max_budget_usd=1)
     session.start(); session.send("Reply ok.")
     for event in session.events(timeout=60): ...
     session.end()
@@ -51,15 +52,15 @@ def _unsafe(text):
 
 
 class HeadlessSession:
-    def __init__(self, cwd, *, session_id=None, name=None, allowed_tools=(), max_turns=None,
+    def __init__(self, cwd, *, session_id=None, name=None, allowed_tools=(), denied_tools=(), max_turns=None,
                  max_budget_usd=None, model=None, effort=None, prompts="none", answer_schema=None,
                  append_system_prompt=None, resume=None, plugin_dir=None, extra_args=(),
                  env=None, claude="claude"):
         if prompts not in PROMPTS:
             raise ValueError("prompts must be one of %s" % ", ".join(PROMPTS))
-        for label, value in (("allow rule", rule) for rule in allowed_tools):
+        for label, value in [("allow rule", rule) for rule in allowed_tools] + [("deny rule", rule) for rule in denied_tools]:
             if _unsafe(value) or not value:
-                raise ValueError("an %s must not start with - or hold a control character" % label)
+                raise ValueError("a %s must not start with - or hold a control character" % label)
         for label, value in (("name", name), ("model", model), ("effort", effort), ("session id", session_id),
                              ("resume", resume)):
             if value is not None and (_unsafe(value) or not value):
@@ -71,6 +72,7 @@ class HeadlessSession:
         self.session_id = resume or session_id or str(uuid.uuid4())
         self.name = name
         self.allowed_tools = list(allowed_tools)
+        self.denied_tools = list(denied_tools)
         self.max_turns, self.max_budget_usd = max_turns, max_budget_usd
         self.model, self.effort, self.prompts = model, effort, prompts
         self.answer_schema, self.append_system_prompt = answer_schema, append_system_prompt
@@ -90,7 +92,8 @@ class HeadlessSession:
 
     def command(self):
         """The argument list, program first. A value is always `--flag=value`, so a value is never
-        read as another flag; --allowedTools takes many values, so it is last."""
+        read as another flag; --disallowedTools and --allowedTools take many values, so they are last,
+        the deny rules first (a deny rule wins over any allow rule, wherever it is set)."""
         args = [self.claude, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]
         if self.prompts == "host":
             args += ["--permission-prompts", "host", "--permission-prompt-tool", "stdio"]
@@ -111,6 +114,8 @@ class HeadlessSession:
         if self.plugin_dir:
             args.append("--plugin-dir=%s" % self.plugin_dir)
         args += self.extra_args
+        if self.denied_tools:
+            args += ["--disallowedTools"] + self.denied_tools
         if self.allowed_tools:
             args += ["--allowedTools"] + self.allowed_tools
         return args

@@ -180,6 +180,13 @@ class Tracker:
         self.calls.append((tool, copy.deepcopy(arguments)))
         if self.down:
             raise Refused("unreachable")
+        if tool == "start_workflow_run":
+            # A DevStride whose workflows are decided on the machine, as every organization's are
+            # until it switches one over (workflow_engine.py asks once at every start).
+            return {"outcome": "ok", "engine": "plugin", "runId": None, "action": None, "hold": None}
+        if tool == "resume_workflow_run":
+            return {"outcome": "NO_OPEN_RUN", "message": "no run DevStride hands out", "runId": None,
+                    "engine": "devstride", "action": None, "hold": None}
         if tool not in self.tools:
             self.refuse("Unknown tool: %s" % tool)
         if tool == CATALOG_TOOL:

@@ -67,7 +67,7 @@ CHECK_SECONDS = 300
 MAX_BACKOFF_MINUTES = 240
 # The launcher's refusals, each raised before Claude Code runs (anything else, `failed` included,
 # may come after it ran, so it is counted)
-REFUSALS = ("bad-request", "bad-unattended-block", "cannot-report", "claude-too-old", "no-claude",
+REFUSALS = ("bad-request", "bad-unattended-block", "cannot-report", "claude-too-old", "nested", "no-claude",
             "no-unattended-block", "no-workflow")
 MAX_SESSIONS = 6  # for one piece of waiting work; then it waits for a person or more landed work
 _LOADED = {}

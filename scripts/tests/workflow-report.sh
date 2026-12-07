@@ -81,7 +81,7 @@ check("(1f) the largest safe integer is accepted", w.canonical_json({"n": 2 ** 5
 build = json.load(open(os.path.join(root, "workflows", "build.json"), encoding="utf-8"))
 independent = hashlib.sha256(json.dumps(build, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest()
 rc, out, _ = run("definition")
-check("(2) definition prints id build, version 3 and the independently computed hash", (rc, out.get("id"), out.get("version"), out.get("hash"), "canonical" in out), (0, "build", 3, independent, False))
+check("(2) definition prints id build, version 4 and the independently computed hash", (rc, out.get("id"), out.get("version"), out.get("hash"), "canonical" in out), (0, "build", 4, independent, False))
 
 # (3) the verdict
 check("(3a) a two-line verdict keeps the first line", w.clean_verdict("Merged cleanly\nand more detail"), "Merged cleanly")

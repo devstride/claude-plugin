@@ -127,6 +127,10 @@ result = launch(DEVSTRIDE_API_KEY=None, DEVSTRIDE_API_SECRET=None, DEVSTRIDE_ORG
 check("refused cannot-report: no key, so nothing would show on the Fleet", refused(result, "cannot-report"), result)
 result = launch(DEVSTRIDE_WORKFLOWS="0")
 check("refused cannot-report: the run's history is switched off", refused(result, "cannot-report") and "history-off" in result[2], result)
+result = launch(DEVSTRIDE_UNATTENDED="1")
+check("refused nested: a session with nobody at the terminal never starts another", refused(result, "nested"), result)
+done = subprocess.run([sys.executable, "-B", LAUNCHER, "probe"], capture_output=True, text=True, env=env(DEVSTRIDE_UNATTENDED="1"))
+check("... nor runs the probe, which spends money", done.returncode == 2 and done.stderr.startswith("unattended: nested: "), done)
 check("nothing started for any refusal", claude_log() == [] or all("--version" in entry["argv"] for entry in claude_log()), claude_log())
 
 # The organization's workflow: governs when it is whole and sound, and must carry its own block.
@@ -195,9 +199,32 @@ check("each value is --flag=value, and the allow rules come last",
       and argv[argv.index("--allowedTools") + 1:] == started["allowedTools"], argv)
 check("the appended rules say nobody is at the terminal and to start nothing else",
       any(a.startswith("--append-system-prompt=Nobody is at this terminal") and "do not pick another item" in a for a in argv), argv)
-check("... and end with every allow rule the session was given, one a line, so it can keep to them",
-      any(a.startswith("--append-system-prompt=") and a.endswith("Allowed without asking:\n" + "\n".join(started["allowedTools"]))
+check("... and end with every allow rule the session was given, then every deny rule, one a line, so it can keep to them",
+      any(a.startswith("--append-system-prompt=") and a.endswith("Allowed without asking:\n" + "\n".join(started["allowedTools"])
+                                                                   + "\nNever allowed, whatever allows it:\n" + "\n".join(started["deniedTools"]))
           for a in argv), argv)
+denied = started["deniedTools"]
+check("the deny floor goes to Claude Code as deny rules, before the allow rules",
+      argv[argv.index("--disallowedTools") + 1:argv.index("--allowedTools")] == denied, argv)
+check("... it refuses a forced push, a skipped hook, a program or file git would run or write, a git option before the "
+      "command, a script outside the plugin's folders and a second unattended session, each by the shortest start of its option",
+      all(rule in denied for rule in ("Bash(git push * --force)", "Bash(git push * --force *)", "Bash(git push * -f *)",
+                                      "Bash(git push * +*)", "Bash(git push * --m*)", "Bash(git push --pru*)", "Bash(git push * --e*)",
+                                      "Bash(git rebase * --ex*)", "Bash(git ls-remote * --u*)",
+                                      "Bash(git * --no-ve*)", "Bash(git * --upl*)", "Bash(git * --exe*)", "Bash(git * --output*)",
+                                      "Bash(git -*)", "Bash(git rebase * -x*)", "Bash(git branch -f*)", "Bash(git commit * -n*)",
+                                      "Bash(git config branch.* * *)", "Bash(git config * http.*)", "Bash(git config list*)",
+                                      "Bash(git credential*)", "Bash(python3 */../*)", "Bash(python* *unattended.py*)",
+                                      "Bash(*DEVSTRIDE_UNATTENDED*)", "Bash(claude *)")), denied)
+check("... and no rule ends `:*`, which Claude Code reads as its older prefix form",
+      not any(rule.endswith(":*)") for rule in denied), [r for r in denied if r.endswith(":*)")])
+check("... and any edit or write of the checkout's Claude Code settings, the person's, or the installed plugin's own files",
+      "Edit(/%s/.claude/**)" % cwd in denied and "Write(/%s/.claude/**)" % cwd in denied and "Write(~/.claude/**)" in denied
+      and "Edit(/%s/**)" % ROOT in denied and "Write(/%s/**)" % ROOT in denied, denied)
+check("... and never refuses what Build and Release run: a push to origin, a lease-checked push, deleting a branch here and on origin",
+      not any(rule in denied for rule in ("Bash(git push origin *)", "Bash(git push *--force-with-lease*)",
+                                          "Bash(git push * --delete *)", "Bash(git push * :**)", "Bash(git branch -d*)",
+                                          "Bash(git branch -D*)")), denied)
 scratch = next((a.split("=", 1)[1] for a in argv if a.startswith("--add-dir=")), "")
 check("the session gets a folder of its own for the files it hands a script, named in its rules and removed at the end",
       os.path.basename(scratch).startswith("devstride-unattended-") and not os.path.exists(scratch)
@@ -231,14 +258,25 @@ def handed(turns, label, reason, denied=None, **extra):
     return lines
 
 
-lines = handed([[{"start": True}, {"deny": "npm publish\nand more"}]],
-               "a refused call ends the session now and hands the step back with the command's first line",
-               "Refused with nobody to ask: Bash: npm publish", denied="session")
+lines = handed([[{"start": True}, {"deny": "NPM_TOKEN=x npm publish --otp 123456\nand more"}]],
+               "a refused call ends the session now and hands the step back naming the tool and its program only",
+               "Refused with nobody to ask: Bash: npm", denied="session")
+check("... no argument of the refused command reaches the history", not any("123456" in json.dumps(line) or "NPM_TOKEN" in json.dumps(line)
+                                                                           for line in lines), lines)
 check("... the session was ended with a terminate signal", any(entry.get("terminated") for entry in claude_log()), claude_log())
+lines = handed([[{"start": True}, {"deny": "AUTH=\"Bearer s3cretvalue\" curl https://example.test"}]],
+               "a quoted value with spaces is read as the shell reads it: the program is named, never a word of the value",
+               "Refused with nobody to ask: Bash: curl", denied="session")
+check("... no word of the quoted value reaches the history", not any("s3cretvalue" in json.dumps(line) for line in lines), lines)
+handed([[{"start": True}, {"deny": "TOKEN=\"s3cret unclosed curl x"}]],
+       "a command the shell could not read names no program", "Refused with nobody to ask: Bash", denied="session")
+handed([[{"start": True}, {"deny": "TOKEN=$( s3cretword ) curl x"}]],
+       "a variable set from a command's output names no program: a word inside it is never shown",
+       "Refused with nobody to ask: Bash", denied="session")
 handed([[{"start": True}, {"deny": "git push --force", "subagent": True}]],
-       "a subagent's refused call ends the step the same way", "Refused with nobody to ask: Bash: git push --force", denied="subagent")
-handed([[{"start": True}, {"deny-result": "rm -rf build"}]],
-       "a refusal seen only in the result's list ends the step the same way", "Refused with nobody to ask: Bash: rm -rf build", denied="session")
+       "a subagent's refused call ends the step the same way", "Refused with nobody to ask: Bash: git", denied="subagent")
+handed([[{"start": True}, {"deny-result": "/bin/rm -rf build"}]],
+       "a refusal seen only in the result's list ends the step the same way", "Refused with nobody to ask: Bash: rm", denied="session")
 handed([[{"start": True}, {"result": {"subtype": "error_max_turns", "is_error": True}}]],
        "the turn limit hands the step back", "Reached the turn limit (%d turns) with nobody to ask" % build["unattended"]["maxTurns"])
 handed([[{"start": True}, {"result": {"subtype": "error_max_budget_usd", "is_error": True}}]],
@@ -255,8 +293,9 @@ handed([[{"start": True}, {"exit": 3}]],
 rc, lines, err, cwd = launch([[{"start": True}, {"background": True}, {"result": {"total_cost_usd": 0.5}},
                                {"sleep": 1}, {"finish": True}, {"result": {"total_cost_usd": 0.75}}]])
 check("a turn that left work running in the background keeps the session open until its next result",
-      [line["event"] for line in lines] == ["started", "ended"] and lines[-1]["outcome"] == "finished"
-      and lines[-1]["costUsd"] == 1.25, (lines, err))
+      [line["event"] for line in lines] == ["started", "ended"] and lines[-1]["outcome"] == "finished", (lines, err))
+check("... and the spend reported is the session's own total, which each result already carries, never a sum of them",
+      lines[-1]["costUsd"] == 0.75, lines[-1])
 rc, lines, err, cwd = launch([[{"result": {}}]])
 check("a session that never opened its run ends as failed, with the fixed reason",
       lines[-1]["outcome"] == "failed" and lines[-1]["reason"] == "The session ended without its run reaching an end or a person"
@@ -277,16 +316,85 @@ check("a release session whose check started no release ends finished, with no r
 
 # --- the start checks on the session itself ---------------------------------------------------
 rc, lines, err, cwd = launch(document={"plugins": [{"name": "devstride", "path": "/somewhere/else"}], "turns": []})
-check("a session that loaded another copy of the plugin ends as failed before any message, saying so",
+check("a session that loaded another copy of the plugin ends as failed at its start line, saying so",
       rc == 0 and [line["event"] for line in lines] == ["ended"] and lines[0]["outcome"] == "failed"
       and "did not load this copy" in lines[0]["reason"] and len([e for e in claude_log() if "-p" in e.get("argv", [])]) == 1, (lines, err))
 rc, lines, err, cwd = launch(document={"init": False})
 check("a session that ends before it starts is failed, with its error line",
       [line["event"] for line in lines] == ["ended"] and lines[0]["outcome"] == "failed"
       and lines[0]["reason"] == "The session ended before it started: boom: no sign-in", (lines, err))
-rc, lines, err, cwd = launch(document={"record": False, "turns": []})
-check("a session that writes no live-status record is failed, saying so",
-      [line["event"] for line in lines] == ["ended"] and lines[0]["reason"] == "The session wrote no live-status record", (lines, err))
+
+# --- the Fleet comes first: nothing is sent to a session DevStride has not accepted -------------------
+sys.path.insert(0, os.path.join(ROOT, "skills/run-workflow/scripts"))
+import unattended  # noqa: E402
+import headless_session  # noqa: E402
+build_block = dict(build["unattended"], maxMinutes=1)
+
+
+def before_any_message(document, wait=1, started=None):
+    os.environ.update(env(FAKE_CLAUDE_SCRIPT=script(document)))
+    unattended.REPORT_WAIT = wait
+    session = headless_session.HeadlessSession(checkout(), claude=os.path.join(WORK, "bin", "claude")).start()
+    reason = unattended.check_reported(session, session.events(timeout=0.2), session.session_id,
+                                       started if started is not None else time.monotonic(), build_block)
+    session.end(now=True)
+    return reason, session
+
+
+reason, session = before_any_message({"turns": []})
+check("a session whose live status DevStride accepted passes before any message is sent", reason is None and session.init is None, reason)
+reason, session = before_any_message({"record": False, "turns": []})
+check("a session that writes no live-status record fails before any message, saying so",
+      reason == "The session wrote no live-status record" and session.init is None, reason)
+reason, session = before_any_message({"accepted": False, "turns": []})
+check("a session whose live status DevStride did not accept fails before any message, saying so",
+      reason == "DevStride did not accept the session's live status, so it would not show on the Fleet" and session.init is None, reason)
+check("an accepted report from before this launch (a resumed session's) does not count",
+      not unattended.accepted({"last": {"exit": 0, "at": time.time() - 3600}}, time.time() - 5)
+      and unattended.accepted({"last": {"exit": 0, "at": time.time()}}, time.time() - 5)
+      and not unattended.accepted({"last": {"exit": 3, "at": time.time()}}, time.time() - 5), "accepted")
+reason, session = before_any_message({"record": False, "turns": []}, wait=60, started=time.monotonic() - 59)
+check("the run's time limit covers the start-up", reason == "Reached the time limit (1 minutes) with nobody to ask", reason)
+unattended.REPORT_WAIT = 60
+
+# --- a run carried on keeps the limits of the workflow it pinned -------------------------------------
+cwd = checkout()
+fixtures = json.load(open(os.path.join(ROOT, "skills/run-workflow/scripts/workflow-fixtures.json")))
+pinned = dict(fixtures["definitions"]["claim-only"], id="build", name="Build",
+              unattended={"allowedTools": ["Edit"], "maxTurns": 9, "maxBudgetUsd": 2, "maxMinutes": 30})
+done = subprocess.run([sys.executable, "-B", os.path.join(ROOT, "skills/run-workflow/scripts/workflow.py"), "start"],
+                      input=json.dumps({"definition": pinned, "context": dict(fixtures["context"], cwd=cwd), "session": "left-session"}),
+                      capture_output=True, text=True, env=env(), cwd=cwd)
+rc, lines, err, _ = launch([[{"text": "Carried on."}, {"result": {}}]], cwd=cwd)
+started = (by(lines, "started") or [{}])[0]
+check("a run another session left for the item governs with the stricter block its definition pinned, not the newest one",
+      done.returncode == 0 and (started.get("workflow") or {}).get("source") == "run"
+      and (started.get("workflow") or {}).get("pinned") == "governs"
+      and started.get("limits") == {"maxTurns": 9, "maxBudgetUsd": 2, "maxMinutes": 30}
+      and started.get("allowedTools", [])[0] == "Edit" and "Bash(git status)" not in started.get("allowedTools", []), (done.stderr, lines, err))
+
+
+def pinned_run(block):
+    cwd = checkout()
+    definition = dict(pinned, unattended=block) if block is not None else {k: v for k, v in pinned.items() if k != "unattended"}
+    opened = subprocess.run([sys.executable, "-B", os.path.join(ROOT, "skills/run-workflow/scripts/workflow.py"), "start"],
+                   input=json.dumps({"definition": definition, "context": dict(fixtures["context"], cwd=cwd),
+                                     "session": "left-session-%d" % made[0]}),
+                   capture_output=True, text=True, env=env(), cwd=cwd)
+    rc, lines, err, _ = launch([[{"text": "Carried on."}, {"result": {}}]], cwd=cwd)
+    started = (by(lines, "started") or [{}])[0]
+    return started, (opened.returncode, opened.stderr, started.get("workflow"), err)
+
+
+started, seen = pinned_run({"allowedTools": ["Edit", "Bash"], "maxTurns": 9, "maxBudgetUsd": 2, "maxMinutes": 30})
+check("a pinned block looser than the newest (an allow rule it lacks) never widens the session: the newest governs, saying so",
+      (started.get("workflow") or {}).get("pinned") == "looser" and (started.get("workflow") or {}).get("source") == "builtin"
+      and "Bash" not in started.get("allowedTools", []) and started.get("limits", {}).get("maxTurns") == build["unattended"]["maxTurns"], seen)
+started, seen = pinned_run({"allowedTools": ["Edit"], "maxTurns": 999999, "maxBudgetUsd": 2, "maxMinutes": 30})
+check("... nor does one with a higher limit", (started.get("workflow") or {}).get("pinned") == "looser", seen)
+started, seen = pinned_run(None)
+check("a pinned definition with no block lets the newest block govern rather than refusing the launch",
+      (started.get("workflow") or {}).get("pinned") == "no-block" and started.get("allowedTools"), seen)
 
 # --- a person's stop on record leaves the session as the stop left it -----------------------------
 sid = "3f8e1c52-6a0b-4d6e-9f43-0c1a2b3c4d5e"
@@ -319,9 +427,6 @@ rc, lines, err, cwd = launch([[{"start": True}, {"finish": True}, {"result": {}}
 rules = (by(lines, "started") or [{}])[0].get("allowedTools") or []
 check("a linked plugin folder gives each rule naming it twice: as given and resolved",
       any(link in rule for rule in rules) and any(ROOT in rule and link not in rule for rule in rules), rules[-6:])
-sys.path.insert(0, os.path.join(ROOT, "skills/run-workflow/scripts"))
-import unattended  # noqa: E402
-import headless_session  # noqa: E402
 os.environ.update(env(FAKE_CLAUDE_SCRIPT=script({"turns": [[{"start": True}, {"sleep": 1}, {"result": {}}]]})))
 session = headless_session.HeadlessSession(checkout(), claude=os.path.join(WORK, "bin", "claude")).start()
 session.send("/devstride:build-item I123")
@@ -330,6 +435,24 @@ reason = unattended.watch_session(session, unattended.Watch(), block, time.monot
                                   os.environ, session.cwd)
 check("the time limit ends the session with its reason", reason == "Reached the time limit (1 minutes) with nobody to ask"
       and session.returncode is not None, reason)
+
+real_commonpath = unattended.os.path.commonpath
+
+
+def other_drive(paths):
+    raise ValueError("Paths don't have the same drive")
+
+
+unattended.os.path.commonpath = other_drive
+try:
+    rules = unattended.deny_list(checkout(), None)
+    shared = unattended.shared_git_folder(checkout())
+finally:
+    unattended.os.path.commonpath = real_commonpath
+check("a plugin on another drive than the checkout (Windows) is outside it: its files are protected, and nothing raises",
+      any(rule.startswith("Write(/") and rule.endswith("/**)") and ".claude" not in rule for rule in rules), rules[-6:])
+check("... and a shared git folder on another drive is a folder of its own, given to the session, never a crash",
+      isinstance(shared, str) and shared.endswith(".git"), shared)
 
 print("unattended: %s" % ("FAIL" if FAIL else "ok"))
 sys.exit(1 if FAIL else 0)

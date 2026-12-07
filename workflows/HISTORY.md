@@ -7,7 +7,7 @@ version marked *shipped unused* was published as data before any released plugin
 
 ## Contents
 
-- [Build (`build`)](#build-build): version 3
+- [Build (`build`)](#build-build): version 4
 - [Hotfix (`hotfix`)](#hotfix-hotfix): version 1
 - [Plan (`plan`)](#plan-plan): version 1
 - [Rebalance (`rebalance`)](#rebalance-rebalance): version 1
@@ -28,10 +28,11 @@ version marked *shipped unused* was published as data before any released plugin
 
 ## Build (`build`)
 
-Current version **3**, minimum plugin version **4.8.0**, 3 row(s) recorded.
+Current version **4**, minimum plugin version **4.8.0**, 4 row(s) recorded.
 
 | Version | Plugin release | Date | Steps changed | Note |
 | --- | --- | --- | --- | --- |
+| 4 | 6.13.0 | 2026-12-07 | none | A session with nobody at the terminal can only do what its Build needs. |
 | 3 | 5.6.0 | 2026-12-01 | none | A workflow definition may carry an `unattended` block. |
 | 2 | 4.3.0 | 2026-11-19 | added `capture`, `review`; removed `file-findings`, `pull-request-review`, `review-local`, `select`; contract changed: `claim` (claim-item@1 → claim@1), `complete` (complete-item@1 → complete@1), `start` (start-item@1 → start@1) | The Build loop now runs from this list: eleven steps, each its own step skill, and a stopped run resumes at the exact step it stopped on. |
 | 1 | 4.1.0 | 2026-11-18 | first version: 13 steps | The Build loop first written down as a step list of four phases and thirteen named steps, a description of the loop that nothing ran yet. *Shipped unused: no released plugin could run it.* |

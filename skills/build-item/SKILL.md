@@ -235,28 +235,26 @@ command, and again after a compaction**: the commands, the answers, the stops an
    A `start` refused `run-open` means a run exists: `resume` it; only the excluded-paths re-route
    replaces one. Other refusals (exit 2), runner failures (exit 1) → say its line, STOP; never build without the runner.
 3. **For each `run` answer**: send the story claim heartbeat with `heartbeat.phase` and the
-   ship-intent update from `heartbeat.shipIntent` (each only when configured and not null, each
-   failing open, `references/story-claims.md` and `references/ship-intent.md`; a heartbeat's own
+   ship-intent update from `heartbeat.shipIntent` (each when configured and not null, failing
+   open, `references/story-claims.md` and `references/ship-intent.md`; a heartbeat's own
    stop stops the run); invoke the named skill through the Skill tool with `argument` unchanged (`skill`
    null: follow `instructions.text` as that step's skill, run-workflow's
    `references/fetching-the-workflow.md`) — plus, when the
    payload carries a person's `answer` and the argument does not, ` answer: <it>` after it; then
    `done` with `stepId`, `attempt` and the skill's WHOLE answer as `output`. Its answer is the next
-   action. A step already acted on before an interruption (a merge that landed) is reported with
-   `done`, never run again.
-4. **History.** The runner sends the run's history to DevStride itself: forward nothing. An
-   answer's `say` is one line to say once
-   (`references/workflow-reports.md`); history
-   never gates, delays or stops a step.
-5. **`stopped`**: say the reason plainly and what can be done about that kind of stop. A
-   question (`needs-person`), attended → ask it and, once the person replies, `resume` with their
-   reply as `answer`; unattended with `needsYou.label` set → `references/needs-you.md`. A red local
-   check (`LOCAL CHECKS: FAIL`) is the build's to fix: fix the named check on the story branch as
-   the build would, commit, then `resume` (the runner checks it again).
+   action. A step that already acted (a merge that landed) is reported with `done`, never run again.
+4. **History.** The runner sends it itself: forward nothing; say an answer's `say` once
+   (`references/workflow-reports.md`). History never gates,
+   delays or stops a step.
+5. **`stopped`**: say the reason plainly and what can be done about it. A question
+   (`needs-person`), attended → ask it, then `resume` with the reply as `answer`; unattended with `needsYou.label` set → `references/needs-you.md`. A red local
+   check (`LOCAL CHECKS: FAIL`) is the build's to fix: fix it on the story branch as the build
+   would, commit, then `resume` (the runner checks it again).
    **Any other stop, and every answer carrying `mayHaveLanded`: read
    `${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/run-stops.md` in full before acting on it**:
    a merge stop (landed or not), a train one-off moved off the train, and every other stop, which
-   waits for this session with the lease kept.
+   waits for this session, lease kept. `devstride-unreachable`: say `say`, end the turn.
+   `issued-unanswered`: check that step's work (a merge: the landing test), then `resume`.
 6. **`finished`, outcome `held`**: a claim held by another agent or a release hold. A story the
    loop SELECTED → the next candidate (step 0), lease kept: selection passes over a release-held
    one until the hold lifts (`next-unblocked.md`). A named or resumed story, or a one-off, has no

@@ -19,5 +19,6 @@ runner.command        a field of the step runner's run answer (the helper that r
 put.command           a field of the step runner's fetch-skill answer (the library skill helper's command), not a ds-config key
 put.request           a field of the step runner's fetch-skill answer (the library skill save request), not a ds-config key
 push.default          git's own setting for where a push with no refspec goes (the merge guard reads it), not a ds-config key
+HTTP.extraheader      the same git setting spelled in capitals (unattended.md names it as what the floor does not refuse), not a ds-config key
 git.exe               the Windows name of the git program, not a ds-config key
 gh.exe                the Windows name of the GitHub CLI program, not a ds-config key

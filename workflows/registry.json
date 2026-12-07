@@ -68,6 +68,27 @@
           "sync": "sync@1"
         },
         "note": "A workflow definition may carry an `unattended` block."
+      },
+      {
+        "version": 4,
+        "pluginVersion": "6.13.0",
+        "releasedAt": "2026-12-07",
+        "sha256": "98e932b159ed3e6c85ede2799341da97373c9071705c4dc8bd793dca6e807972",
+        "minPluginVersion": "4.8.0",
+        "steps": {
+          "branch": "branch@1",
+          "build": "build@1",
+          "capture": "capture@1",
+          "claim": "claim@1",
+          "complete": "complete@1",
+          "local-checks": "local-checks@1",
+          "merge": "merge@1",
+          "review": "review@1",
+          "risk-check": "risk-check@1",
+          "start": "start@1",
+          "sync": "sync@1"
+        },
+        "note": "A session with nobody at the terminal can only do what its Build needs."
       }
     ],
     "hotfix": [

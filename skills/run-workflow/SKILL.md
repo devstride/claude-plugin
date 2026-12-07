@@ -44,8 +44,9 @@ runner failed; say its line and stop, never retrying.
 4. **Forward no history.** The runner keeps the run's history and sends it itself
    (`${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/workflow-reports.md`); say an answer's
    `say` once. It fails open.
-5. **On `stopped`**: say the reason in plain words and what the person can do about that kind of
-   stop, then stop. `resume` continues the run once the cause is fixed.
+5. **On `stopped`**: say the reason plainly and what the person can do, then stop. `resume`
+   continues once the cause is fixed. `devstride-unreachable`: say its `say` once, end the turn.
+   `issued-unanswered`: check whether that step acted, then `resume`.
 6. **On `finished`**: say the outcome in plain words, and each non-empty list of
    `continuedPastFailures`, `openCheckpoints` and `skippedByCondition`.
 

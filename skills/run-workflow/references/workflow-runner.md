@@ -286,6 +286,23 @@ naming the version to load. Say it as it reads: the person loads that version or
 The runner cannot tell a live session's run from a dead one's: the driver checks the story's claim first. Two
 sessions driving one run at once are not supported.
 
+## Runs DevStride hands out
+
+Once an organization switches Plan, Rebalance or Build over, DevStride decides every step of a
+new run; commands and answers stay the same (`start` asks first; unswitched, no key or history
+off: everything above). Each command is one DevStride call; the runner reads answers and the
+machine's facts, never orders or counts steps. `hand-back` is refused. One session holds the
+current step (its live status keeps it); an answer from one that no longer does is refused
+`stale-hold`, kept on the history as refused. The local file keeps the run id, hold and at
+most one unacknowledged answer, never the position. Unreachable
+for 90 seconds → `devstride-unreachable`, the answer kept and sent first next time: say `say`,
+end the turn. Only the run's person resumes it, from any machine, by run id or workflow and item;
+another session takes it over only once its hold was let go, and a step the old one never answered
+comes back `issued-unanswered`: check whether it acted, then `resume`. `replace` closes the open
+run there, then starts anew. Other refusals:
+`hold-live`, `run-not-owner`, `stopped-by-director`, `plan-slot-required`, `plugin-too-old`,
+`run-finished`.
+
 ## Cited by
 
 - `skills/run-workflow/SKILL.md` — the pointer before the loop ("Read … in full before the first

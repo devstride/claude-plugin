@@ -406,6 +406,7 @@ CONNECTION = None  # skills/build-item/scripts/devstride_connection.py, loaded o
 CATALOG_DOCUMENT = None  # schemas/step-contracts.json as load_catalog read it: its hash names it to DevStride
 STOPS = None    # skills/build-item/scripts/session_stop.py: the stop a person asked for, kept on this machine
 CONVERSATION = None  # run_conversation.py beside this file, loaded only when a run's conversation is kept
+ENGINE = None   # workflow_engine.py beside this file: a run whose steps DevStride hands out
 
 
 class Refuse(Exception):
@@ -461,6 +462,17 @@ def connection():
             raise
         CONNECTION = module
     return CONNECTION
+
+
+def engine():
+    """The runner's side of a run DevStride hands out (workflow_engine.py), loaded by file path."""
+    global ENGINE
+    if ENGINE is None:
+        spec = importlib.util.spec_from_file_location("workflow_engine", os.path.join(HERE, "workflow_engine.py"))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        ENGINE = module
+    return ENGINE
 
 
 def conversation_reader():
@@ -4865,6 +4877,8 @@ def command_hand_back(world, request, contracts):
                   verdict=reason, result=None, proof=None, status="waiting")
     record["class"] = "ask"
     state["current"] = None
+    if state.get("reclaim") == step_id:
+        del state["reclaim"]  # handed back is answered, as complete() treats it, and as the tracker replays it
     run.answered(index, actor="script")
     run.stop("needs-person", reason, index)
     run.may_have_landed(index)  # a merge handed back may have landed first: resume answers with the stop until told
@@ -5230,6 +5244,17 @@ def command_repository(world, request, contracts):
     return {"repository": REPORT.read_repository(os.getcwd())}
 
 
+class RunnerView:
+    """This runner's own names, as workflow_engine.py reads them: one set of rules, never a copy."""
+
+    def __getattr__(self, name):
+        try:
+            return globals()[name]
+        except KeyError:
+            raise AttributeError(name)
+
+
+ENGINE_COMMANDS = ("start", "next", "done", "wait", "hand-back", "status", "resume")
 HANDLERS = {"repository": command_repository, "start": command_start, "next": command_next, "done": command_done,
             "wait": command_wait, "hand-back": command_hand_back, "status": command_status, "resume": command_resume, "judge": command_judge}
 
@@ -5260,7 +5285,17 @@ def run_command(command, request, world=None):
         if not isinstance(request["now"], str) or not REPORT.ISO.match(request["now"]):
             raise Refuse("bad-request", "now must be an ISO time")
         world._now = request["now"]
-    return HANDLERS[command](world, request, load_catalog())
+    contracts = load_catalog()
+    if command in ENGINE_COMMANDS and os.path.isfile(os.path.join(HERE, "workflow_engine.py")):
+        # A run whose steps DevStride hands out (Plan, Rebalance or Build, once the organization
+        # switches it over): every command is DevStride's to decide. Anything else is this runner's.
+        # (A copy of the runner without its neighbour, as some tests make, decides everything here.)
+        module = engine()
+        try:
+            return module.handle(RunnerView(), command, world, request, contracts)
+        except module.NotEngine:
+            pass
+    return HANDLERS[command](world, request, contracts)
 
 
 def shown(message):

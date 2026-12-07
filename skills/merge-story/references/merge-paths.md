@@ -91,7 +91,8 @@ and the `receipt` for this tree).
   the landing gate's lines), the published-data gate's lines when it ran, and the commands and counts of the
   verification receipt for this tree.
 - `git push origin HEAD:refs/heads/<workingBase>`. **Only once that push SUCCEEDS** delete the story
-  branch locally AND remotely; HEAD stays detached on the merge just pushed. A refused push →
+  branch locally AND remotely (`git branch -D <branch>`, then `git push origin --delete <branch>`:
+  the form a session with nobody at the terminal may run); HEAD stays detached on the merge just pushed. A refused push →
   `git checkout <branch>`, which leaves the detached merge behind (nothing to reset); then `git
   fetch origin`. The branch moved (`origin/<workingBase>` is no longer `<tip>`: another story
   landed first) → do "Base moved" above and answer `MERGE: REFRESHED`; any other refusal →

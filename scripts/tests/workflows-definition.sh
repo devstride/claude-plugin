@@ -46,8 +46,8 @@ check("(7a) each step runs its step skill", [s["run"]["ref"] for s in steps], SK
 check("(7b) each step's skill exists", [r for r in SKILLS if not os.path.isfile(os.path.join(root, "skills", r, "SKILL.md"))], [])
 # At most this plugin's version, never equal by rule: a later release that leaves the workflow alone
 # keeps the version that workflow first needed (check-workflows.py holds the same rule).
-check("(7c) version 3, minPluginVersion this plugin's version or an earlier one",
-      (build["version"], as_tuple(build["minPluginVersion"]) <= as_tuple(plugin)), (3, True))
+check("(7c) version 4, minPluginVersion this plugin's version or an earlier one",
+      (build["version"], as_tuple(build["minPluginVersion"]) <= as_tuple(plugin)), (4, True))
 check("(7d) step 8, the epic release, is not a step of this workflow", [s for s in ids if "release" in s], [])
 
 # (8) each rule fails a scratch copy with the right reason

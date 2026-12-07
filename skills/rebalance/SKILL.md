@@ -88,7 +88,7 @@ full before the first command, and again after a compaction.**
    never stops a step.
 5. **`stopped`**: say why in plain words; a question → ask it, then `resume` with the person's
    reply as `answer`. **`finished`**: say the outcome (a dry run or a declined proposal ends the
-   run with nothing written; say so plainly).
+   run with nothing written; say so plainly). **`devstride-unreachable`**: say its `say` once and end the turn. A stop of kind `issued-unanswered`: check whether that step acted, then `resume`.
 
 **No runner** (no `python3`, or a runner failure, exit 1, rather than a refusal): read
 `${CLAUDE_PLUGIN_ROOT}/workflows/rebalance.json` and
