@@ -217,7 +217,8 @@ I2. If the checks poll hits its bounded timeout with a required check pending, L
     creates an endless chain of polls.
 I3. [PR workflows only] Draft holds CI; the ready-flip is what releases it. CI-last is a floor under
     every profile. All hold flags false with PR workflows is not loop-ready; a genuine no-CI
-    repository is N/A. Every engine records the SHA it actually reviewed.
+    repository is N/A. Every engine records the SHA it actually reviewed. Checks a repository runs
+    on drafts are read once, in cycle 1 (`draft-checks.md`), and a failure is acted on then.
 I4. Distinguish flaky/infra from real; bound reruns to ~2.
 I5. [Same condition] A run that failed to TRIGGER is first kicked by close+reopen of the PR.
 I6. Require the FINAL head SHA to be observed SUCCESS; absent/stale is not green.

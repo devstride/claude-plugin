@@ -2808,9 +2808,21 @@ SECTIONS[SECTION]()
 print("ran %d" % counter[0])
 PY
 
+# The two sections that time themselves by the wall clock (evidence: a 400 KB line held to a
+# one-second secret scan; history: a server that never answers, given up on inside a 4 to 9 second
+# window) run alone, from workflow-runner-timed.sh on run.sh's SERIAL list, because side-by-side
+# scripts on a busy machine push them past their limits. Every other section runs here, beside the
+# other scripts, so the long rest of this file no longer holds up the end of the run.
+# WORKFLOW_RUNNER_TIMED=1 runs only the timed two.
+TIMED=" evidence history "
+
 # section <name> <at least this many cases>
 section() {
   local out rc n
+  case "$TIMED" in
+    *" $1 "*) [ "${WORKFLOW_RUNNER_TIMED:-}" = 1 ] || return 0 ;;
+    *) [ "${WORKFLOW_RUNNER_TIMED:-}" = 1 ] && return 0 ;;
+  esac
   out="$(python3 -B "$WORK/cases.py" "$ROOT" "$WORK" "$1" 2>&1)"; rc=$?
   printf '%s\n' "$out" | grep -v '^ran [0-9]*$' | sed 's/^/  /'
   n="$(printf '%s\n' "$out" | sed -n 's/^ran \([0-9]*\)$/\1/p')"

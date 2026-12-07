@@ -7,7 +7,8 @@
 # however the scripts finish. The largest scripts start first: size tracks run time closely enough
 # that the longest ones are not left to start last and hold up the end of the run. The scripts
 # named in SERIAL below run after the others, one at a time, with the machine to themselves.
-# The last line is always `tests: N ran, M failed`.
+# Each PASS or FAIL line names the seconds that script took. The last line is always
+# `tests: N ran, M failed`.
 set -u
 DIR="$(cd "$(dirname "$0")" && pwd)"; FAILED=0; RAN=0
 
@@ -17,11 +18,13 @@ DIR="$(cd "$(dirname "$0")" && pwd)"; FAILED=0; RAN=0
 #     machine one can exit before the helper has written to it, and the helper then refuses.
 #   version-check.sh: case (9) races a busy-looping writer against the hook's moment between
 #     taking its backup and replacing the file; on a loaded machine the writer misses it.
-#   workflow-runner.sh: it times the secret scan of a 400 KB line against a one-second limit by
-#     the wall clock, which side-by-side scripts on a busy machine push past (1.1 to 2.0 seconds).
+#   workflow-runner-timed.sh: the two sections of workflow-runner.sh that time themselves by the
+#     wall clock (the secret scan of a 400 KB line against a one-second limit, which side-by-side
+#     scripts on a busy machine push past (1.1 to 2.0 seconds), and a server given up on inside a
+#     4 to 9 second window). The rest of workflow-runner.sh, over three minutes, runs in parallel.
 #   presence.sh: its keeper cases wait on real timers, and on a loaded machine a beat or a state
 #     change lands outside the window a case allows.
-SERIAL="statusline-override.sh version-check.sh workflow-runner.sh presence.sh"
+SERIAL="statusline-override.sh version-check.sh workflow-runner-timed.sh presence.sh"
 
 cpus() {
   local n
@@ -43,21 +46,22 @@ trap 'exit 130' INT TERM
 # One script: its own TMPDIR, its output kept in a file, its exit status written last (renamed
 # into place, so a reader never sees a half-written status).
 one() {
-  local name="$1"; mkdir -p "$WORK/$name.tmp"
+  local name="$1" start="$SECONDS" rc; mkdir -p "$WORK/$name.tmp"
   TMPDIR="$WORK/$name.tmp" bash "$DIR/$name" > "$WORK/$name.out" 2>&1 < /dev/null
-  echo "$?" > "$WORK/$name.rc.part" && mv "$WORK/$name.rc.part" "$WORK/$name.rc"
+  rc="$?"; echo "$((SECONDS - start))" > "$WORK/$name.secs"
+  echo "$rc" > "$WORK/$name.rc.part" && mv "$WORK/$name.rc.part" "$WORK/$name.rc"
 }
 # Print one finished script: its output, then its PASS or FAIL line.
 report() {
-  local name="$1" rc
+  local name="$1" rc secs
   RAN=$((RAN + 1))
   if [ -s "$WORK/$name.out" ]; then
     cat "$WORK/$name.out"; [ -n "$(tail -c 1 "$WORK/$name.out")" ] && echo  # PASS/FAIL on a line of its own
   fi
-  rc="$(cat "$WORK/$name.rc" 2>/dev/null)"
-  if [ "$rc" = 0 ]; then echo "PASS $name"; else
+  rc="$(cat "$WORK/$name.rc" 2>/dev/null)"; secs="$(cat "$WORK/$name.secs" 2>/dev/null)"
+  if [ "$rc" = 0 ]; then echo "PASS $name${secs:+ (${secs}s)}"; else
     [ -f "$WORK/$name.rc" ] || echo "run.sh: $name did not finish"
-    echo "FAIL $name"; FAILED=$((FAILED + 1))
+    echo "FAIL $name${secs:+ (${secs}s)}"; FAILED=$((FAILED + 1))
   fi
 }
 

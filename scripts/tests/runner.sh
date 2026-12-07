@@ -16,8 +16,9 @@ T=""
 fresh() { T="$WORK/$1"; mkdir -p "$T"; cp "$SRC" "$T/run.sh"; }
 stub() { printf '#!/bin/bash\n%s\n' "$2" > "$T/$1"; }
 run() { OUT="$(cd "$WORK" && env "$@" bash "$T/run.sh" 2>&1)"; RC=$?; LAST="$(printf '%s\n' "$OUT" | tail -n 1)"; }
-# The line number of the first line equal to $1 in $OUT (0 when absent).
-at() { printf '%s\n' "$OUT" | awk -v l="$1" '$0 == l { print NR; f = 1; exit } END { if (!f) print 0 }'; }
+# The line number of the first line equal to $1 in $OUT (0 when absent). A PASS or FAIL line is
+# compared without the seconds it ends with (`PASS a.sh (3s)` is `PASS a.sh`).
+at() { printf '%s\n' "$OUT" | awk -v l="$1" '{ x = $0; if (x ~ /^(PASS|FAIL) /) sub(/ \([0-9]+s\)$/, "", x) } x == l { print NR; f = 1; exit } END { if (!f) print 0 }'; }
 
 # (1) a failing script is named, its output printed whole above its FAIL line; non-zero exit
 fresh one
@@ -116,5 +117,11 @@ MISSING=""; for n in $LIST; do
   [ -f "$ROOT/scripts/tests/$n" ] && grep -q "^#  *$n: ." "$SRC" || MISSING="$MISSING $n"
 done
 [ "$(grep -c '^SERIAL=' "$SRC")" = 1 ] && [ -z "$MISSING" ] && ok "(9) every SERIAL entry is a real script with its reason" || bad "(9) missing or unexplained:$MISSING"
+
+# (12) each PASS or FAIL line names the seconds its script took
+fresh t12; stub a.sh 'sleep 1; echo a'; stub b.sh 'exit 3'
+run
+printf '%s\n' "$OUT" | grep -Eq '^PASS a\.sh \(([1-9][0-9]*)s\)$' && printf '%s\n' "$OUT" | grep -Eq '^FAIL b\.sh \([0-9]+s\)$' \
+  && ok "(12) each PASS or FAIL line names the seconds its script took" || bad "(12) rc=$RC: $OUT"
 
 exit "$FAIL"

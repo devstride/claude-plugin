@@ -11,8 +11,8 @@ CI released once and settled green. `pr` composes it; standalone it runs as
 `/devstride:review <PR#>`. Argument — a PR number, or empty for the current branch's open PR:
 $ARGUMENTS
 
-**Read `${CLAUDE_PLUGIN_ROOT}/skills/review/references/github-review-api.md` when you execute a
-step touching the GitHub review APIs**.
+**Read `${CLAUDE_PLUGIN_ROOT}/skills/review/references/github-review-api.md` before any step
+touching the GitHub review APIs**.
 
 ## Hard floors — no profile, override or caller removes these
 
@@ -21,7 +21,7 @@ step touching the GitHub review APIs**.
 - **REVIEW FIRST, PRE-SHIP SECOND, CI LAST** (`review.ciHeldUntilReviewSettled`). In the draft-hold
   regime PRs open as drafts and every job gates on `ci.draftGateCondition`: during review **nothing
   is running** — nothing to poll. Only step 7's ready-flip releases CI, once, on the final reviewed
-  diff. Never flip early; never poll CI while a draft (an ungated repo: step 7).
+  diff. Never flip early; never poll CI while a draft (an ungated repo: step 7; step 3's one read is no poll).
 - **Safety continuation.** Two adversarial cycles is the normal target; a verified P1 or serious P2
   keeps opening cycles with no numeric cap until one finds none (step 5). No patch change, no
   progress or an unavailable required reviewer while one is open STOPS for a human — never spin,
@@ -145,13 +145,15 @@ reports. In one turn:
 
 Nothing registered → skip. Otherwise **read
 `${CLAUDE_PLUGIN_ROOT}/skills/review/references/cloud-reviewers.md` in full before acting on the
-wait**: one self-terminating background call — never Monitor or a foreground sleep.
+wait**: one self-terminating background call.
 
 ## 3. Collect findings — BOTH halves, this cycle only
 
 - **The round first** when this cycle launched engines (LOCAL-ONLY launches none):
   `${CLAUDE_PLUGIN_ROOT}/skills/build-item/scripts/review-gate.py` `engine` per CLI run, then every
   engine's `findings`, `no-findings` or `failed` through `round`. Exit 2 → STOP, unsettled.
+- **Checks run on a draft** (cycle 1): **read
+  `${CLAUDE_PLUGIN_ROOT}/skills/review/references/draft-checks.md` in full; run its one read**.
 - **By `pull_request_review_id` above the high-water mark, never login.**
 - **Inline threads AND the review body**, including a collapsed *"Comments suppressed due to low
   confidence"* block — real findings. Zero inline ≠ zero findings.
@@ -287,8 +289,7 @@ reads `skipping`, or CI is red.**
    **close+reopen**; (b) still `unknown` → ONE **EMPTY COMMIT** on the PR's OWN head — clean index
    (`git diff --cached --quiet`), `HEAD` proven to be the PR head, new tree EQUAL to its parent's
    (else reset, STOP) — named in step 8; (c) still nothing → GitHub incident: STOP, never loop. It
-   changes no patch (7.1's rule does not fire); step 0 escalates the same way. Report the verified
-   outcome.
+   changes no patch (7.1's rule does not fire); step 0 escalates the same way.
 4. **Settle**: one background poll of CHECKS. The
    FINAL head SHA must show SUCCESS for every applicable check — absent, skipped, pending or
    stale-SHA is not green; only proven non-applicable suites may be absent. **If the poll times
@@ -320,10 +321,9 @@ findings, only report step 6.5's tally.
   resolved-thread count; CI state; every captured deferral; the final receipt's tree/SHA +
   commands. Persist the sanitized final ledger marker (READY: and the proof), then delete the scratch ledger and say so (kept
   only when blocked or abandoned).
-- **CI runs on this PR — counted per workflow** under `ci.workflowGlobs`, attributed per
-  `ci-settle.md`: `backend-tests 1 · lint 1 — expected 1 per workflow
-  (ci.expectedRunsPerPullRequest); 0 excess`. An excess is a SECOND executed run of the SAME
-  workflow, named with its cause (`ci-settle.md` lists them); the same cause later is a recurrence
-  for that cycle's 6.5.
+- **CI runs on this PR — counted per workflow** under `ci.workflowGlobs`, each excess named with
+  its cause, per `ci-settle.md`: `backend-tests 1 · lint 1 — expected 1 per workflow
+  (ci.expectedRunsPerPullRequest); 0 excess`; the same cause later is a recurrence for that
+  cycle's 6.5.
 - **Standalone** + `review.notifyWhenSettled` → `PushNotification` (not when the user is clearly
   present). **Driven** → no notification; return the summary + untracked-deferral list.
