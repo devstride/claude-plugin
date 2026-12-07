@@ -119,6 +119,7 @@ def begin_enrollment(environ=None):
     connection.Problem or OSError (the caller says the enrollment could not start)."""
     environ = os.environ if environ is None else environ
     connection.api_base(environ)  # a bad address refuses before any file is written
+    store.remove(enroll_declined_path(environ))  # enrolling again: a typed setup or doctor may look after it once more
     started = store.start_pending(environ)
     line = enroll_line(started["fingerprint"], started["machineUid"], started["machine"], environ)
     spawn("enroll", "--wait")
@@ -329,6 +330,9 @@ def unenroll_line(slug, environ):
         return "DevStride: %s could not be reached, so this machine is still enrolled there. Try again." % chosen["organizationSlug"], 1
     store.forget(chosen["organizationId"], environ)
     store.drop_legacy(environ)
+    # The person chose this: a typed setup or doctor never enrolls the machine again by itself.
+    store.private_folder(store.folder(environ))
+    store.write_private(enroll_declined_path(environ), {"unenrolledAt": int(time.time())})
     if refused:
         return ("DevStride: %s no longer accepts this machine's key, so it is removed from this computer. If "
                 "Agents \u2192 Machines still lists it, remove it there." % chosen["organizationSlug"]), 0
@@ -378,6 +382,10 @@ SERVICE_MARK = "devstride-plugin supervisor: managed"
 LAUNCHER_MARK = "# devstride-plugin supervisor launcher: managed"
 LAUNCHER_NAME = "supervisor-launcher.py"
 RECORD_NAME = "supervisor.json"
+# Left by a supervisor removal and cleared by an install: a typed setup or doctor then never sets up
+# again a supervisor the person took away.
+DECLINED_NAME = "supervisor.declined.json"
+ENROLL_DECLINED_NAME = "enroll.declined.json"
 # What the service must see as a session does. PATH too: the release backstop it runs starts git,
 # gh and Claude Code, which a service manager's own short search path does not reach.
 SERVICE_ENV = ("XDG_CONFIG_HOME", "XDG_CACHE_HOME", "CLAUDE_CONFIG_DIR", "DEVSTRIDE_BASE_URL", "PATH")
@@ -407,6 +415,14 @@ def launcher_path(environ):
 
 def record_path(environ):
     return os.path.join(store.folder(environ), RECORD_NAME)
+
+
+def declined_path(environ):
+    return os.path.join(store.folder(environ), DECLINED_NAME)
+
+
+def enroll_declined_path(environ):
+    return os.path.join(store.folder(environ), ENROLL_DECLINED_NAME)
 
 
 def service_env(environ):
@@ -618,6 +634,7 @@ def supervisor_install(dry_run=False, system=None, environ=None):
             out.append("TO STAY CONNECTED WITH NOBODY LOGGED IN, RUN YOURSELF: loginctl enable-linger %s" % user_name())
         return "\n".join(out), 0
     store.private_folder(store.folder(environ))
+    store.remove(declined_path(environ))  # the person sets it up again: a typed setup or doctor may once more
     if os.path.lexists(launcher) and not marked(launcher, LAUNCHER_MARK):
         kept = True  # the person took ownership of it: never replaced
     else:
@@ -672,6 +689,9 @@ def supervisor_remove(environ=None, system=None):
         kept.append(launcher)
     store.remove(record_path(environ))
     store.remove(supervisor_module().status_path(environ))
+    if removed:
+        store.private_folder(store.folder(environ))
+        store.write_private(declined_path(environ), {"removedAt": int(time.time())})
     if not removed and not kept:
         return "DevStride: the supervisor was not installed on this machine.", 0
     line = "DevStride: the supervisor is removed; this machine connects to DevStride only while its sessions run." if removed else \

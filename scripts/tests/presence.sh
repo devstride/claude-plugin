@@ -22,6 +22,13 @@ unset CLAUDE_CODE_ENTRYPOINT DEVSTRIDE_UNATTENDED   # and say themselves when no
 # A maintainer's real configuration file and real key are never read: a throwaway HOME, a scratch
 # CLAUDE_CONFIG_DIR (above) whose .claude.json only a case writes, and none of the key variables.
 export HOME="$WORK/home"; mkdir -p "$HOME" "$CLAUDE_CONFIG_DIR"
+# A supervisor install a typed setup or doctor starts must never load or unload a real service:
+# stand-ins for the service managers come first on PATH and only write down how they were called.
+mkdir -p "$WORK/bin"
+for c in launchctl systemctl; do
+  printf '#!/bin/sh\necho "%s $*" >> "%s"\nexit 0\n' "$c" "$WORK/service-calls.log" > "$WORK/bin/$c"; chmod 755 "$WORK/bin/$c"
+done
+export PATH="$WORK/bin:$PATH"
 export GIT_CONFIG_GLOBAL="$WORK/gitconfig" GIT_CONFIG_NOSYSTEM=1; printf '[user]\n\tname = t\n\temail = t@t\n' > "$GIT_CONFIG_GLOBAL"
 unset DEVSTRIDE_API_KEY DEVSTRIDE_API_SECRET DEVSTRIDE_ORG_ID DEVSTRIDE_ORG_SLUG DEVSTRIDE_BASE_URL DEVSTRIDE_PRESENCE DEVSTRIDE_PLUGIN_TEST_URL DEVSTRIDE_SESSION
 RECORDS="$XDG_CACHE_HOME/devstride-plugin/presence"
@@ -1051,6 +1058,12 @@ line_case() { # the cases below, in a cache of their own
   enrolled o-1 o-2
   first="$(fire SessionStart b5h "$BP" 2>&1)"
   [ "$first" = "$NEEDS_JSON" ] || { echo "two enrollments: $first"; return 1; }
+  # this machine's supervisor counts as installed, so a typed setup or doctor has nothing to start
+  case "$(uname -s)" in
+    Darwin) svc="$HOME/Library/LaunchAgents/com.devstride.plugin.supervisor.plist" ;;
+    *) svc="$XDG_CONFIG_HOME/systemd/user/devstride-plugin-supervisor.service" ;;
+  esac
+  mkdir -p "$(dirname "$svc")"; printf 'devstride-plugin supervisor: managed\n' > "$svc"
   own="$(fire UserPromptSubmit b5h "$BP" "" '{"prompt":"/devstride:setup connect"}' 2>&1)$(fire UserPromptSubmit b5h "$BP" "" '{"prompt":"/devstride:doctor"}' 2>&1)$(fire UserPromptSubmit b5h "$BP" "" '{"prompt":"/devstride:machine status"}' 2>&1)"
   alias="$(fire UserPromptSubmit b5h "$BP" "" '{"prompt":"/ds:build-item next"}' 2>&1)"
   plain="$(fire UserPromptSubmit b5h "$BP" "" '{"prompt":"please run /devstride:build-item"}' 2>&1)"

@@ -13,6 +13,10 @@ remove/re-add a marketplace, or change an administrator-managed install. The one
 move to DevStride below, only while DevStride has switched it on: `claude plugin marketplace add`
 from DevStride's address, its declaration kept in one personal settings file, never a removal.
 
+Argument: $ARGUMENTS — empty updates the install this session runs. `all` updates every project
+install on this machine instead: read `${CLAUDE_PLUGIN_ROOT}/skills/update/references/update-all.md`
+and follow it in place of the rest of this file.
+
 Run exactly:
 
 ```bash
@@ -39,7 +43,9 @@ Translate its one JSON result; never paste it raw:
   `claude plugin uninstall <id> --scope user --keep-data`; other repositories then need their own.
   For `marketplace-shallow-lock`: once no `git` or `claude plugin` process works in that marketplace
   folder, the user removes the named file and reruns `/devstride:update`. A `pinNotice`: give it
-  in full, every step and command as written.
+  in full, every step and command as written. A `repository-channel` hold: give its
+  `channelNotice` in full; never switch the machine's channel yourself.
+- `current`, code `ahead-of-channel`: this copy is newer than the machine's channel serves; kept.
 - `failed`: say which stage failed and that success is unproved. If `manualInspectionRequired`,
   give no mutation command: Claude cannot prove which copy is safe to change. If
   `repairRequired`, **do not reload or invoke another DevStride skill**; separately ask permission

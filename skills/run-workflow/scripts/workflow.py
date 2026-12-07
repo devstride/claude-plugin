@@ -2071,7 +2071,7 @@ def read_state(path, world):
     finally:
         os.close(fd)
     try:
-        sound = (state["stateVersion"] == 1 and bool(RUN_ID.match(state["runId"])) and isinstance(state["steps"], dict)
+        sound = (state["stateVersion"] in (1, STATE_VERSION) and bool(RUN_ID.match(state["runId"])) and isinstance(state["steps"], dict)
                  and isinstance(state["context"], dict) and isinstance(state["seq"], int)
                  and REPORT.definition_hash(state["definition"]) == state["definitionHash"]
                  and all(step["id"] in state["steps"] for step in flat_steps(state["definition"])))
@@ -2104,9 +2104,22 @@ def store_state(folder, state):
     write_file(folder, state_name(state["sessionId"], state["item"], state["runId"]), data)
 
 
+# 2 since the version guard: every runner before it reads only 1, so a run for an item that a guarded
+# runner has written is refused by them as not theirs instead of carried on, and one with no item is
+# passed over when they start another (`refuse_older_plugin` holds every runner from this one on).
+STATE_VERSION = 2
+
+
 def write_state(folder, state):
-    """One command's write: the command is counted, then the state is stored."""
+    """One command's write: the command is counted, then the state is stored, with the newest plugin
+    that has carried the run (`carriedBy`), which `refuse_older_plugin` holds every later runner to."""
     state["seq"] += 1
+    state["stateVersion"] = STATE_VERSION  # a run this runner wrote is one no runner before the version guard reads
+    running = CLAIMS.plugin_version(PLUGIN_ROOT)
+    if isinstance(running, str) and SEMVER.match(running):
+        carried = state.get("carriedBy")
+        if not (isinstance(carried, str) and SEMVER.match(carried)) or _version(running) > _version(carried):
+            state["carriedBy"] = running
     store_state(folder, state)
 
 
@@ -2167,9 +2180,35 @@ def workflow_of(state):
     return state.get("builtinId") or state["definition"].get("id")
 
 
-def find_run(world, request, session):
+def refuse_older_plugin(state):
+    """A run is carried on only by a plugin at least as new as the newest that started or carried it,
+    and as the workflow it pinned needs: an older runner may not read what a newer one wrote (its
+    saved state, its queued history) and would quietly stop reporting or misread it. Refused before
+    anything is written, naming the version to load. A version that cannot be read on either side
+    decides nothing: the run goes on as before."""
+    running = CLAIMS.plugin_version(PLUGIN_ROOT)
+    if not (isinstance(running, str) and SEMVER.match(running)):
+        return
+    needed = [version for version in (state.get("pluginVersion"), state.get("carriedBy"),
+                                      (state.get("definition") or {}).get("minPluginVersion"))
+              if isinstance(version, str) and SEMVER.match(version)]
+    if not needed:
+        return
+    wanted = max(needed, key=_version)
+    if _version(running) >= _version(wanted):
+        return
+    started = state.get("pluginVersion") or "an unknown version"
+    raise Refuse("plugin-older-than-run", "the run for %s needs plugin %s or later (it started on %s, newest to carry it %s) "
+                 "and this session runs %s, which cannot carry it; nothing was changed. Load %s or later "
+                 "(/devstride:update, then /reload-plugins, or start a session on that version) and resume again" % (
+                     state.get("item") or "run %s" % state.get("runId"), wanted, started,
+                     state.get("carriedBy") or started, running, wanted))
+
+
+def find_run(world, request, session, carry=True):
     """This session's run: the one for the item, else the one with the run id, else its only
-    open run. Returns (folder, state)."""
+    open run. Returns (folder, state). `carry`: the command moves the run on, so a plugin older
+    than the run's is refused (`refuse_older_plugin`); a read-only look never is."""
     item, run_id = item_of(request.get("item")), request.get("runId")
     if run_id is not None and not (isinstance(run_id, str) and RUN_ID.match(run_id)):
         raise Refuse("bad-request", "runId is 32 lower-case hex characters")
@@ -2191,6 +2230,8 @@ def find_run(world, request, session):
         raise Refuse("no-run", "this session has no such run")
     if len(states) > 1:
         raise Refuse("ambiguous-run", "this session has %d open runs; name the item or the run" % len(states))
+    if carry and not states[0]["outcome"]:
+        refuse_older_plugin(states[0])
     return folder, states[0]
 
 
@@ -4498,6 +4539,7 @@ def command_start(world, request, contracts):
     ended = None
     if opened:
         old = opened[0]
+        refuse_older_plugin(old)  # carried on or replaced, the run is written: never by an older plugin
         if request.get("replace") is not True and "fetched" in request:
             # A run under way keeps the definition it pinned: the answer is where it is, and no notice again.
             run = Run(old, contracts, world, "start")
@@ -4517,7 +4559,7 @@ def command_start(world, request, contracts):
     steps = flat_steps(definition)
     prune(folder, world)
     context.update(cwd=cwd, repository=REPORT.read_repository(cwd))
-    state = {"stateVersion": 1, "runId": secrets.token_hex(16), "sessionId": session, "item": item,
+    state = {"stateVersion": STATE_VERSION, "runId": secrets.token_hex(16), "sessionId": session, "item": item,
              "startedAt": world.now(), "endedAt": None, "outcome": None, "pluginVersion": version,
              "definition": definition, "definitionHash": REPORT.definition_hash(definition), "context": context,
              "seq": 0, "current": None, "stopped": None, "eventSeq": 0,
@@ -4748,7 +4790,7 @@ def command_status(world, request, contracts):
         raise Refuse("bad-request", "others and unsent go only with all")
     if "evidence" in request and not isinstance(request["evidence"], bool):
         raise Refuse("bad-request", "evidence is true or false")
-    folder, state = find_run(world, request, session_of(request, world))
+    folder, state = find_run(world, request, session_of(request, world), carry=False)
     run = Run(state, contracts, world)
     rows = [{"stepId": step["id"], "phase": step["phase"], "name": step["name"],
              "status": "waiting" if run.record(index)["status"] == "issued" and run.record(index).get("waiting") else run.record(index)["status"],
@@ -4919,6 +4961,7 @@ def adopt(world, request, session, cwd):
     if not found:
         raise Refuse("no-run", "there is no unfinished run to resume")
     _, old_path, state = max(found, key=lambda entry: entry[0])
+    refuse_older_plugin(state)  # before anything is taken over: the run stays its old session's
     mine = os.path.join(folder, state_name(session, state["item"], state["runId"]))
     if (os.path.lexists(mine) and not read_state(mine, world)["outcome"]) or (
             state["item"] is None and not beside and open_without_item(world, folder, session, workflow_of(state))):

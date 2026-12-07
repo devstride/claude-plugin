@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/devstride/claude-plugin/devstride--v6.9.1/schemas/ds-config.schema.json",
+  "$id": "https://raw.githubusercontent.com/devstride/claude-plugin/devstride--v6.10.0/schemas/ds-config.schema.json",
   "title": "DevStride delivery-loop repository config (.claude/ds-config.json)",
   "type": "object",
   "properties": {
@@ -1785,7 +1785,15 @@
             "null"
           ],
           "default": null,
-          "description": "a version this repository holds at"
+          "description": "a version this repository holds at; DevStride's catalog holds only the versions published to it, and none is backfilled: a pin on one it does not hold (released before the catalog, or one whose publish failed) cannot be taken from it, so change the pin to a version it holds"
+        },
+        "channel": {
+          "type": "string",
+          "enum": [
+            "latest",
+            "stable"
+          ],
+          "description": "the release channel this repository takes: latest (every release as it is published) or stable (the newest release published at least a week before); absent, the machine's DEVSTRIDE_PLUGIN_CHANNEL decides, else whatever the machine follows. A checkout asking for another channel than the machine follows is held by the plugin's update and told the one command that switches the machine"
         },
         "minVersion": {
           "type": "string",

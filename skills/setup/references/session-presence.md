@@ -57,7 +57,12 @@ files) and shows the approval link (the API host with `api` made `app`, `/oauth/
 only the secret's SHA-256 is in it) and a six-character check code. A detached process opens the
 browser, asks DevStride every 5 seconds for 10 minutes, keeps the credential (its secret is the
 machine's own) and leaves the line the next hook event shows. The agent calls no tool and holds no
-secret. `status` says where it is enrolled; `unenroll`, or Agents → Machines, removes it. Files, 0600
+secret. A typed `/devstride:setup` or `/devstride:doctor` also starts it where the session's
+organization has none and none waits (an expired one restarts at the next), or, once enrolled,
+`supervisor install` (macOS, Linux) where no service file is; never after the person's own `unenroll`
+or `supervisor remove`, for another person's enrollment, with reporting off, while the machine is enrolled
+and the session's organization is not yet known, or while a machine file cannot be read safely; only a person's typed line, never the agent or an unattended session.
+`status` says where it is enrolled; `unenroll`, or Agents → Machines, removes it. Files, 0600
 in 0700 folders, in `$XDG_CONFIG_HOME/devstride-plugin/` (else `~/.config/…`, `%APPDATA%\…` on
 Windows): `machine.json`, `machines/<organization id>.json`, `enroll.pending.json` while one waits;
 an older `session-reporter.json` is copied once and removed at the next enroll or unenroll.
@@ -146,7 +151,10 @@ It needs no repository: run it from any directory, with none of setup's reposito
    replaced by the file itself), then run `check` again. `NOT READY (this machine's DevStride files
    …)` or `NOT READY (this machine is enrolled …)` → give the `Fix:` line it printed. Any other
    `NOT READY (…)` → say in plain words that this machine is connected by browser sign-in only (or
-   not at all), and that typing `/devstride:machine enroll` puts it on the Fleet. For a full key, give the
+   not at all), and: "enrollment started: approve it in your browser" with the link and check code
+   when this prompt's hook line says it started one, "enrollment waiting: approve it in your
+   browser" the same way when it says one is waiting (never start another), else that typing
+   `/devstride:machine enroll` puts it on the Fleet. For a full key, give the
    one step, for the person to do **in their own terminal**: create a key in DevStride under
    Profile Settings, API Keys (a role that cannot is told to ask an administrator for the
    permission to create API keys); with the key, the secret and the organization id held in the

@@ -269,6 +269,11 @@ fetch rule misses the branch); `git rev-parse --abbrev-ref HEAD` printing it. Th
 another worktree (`git worktree list`), or absent here and on the remote → STOP, naming what a
 person must do: free it there, or push it from the checkout that has it. Stops are still answered, and a merge handed back as it
 was issued is exempt: it may have landed and deleted the branch, and its landing is checked first.
+**A run is carried on only by a plugin at least as new as the newest that started or carried it**, and as the
+workflow it pinned needs (`minPluginVersion`): a `start` that meets it, a `resume`, an adoption, `next`, `done`, `wait` or
+`hand-back` from an older plugin is refused (`plugin-older-than-run`) before anything is written,
+naming the version to load. Say it as it reads: the person loads that version or a later one
+(`/devstride:update`, then `/reload-plugins`) and resumes; `status` still reads the run.
 The runner cannot tell a live session's run from a dead one's: the driver checks the story's claim first. Two
 sessions driving one run at once are not supported.
 

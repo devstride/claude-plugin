@@ -15,6 +15,11 @@ Enrolled once per organization, a computer's sessions show as one machine under 
   this computer's secret, opened the approval page in the browser and showed the person a link and
   a six-character check code. The approval happens in the browser, within 10 minutes; the hook
   tells the person when it is done.
+- A person's typed `/devstride:setup` or `/devstride:doctor` makes the hook start the enrollment where
+  this computer is not enrolled in the session's organization, else `supervisor install` where none is;
+  never after the person's own `unenroll` or `supervisor remove`, over a service file of theirs, with reporting off,
+  for another person's enrollment, while the machine is enrolled and the session's organization
+  is not yet known, or while a machine file cannot be read safely.
 - `unenroll [--organization <slug>]`: the hook has already started removing this computer; with
   more than one enrollment it needs the slug and has said so.
 - `status [--check]`: says where this computer is enrolled, and an enrollment still waiting.

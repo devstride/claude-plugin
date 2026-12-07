@@ -591,4 +591,146 @@ if printf '%s' "$OUT" | grep -q 'could not confirm where Claude Code now gets it
 else bad "(23b) $OUT | $(record sourceMove.kind) | $P1"; fi
 switch off
 
+# --- channels: latest, stable, or one release ---------------------------------------------------
+STABLE_AT="$BASE/v1/claude-plugin/releases/stable/marketplace.json"
+ONE_AT="$BASE/v1/claude-plugin/releases/9.1.0/marketplace.json"
+CLASSES=""
+for word in "$STABLE_AT" "$ONE_AT" "$BASE/v1/claude-plugin/releases/5.9.0/marketplace.json" \
+    "$BASE/v1/claude-plugin/releases/9.1/marketplace.json" "https://elsewhere.example/v1/claude-plugin/releases/stable/marketplace.json"; do
+  mk "ch-$(printf '%s' "$word" | tr -c 'a-z0-9' x | tail -c 40)" project "$word"
+  CLASSES="$CLASSES$(CLAUDE_PLUGIN_ROOT="$PLUGIN" python3 "$CLASSIFIER" classify)/"
+done
+[ "$CLASSES" = "devstride/devstride/other/other/other/" ] \
+  && ok "(24) a trusted host's stable catalog and one release's catalog are DevStride's; an older, malformed or foreign one is not" \
+  || bad "(24) $CLASSES"
+# stable_publish: the stand-in serves the catalog it just published as the stable channel too
+stable_publish() { publish ok; mkdir -p "$WORK/www/v1/claude-plugin/releases/stable"
+  cp "$WORK/www/v1/claude-plugin/marketplace.json" "$WORK/www/v1/claude-plugin/releases/stable/marketplace.json"; }
+STABLE_CFG='{"plugin":{"autoUpdate":true,"channel":"stable"}}'
+mk ch1 project "$STABLE_AT" "$STABLE_CFG"; stable_publish; OUT="$(helper apply)"
+L="$(CLAUDE_PLUGIN_ROOT="$PLUGIN" python3 "$HELPER" latest --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["source"])')"
+CH="$(cd "$REPO" && python3 "$CLASSIFIER" channel --repo "$REPO")"
+if [ "$(get status)" = updated ] && [ "$L" = "$STABLE_AT" ] && [ "$CH" = '{"registered": "stable", "wanted": "stable"}' ]; then
+  ok "(25) a stable registration in a repository on the stable channel updates from, and asks for news from, the stable catalog"
+else bad "(25) $OUT | $L | $CH"; fi
+mk ch2 project catalog "$STABLE_CFG"; stable_publish; OUT="$(helper apply)"
+if [ "$(get code)" = repository-channel ] && [ "$(get registeredChannel)" = latest ] && [ ! -f "$SM_STATE/updated" ] \
+   && ! grep -q 'marketplace add' "$SM_LOG" && never_removed && get channelNotice | grep -qF "claude plugin marketplace add $STABLE_AT"; then
+  ok "(26) a repository wanting stable on a machine that follows latest holds, is told the one command, and nothing is moved"
+else bad "(26) $OUT"; fi
+mk ch3 project catalog '{"plugin":{"autoUpdate":true}}'; stable_publish
+OUT="$(DEVSTRIDE_PLUGIN_CHANNEL=stable helper apply)"; A="$(get code)"
+mk ch4 project catalog '{"plugin":{"autoUpdate":true,"channel":"latest"}}'; stable_publish
+OUT="$(DEVSTRIDE_PLUGIN_CHANNEL=stable helper apply)"; B="$(get status)"
+mk ch5 project catalog '{"plugin":{"autoUpdate":true,"channel":"weekly"}}'; stable_publish
+OUT="$(helper apply)"; C="$(get status)"
+[ "$A/$B/$C" = "repository-channel/updated/updated" ] \
+  && ok "(27) the machine's DEVSTRIDE_PLUGIN_CHANNEL decides when the repository says nothing; the repository's word wins; an unknown word reads as latest" \
+  || bad "(27) $A/$B/$C"
+mk ch6 project github "$STABLE_CFG"; switch on; OUT="$(helper move-source)"; switch off
+if [ "$(get result)" = moved ] && grep -qF "claude:plugin marketplace add $STABLE_AT" "$SM_LOG"; then
+  ok "(28) a machine moving to DevStride from a repository on the stable channel moves to the stable catalog"
+else bad "(28) $OUT"; fi
+
+# (28b) at session start, a checkout on another channel than the machine is told so once, with the
+# command that switches it, never "could not prove"; the update does not run
+mk ch7 project catalog "$STABLE_CFG"; rm -rf "$PLUGIN"; mkdir -p "$(dirname "$PLUGIN")"; cp -R "$ROOT" "$PLUGIN"
+python3 - "$PLUGIN/.claude-plugin/plugin.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1])); d["version"] = "9.1.0"; json.dump(d, open(sys.argv[1], "w"))
+PY
+publish ok; OUT="$(hook)"; OUT2="$(hook)"
+if printf '%s' "$OUT" | grep -qF "claude plugin marketplace add $STABLE_AT" && ! printf '%s' "$OUT" | grep -q 'could not prove' \
+   && [ -z "$OUT2" ] && [ ! -f "$SM_STATE/updated" ]; then
+  ok "(28b) the session start says a channel hold once, with its switching command, and updates nothing"
+else bad "(28b) $OUT | second: $OUT2"; fi
+
+# (28c) a machine on the stable channel whose copy is newer than what stable serves keeps it: the
+# session start says nothing, and the updater calls it current, offering no repair or downgrade
+mk ch8 project "$STABLE_AT" "$STABLE_CFG"; rm -rf "$PLUGIN"; mkdir -p "$(dirname "$PLUGIN")"; cp -R "$ROOT" "$PLUGIN"
+python3 - "$PLUGIN/.claude-plugin/plugin.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1])); d["version"] = "9.1.0"; json.dump(d, open(sys.argv[1], "w"))
+PY
+stable_publish; python3 - "$WORK/www" "$BASE" <<'PY'
+import hashlib, io, json, os, sys, zipfile
+www, base = sys.argv[1:]
+buffer = io.BytesIO()  # an older release: 9.0.0, its own package, served as stable
+with zipfile.ZipFile(buffer, "w") as archive:
+    archive.writestr(".claude-plugin/plugin.json", json.dumps({"name": "devstride", "version": "9.0.0"}))
+data = buffer.getvalue(); folder = os.path.join(www, "v1/claude-plugin/releases/9.0.0"); os.makedirs(folder, exist_ok=True)
+open(os.path.join(folder, "devstride.zip"), "wb").write(data)
+source = {"source": "archive", "url": base + "/v1/claude-plugin/releases/9.0.0/devstride.zip", "sha256": hashlib.sha256(data).hexdigest()}
+entries = [{"name": n, "version": "9.0.0", "source": source} for n in ("devstride", "ds")]
+json.dump({"name": "devstride", "plugins": entries}, open(os.path.join(www, "v1/claude-plugin/releases/stable/marketplace.json"), "w"))
+PY
+rm -f "$XDG_CACHE_HOME/devstride-plugin/newest.json"; OUT1="$(hook)"; OUT2="$(hook)"; R1="$(record result)"; OUT="$(helper apply)"
+if [ -z "$OUT1$OUT2" ] && [ "$R1" = ahead-of-channel ] && [ "$(get status)" = current ] && [ "$(get code)" = ahead-of-channel ] \
+   && [ "$(get repairCommands)" = '[]' ] && [ ! -f "$SM_STATE/updated" ]; then
+  ok "(28c) a stable machine whose copy is newer than stable keeps it, silently, and the updater calls it current"
+else bad "(28c) $OUT1 | $OUT2 | $R1 | $OUT"; fi
+
+# (28d) a checkout that asks for no channel follows the machine's: a stable machine updates it
+mk ch9 project "$STABLE_AT" '{"plugin":{"autoUpdate":true}}'; stable_publish; OUT="$(helper apply)"
+[ "$(get status)" = updated ] && ok "(28d) a checkout asking for no channel follows the machine's, the stable one too" || bad "(28d) $OUT"
+# (28e) a worktree that asks for nothing cannot take the owning checkout off its channel
+mk ch10 project catalog "$STABLE_CFG"; stable_publish
+"$REAL_GIT" -C "$REPO" -c user.email=t@t -c user.name=t commit -q --allow-empty -m init
+"$REAL_GIT" -C "$REPO" worktree add -q "$CASE/wt" 2>/dev/null; printf '{"plugin":{"autoUpdate":true}}' > "$CASE/wt/.claude/ds-config.json" 2>/dev/null \
+  || { mkdir -p "$CASE/wt/.claude"; printf '{"plugin":{"autoUpdate":true}}' > "$CASE/wt/.claude/ds-config.json"; }
+OUT="$(CLAUDE_PLUGIN_ROOT="$PLUGIN" python3 "$HELPER" apply --root "$PLUGIN" --repo "$(cd "$CASE/wt" && pwd -P)" 2>/dev/null)"
+if [ "$(get code)" = repository-channel ] && [ ! -f "$SM_STATE/updated" ]; then
+  ok "(28e) from a worktree, the channel the owning checkout asks for still holds the update"
+else bad "(28e) $OUT"; fi
+# (28g) a worktree that asks for nothing moves the machine to the channel its owning checkout asks for
+mk ch13 project github "$STABLE_CFG"
+"$REAL_GIT" -C "$REPO" -c user.email=t@t -c user.name=t commit -q --allow-empty -m init
+"$REAL_GIT" -C "$REPO" worktree add -q "$CASE/wt" 2>/dev/null; mkdir -p "$CASE/wt/.claude"; printf '{"plugin":{"autoUpdate":true}}' > "$CASE/wt/.claude/ds-config.json"
+switch on; OUT="$(CLAUDE_PLUGIN_ROOT="$PLUGIN" python3 "$HELPER" move-source --root "$PLUGIN" --repo "$(cd "$CASE/wt" && pwd -P)" 2>/dev/null)"; switch off
+if [ "$(get result)" = moved ] && [ "$(get target)" = "$STABLE_AT" ] && grep -qF "claude:plugin marketplace add $STABLE_AT" "$SM_LOG"; then
+  ok "(28g) from a worktree, a move registers the channel the owning checkout asks for"
+else bad "(28g) $OUT"; fi
+# (28f) the newest-version cache is read only for the catalog this machine is registered to
+mk ch11 project "$STABLE_AT" "$STABLE_CFG"
+T="$(CLAUDE_PLUGIN_ROOT="$PLUGIN" python3 -c 'import json,sys; sys.path.insert(0,sys.argv[1]); import plugin_source; print(json.dumps(plugin_source.trusted_sources()))' "$(dirname "$CLASSIFIER")")"
+mk ch12 project github "$STABLE_CFG"
+G="$(CLAUDE_PLUGIN_ROOT="$PLUGIN" python3 -c 'import json,sys; sys.path.insert(0,sys.argv[1]); import plugin_source; print(json.dumps(plugin_source.trusted_sources()))' "$(dirname "$CLASSIFIER")")"
+if [ "$T" = "[\"$STABLE_AT\"]" ] && printf '%s' "$G" | grep -qF '"https://github.com/devstride/claude-plugin"' && printf '%s' "$G" | grep -qF "\"$CATALOG\""; then
+  ok "(28f) a stable machine reads only the stable catalog's cached answer; a GitHub machine waiting to move still reads DevStride's"
+else bad "(28f) $T | $G"; fi
+
+# --- every project install on the machine, between runs -----------------------------------------
+allp() { CLAUDE_PLUGIN_ROOT="$PLUGIN" python3 "$HELPER" apply-all 2>/dev/null; }
+first() { printf '%s' "$OUT" | python3 -c 'import json,sys; d=json.load(sys.stdin)["installs"]; print(d[0].get(sys.argv[1]) if d else "none")' "$1"; }
+mk a1 project catalog; publish ok; OUT="$(allp)"
+if [ "$(first status)" = updated ] && [ "$(first diskAfter)" = 9.2.0 ] && [ "$(first projectPath)" = "$REPO" ] \
+   && grep -q "claude:plugin update devstride@devstride --scope project" "$SM_LOG"; then
+  ok "(29) apply-all updates each project install in its own checkout"
+else bad "(29) $OUT"; fi
+# run_state NAME OUTCOME AGE-SECONDS: a step runner's state file for a run in $REPO
+run_state() { mkdir -p "$XDG_CACHE_HOME/devstride-plugin/workflows"
+  python3 - "$XDG_CACHE_HOME/devstride-plugin/workflows/$1.json" "$REPO" "$2" "$3" <<'PY'
+import json, os, sys, time
+path, repo, outcome, age = sys.argv[1:]
+json.dump({"context": {"cwd": repo}, "outcome": outcome or None}, open(path, "w"))
+then = time.time() - int(age); os.utime(path, (then, then))
+PY
+}
+mk a2 project catalog; publish ok; mkdir -p "$REPO/sub"; run_state s1.I1 "" 60
+sed -i.bak "s|\"cwd\": \"$REPO\"|\"cwd\": \"$REPO/sub\"|" "$XDG_CACHE_HOME/devstride-plugin/workflows/s1.I1.json"
+OUT="$(allp)"; A="$(first status)/$(first code)"; [ -f "$SM_STATE/updated" ] && A="$A/updated"
+mk a3 project catalog; publish ok; run_state s1.I1 landed 60; run_state s2.I2 "" 200000; OUT="$(allp)"; B="$(first status)"
+[ "$A/$B" = "skipped/run-in-progress/updated" ] \
+  && ok "(30) a checkout with a workflow run under way is left alone; a finished run, or one untouched for a day, does not hold it" \
+  || bad "(30) $A/$B"
+mk a4 project catalog '{"plugin":{"autoUpdate":true,"pin":"9.1.0"}}'; publish ok; OUT="$(allp)"; A="$(first code)"
+mk a5 project catalog "$STABLE_CFG"; publish ok; OUT="$(allp)"; B="$(first code)"
+if [ "$A/$B" = "repository-pinned/repository-channel" ] && [ ! -f "$SM_STATE/updated" ] && ! grep -q 'marketplace add' "$SM_LOG" \
+   && [ "$(python3 "$CLASSIFIER" channel)" = '{"registered": "latest", "wanted": "latest"}' ]; then
+  ok "(31) apply-all reports a pinned checkout and one on another channel without moving the machine's registration"
+else bad "(31) $A/$B"; fi
+mk a6 user catalog; publish ok; OUT="$(allp)"
+[ "$(first status)" = none ] && [ ! -f "$SM_STATE/updated" ] \
+  && ok "(32) apply-all leaves a machine-wide install to the session that runs it" || bad "(32) $OUT"
+
 exit "$FAIL"

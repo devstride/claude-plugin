@@ -855,6 +855,17 @@ print(json.dumps({"checkedAt":int(time.time()),"repo":sys.argv[1],"running":sys.
 [ -z "$NEWEST" ] && { RESULT="unreachable"; finish; }          # offline: quiet; doctor shows it
 
 
+# A machine following the stable channel or one release's catalog keeps the newer copy it already
+# has until that catalog catches up (a move never downgrades): ahead of it is expected, said nowhere.
+# The one exception to the rule below, which compares versions only: it does not prove where the copy came from.
+CHANNEL_HELD=$(python3 -c 'import sys
+sys.dont_write_bytecode=True; sys.path.insert(0,sys.argv[1]); import plugin_source
+print(plugin_source.registered_channel() or "")' "$ROOT/skills/build-item/scripts" 2>/dev/null | tr -d '\r')
+if { [ "$CHANNEL_HELD" = "stable" ] || [ "$CHANNEL_HELD" = "pinned" ]; } && [ "$PIN" = "-" ] \
+   && newer "$NEWEST" "$RUNNING"; then
+  RESULT="ahead-of-channel"; finish
+fi
+
 # A version beyond the newest signed-off tag is never "current," even when a repository pin
 # happens to name it. The hook cannot prove where that code came from, so it must not bless it.
 if newer "$NEWEST" "$RUNNING"; then
@@ -937,6 +948,9 @@ if [ "$DISK_VERSION" = "$NEWEST" ] \
   fi
   finish
 fi
+if newer "$NEWEST" "$DISK_VERSION" && { [ "$CHANNEL_HELD" = "stable" ] || [ "$CHANNEL_HELD" = "pinned" ]; }; then
+  RESULT="ahead-of-channel"; finish
+fi
 if newer "$NEWEST" "$DISK_VERSION"; then
   RESULT="installed-ahead"
   echo "devstride plugin: disk reports $DISK_VERSION, newer than the latest tagged release $NEWEST. Run /devstride:update for the integrity check; do not reload this copy yet."
@@ -999,6 +1013,17 @@ EOF
   APPLY_CODE=$(printf '%s' "$APPLY" | python3 -c 'import json,sys
 try: print(json.load(sys.stdin).get("code", ""))
 except Exception: pass' 2>/dev/null)
+  if [ "$APPLY_CODE" = "repository-channel" ]; then
+    # This checkout wants another release channel than the machine's registration follows: said
+    # once per channel pair, never a failure, and nothing moves the registration by itself.
+    CHANNEL_LINE=$(printf '%s' "$APPLY" | python3 -c 'import json,sys
+try:
+  d=json.load(sys.stdin); print("%s|%s|%s" % (d.get("channel") or "", d.get("registeredChannel") or "", " ".join(str(d.get("channelNotice") or "").split())[:1000]))
+except Exception: pass' 2>/dev/null)
+    RESULT="channel-held"; NOTIFIED="channel:${CHANNEL_LINE%%|*}:$(printf '%s' "$CHANNEL_LINE" | cut -d'|' -f2)"
+    [ "$PREV_NOTIFIED" != "$NOTIFIED" ] && [ -n "${CHANNEL_LINE##*|}" ] && echo "${CHANNEL_LINE##*|}"
+    finish
+  fi
   case "$APPLY_CODE" in
     update-verification-failed|post-update-inspection-failed|updated-wrong-install)
       RESULT="update-verification-failed" ;;

@@ -1322,7 +1322,7 @@ def section_state():
           and stat.S_IMODE(os.stat(os.path.join(folder, "s1.I123.outbox.json")).st_mode) == 0o600, os.listdir(folder))
     state = run.state()
     check("the state file holds the run as specified",
-          state["stateVersion"] == 1 and state["sessionId"] == "s1" and state["item"] == "I123" and state["outcome"] is None and state["endedAt"] is None
+          state["stateVersion"] == 2 and state["sessionId"] == "s1" and state["item"] == "I123" and state["outcome"] is None and state["endedAt"] is None
           and state["current"] == {"stepId": "claim", "attempt": 1} and state["stopped"] is None and "definitionReported" not in state and state["eventSeq"] == 2
           and state["context"]["repository"] is None and state["context"]["cwd"] == os.path.realpath(run.cwd) and state["seq"] == 1
           and state["steps"]["claim"]["status"] == "issued" and state["pluginVersion"] == json.load(open(os.path.join(ROOT, ".claude-plugin/plugin.json")))["version"], state)
@@ -1414,6 +1414,77 @@ def section_state():
         out.write("{}")
     rc, answer, _, _ = cli(run.root, "resume", {"item": "I123"}, cache, cwd=cwd, session="s11")
     check("a link or a stray file in the folder is never adopted", rc == 0 and answer["runId"] == newer and older != newer and os.path.exists(run.state_path("old")), answer["runId"])
+
+    # a run is carried on only by a plugin at least as new as the one that started it
+    run = Driver(definition="claim-only", plain=True)
+    started = run.state()["pluginVersion"]
+    older = plugin_copy("plugin-older")
+    with open(os.path.join(older, ".claude-plugin/plugin.json"), encoding="utf-8") as handle:
+        manifest = json.load(handle)
+    major, minor, patch = (int(part) for part in started.split("."))
+    manifest["version"] = "%d.%d.%d" % (major - 1, minor, patch)
+    with open(os.path.join(older, ".claude-plugin/plugin.json"), "w", encoding="utf-8") as out:
+        json.dump(manifest, out)
+    folder = os.path.dirname(run.state_path())
+    before = {name: open(os.path.join(folder, name), "rb").read() for name in os.listdir(folder)}
+    untouched = lambda: {name: open(os.path.join(folder, name), "rb").read() for name in os.listdir(folder)} == before
+    result = cli(older, "resume", {"item": "I123", "workflow": "claim-only"}, run.cache, cwd=run.cwd, session="s2")
+    check("an older plugin is refused adopting a run a newer one started, and the run is left exactly as it was",
+          refused(result, "plugin-older-than-run") and untouched(), result[3])
+    check("... the refusal names the version to load and how to resume",
+          ("needs plugin %s or later" % started) in result[3] and "/devstride:update" in result[3] and "resume again" in result[3], result[3])
+    for command, request in (("resume", {"item": "I123", "workflow": "claim-only"}), ("next", {"item": "I123"}),
+                             ("done", {"item": "I123", "stepId": "claim", "attempt": 1, "output": "CLAIM: WON"})):
+        result = cli(older, command, request, run.cache, cwd=run.cwd, session="s1")
+        check("an older plugin in the run's own session is refused %s, nothing written" % command,
+              refused(result, "plugin-older-than-run") and untouched(), result[3])
+    start_again = {"definition": FIX["definitions"]["claim-only"], "context": dict(FIX["context"], cwd=run.cwd), "fetched": {"match": None}}
+    for label, request in (("start (which picks up the open run)", start_again), ("start with replace", dict(start_again, replace=True))):
+        result = cli(older, "start", request, run.cache, cwd=run.cwd, session="s1")
+        check("an older plugin in the run's own session is refused %s, nothing written" % label,
+              refused(result, "plugin-older-than-run") and untouched(), result[3])
+    rc, answer, _, err = cli(older, "status", {"item": "I123"}, run.cache, cwd=run.cwd, session="s1")
+    check("an older plugin may still look at the run (status reads, never refused)", rc == 0 and answer["state"] == "running" and untouched(), err)
+    rc, answer, _, err = run.call("resume", {"item": "I123", "workflow": "claim-only"}, session="s2")
+    check("the plugin the run started on adopts it as before", rc == 0 and is_run(answer, "claim", 1), err)
+    carried = Driver(definition="claim-only", plain=True)
+    carried_path = carried.state_path()
+    lifted = json.load(open(carried_path, encoding="utf-8"))
+    lifted["pluginVersion"] = "0.0.1"  # started long ago ...
+    with open(carried_path, "w", encoding="utf-8") as out:
+        json.dump(lifted, out)
+    carried.call("next", {"item": "I123"})  # ... then carried on by this plugin
+    check("each write records the newest plugin that carried the run", carried.state()["carriedBy"] == started, carried.state().get("carriedBy"))
+    check("... and marks the state as one no runner before the version guard reads (they read only version 1)",
+          carried.state()["stateVersion"] == 2, carried.state().get("stateVersion"))
+    # a runner from before the guard, as it read state: version 1 only (fixed here, never a moving ref)
+    released = plugin_copy("plugin-released")
+    runner = os.path.join(released, "skills/run-workflow/scripts/workflow.py")
+    with open(runner, encoding="utf-8") as handle:
+        text = handle.read()
+    guarded = 'state["stateVersion"] in (1, STATE_VERSION)'
+    with open(runner, "w", encoding="utf-8") as out:
+        out.write(text.replace(guarded, 'state["stateVersion"] == 1'))
+    result = cli(released, "next", {"item": "I123"}, carried.cache, cwd=carried.cwd, session="s1")
+    check("a runner from before the version guard (reading only version 1) refuses a run the guarded runner wrote",
+          guarded in text and result[0] != 0 and "not one this runner wrote" in result[3], result[3])
+    result = cli(older, "next", {"item": "I123"}, carried.cache, cwd=carried.cwd, session="s1")
+    check("an older plugin is refused a run a newer one carried, even though the run started on an older one still",
+          refused(result, "plugin-older-than-run") and ("needs plugin %s or later" % started) in result[3], result[3])
+    needs_more = Driver(definition="claim-only", plain=True)
+    state_path = needs_more.state_path()
+    pinned = json.load(open(state_path, encoding="utf-8"))
+    pinned["pluginVersion"] = "0.0.1"
+    pinned["definition"]["minPluginVersion"] = "%d.0.0" % (major + 1)
+    spec = importlib.util.spec_from_file_location("report_for_hash", os.path.join(ROOT, "skills/build-item/scripts/workflow_report.py"))
+    report = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(report)
+    pinned["definitionHash"] = report.definition_hash(pinned["definition"])
+    with open(state_path, "w", encoding="utf-8") as out:
+        json.dump(pinned, out)
+    result = needs_more.call("next", {"item": "I123"})
+    check("a run whose pinned workflow needs a newer plugin than this one is refused too, naming that version",
+          refused(result, "plugin-older-than-run") and ("needs plugin %d.0.0 or later" % (major + 1)) in result[3], result[3])
 
     # adopting another session's run never overwrites this session's own open one
     run = Driver(definition="claim-only", plain=True, session="mine")

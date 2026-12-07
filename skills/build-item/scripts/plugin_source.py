@@ -13,7 +13,13 @@ this file, so two readings can never disagree.
       plugins/known_marketplaces.json under CLAUDE_CONFIG_DIR (else ~/.claude): no network, no
       subprocess.
   trusted
-      prints the trusted catalog addresses, one per line.
+      prints the trusted catalog addresses, one per line: each trusted host's newest catalog and
+      its stable catalog (one release's own catalog under a trusted host is trusted too).
+  channel [--repo <checkout>]
+      prints one JSON line {wanted, registered}: the channel this checkout wants (plugin.channel in
+      its .claude/ds-config.json, else DEVSTRIDE_PLUGIN_CHANNEL, else `latest`) and the one this
+      machine's registration follows (`latest`, `stable`, `pinned`, or null when it is neither
+      GitHub nor a trusted DevStride catalog). GitHub follows `latest`.
   target
       prints one JSON line {catalog, switch}: the catalog a move would point this machine at, and
       the address of the on/off answer, always on that catalog's own host.
@@ -21,6 +27,14 @@ this file, so two readings can never disagree.
       prints `on` or `off`: one GET of the on/off answer, sending nothing that identifies the
       machine. Only the exact answer {"move": "on"} reads as on; anything else, a timeout or an
       error reads as off.
+
+Channels. A machine's one registration of the catalog follows one channel: `latest` (DevStride's
+newest catalog, or GitHub), `stable` (DevStride's stable catalog: the newest release published at
+least a week before, so a team takes releases on a slower schedule) or one pinned release (that
+release's own catalog). A repository chooses with plugin.channel, a machine with
+DEVSTRIDE_PLUGIN_CHANNEL. A machine moving from GitHub to DevStride moves to the channel its
+repository wants; after that, nothing automatic moves the registration from one channel to another:
+two repositories on one machine wanting different channels would otherwise move it back and forth.
 
 The trusted set is fixed in this file. Always: the GitHub repository and DevStride's production
 catalog. In addition, never instead: a stage's catalog when DEVSTRIDE_BASE_URL names a DevStride
@@ -41,6 +55,9 @@ GITHUB_URL = "https://github.com/devstride/claude-plugin"
 PRODUCTION_BASE = "https://api.devstride.com"
 CATALOG_PATH = "/v1/claude-plugin/marketplace.json"
 RELEASES_PATH = "/v1/claude-plugin/releases/"
+STABLE_PATH = RELEASES_PATH + "stable/marketplace.json"
+CHANNELS = ("latest", "stable")
+CHANNEL_ENV = "DEVSTRIDE_PLUGIN_CHANNEL"
 SWITCH_PATH = "/v1/claude-plugin/source-move"
 PRODUCTION_CATALOG = PRODUCTION_BASE + CATALOG_PATH
 MARKETPLACE = "devstride"
@@ -68,17 +85,112 @@ def test_base(environ=None):
     return value if TEST_CATALOG_RULE.match(value) else None
 
 
-def trusted_catalogs(environ=None):
-    """Every catalog address this plugin accepts a registration from, production first."""
-    found = [PRODUCTION_CATALOG]
+def trusted_bases(environ=None):
+    """Every trusted DevStride host, production first."""
+    found = [PRODUCTION_BASE]
     for base in (stage_base(environ), test_base(environ)):
-        if base and base + CATALOG_PATH not in found:
-            found.append(base + CATALOG_PATH)
+        if base and base not in found:
+            found.append(base)
     return found
 
 
+def trusted_catalogs(environ=None):
+    """Every channel catalog address this plugin accepts a registration from: each trusted host's
+    newest catalog, then its stable one, production first. One release's own catalog under a
+    trusted host is accepted too (catalog_channel), but never listed: there is one per release."""
+    found = [base + CATALOG_PATH for base in trusted_bases(environ)]
+    return found + [base + STABLE_PATH for base in trusted_bases(environ)]
+
+
+def catalog_channel(url, environ=None):
+    """The channel a catalog address serves: `latest`, `stable` or `pinned` (one release's own
+    catalog), for an address under a trusted DevStride host; None for any other address."""
+    if not isinstance(url, str):
+        return None
+    for base in trusted_bases(environ):
+        if url == base + CATALOG_PATH:
+            return "latest"
+        if url == base + STABLE_PATH:
+            return "stable"
+        if url.startswith(base + RELEASES_PATH) and url.endswith("/marketplace.json"):
+            version = url[len(base + RELEASES_PATH):-len("/marketplace.json")]
+            if VERSION_RULE.match(version) and not below_catalog(version):
+                return "pinned"
+    return None
+
+
+def is_trusted_catalog(url, environ=None):
+    """True for a DevStride catalog address this plugin accepts a registration from."""
+    return catalog_channel(url, environ) is not None
+
+
+def channel_catalog(channel, environ=None):
+    """The catalog address a move to `channel` points this machine at: on the host of the DevStride
+    catalog it is registered to, else the move's host."""
+    catalog, _ = move_target(environ)
+    entry = registration(environ)
+    source = entry.get("source") if isinstance(entry, dict) else None
+    url = source.get("url") if isinstance(source, dict) else None
+    base = base_of(url) if is_trusted_catalog(url, environ) else base_of(catalog)
+    return base + STABLE_PATH if channel == "stable" else base + CATALOG_PATH
+
+
+def stated_channel(repos=(), environ=None):
+    """The channel asked for: plugin.channel in the first of these checkouts' .claude/ds-config.json
+    that names one, else the machine's DEVSTRIDE_PLUGIN_CHANNEL, else None (nothing asks: whatever
+    the machine follows). A value that is not a channel reads as unset."""
+    environ = environ if environ is not None else os.environ
+    for repo in repos:
+        config = read_json(os.path.join(repo, ".claude", "ds-config.json")) if repo else None
+        plugin = config.get("plugin") if isinstance(config, dict) else None
+        value = plugin.get("channel") if isinstance(plugin, dict) else None
+        if value in CHANNELS:
+            return value
+    value = (environ.get(CHANNEL_ENV) or "").strip().lower()
+    return value if value in CHANNELS else None
+
+
+def wanted_channel(repo=None, environ=None):
+    """The channel a checkout takes: the one it or the machine asks for (stated_channel), else `latest`."""
+    return stated_channel([repo] if repo else [], environ) or "latest"
+
+
+def registered_channel(environ=None):
+    """The channel this machine's registration follows: `latest` for GitHub, the catalog's channel
+    for a trusted DevStride address, else None."""
+    entry = registration(environ)
+    source = entry.get("source") if isinstance(entry, dict) else None
+    kind = kind_of(source, environ)
+    if kind == "github":
+        return "latest"
+    return catalog_channel(source.get("url"), environ) if kind == "devstride" else None
+
+
+def channel_notice(wanted, registered, environ=None):
+    """What a person is told when this checkout wants another channel than the machine follows:
+    automatic updates hold, and the one command that switches the machine."""
+    target = channel_catalog(wanted, environ)
+    follows = {"pinned": "one pinned release's catalog", None: "an unknown source"}.get(registered, "the %s channel" % registered)
+    keep = (" -- or set plugin.channel in .claude/ds-config.json (or DEVSTRIDE_PLUGIN_CHANNEL) to %s" % registered
+            if registered in CHANNELS else "")
+    return ("devstride plugin: this repository takes the %s channel, but this machine's plugin follows %s, so it is "
+            "not updated automatically (another repository on this machine may want what it follows). To switch "
+            "this machine, remove any devstride entry under extraKnownMarketplaces in your Claude Code settings, "
+            "then run: claude plugin marketplace add %s%s." % (wanted, follows, target, keep))
+
+
 def trusted_sources(environ=None):
-    """The newest-release cache's accepted `source` values: GitHub and every trusted catalog."""
+    """The newest-release cache's accepted `source` values: for a DevStride registration only its own
+    catalog (of its channel or pinned release), so a cached answer from another channel is never read
+    as this one's; else GitHub and every channel catalog (a GitHub machine waiting to move reads news
+    from DevStride's)."""
+    entry = registration(environ)
+    source = entry.get("source") if isinstance(entry, dict) else None
+    kind = kind_of(source, environ)
+    if kind == "github":
+        return [GITHUB_URL] + trusted_catalogs(environ)  # waiting to move, its news comes from DevStride's catalog
+    if kind == "devstride":
+        return [source.get("url")]
     return [GITHUB_URL] + trusted_catalogs(environ)
 
 
@@ -90,8 +202,14 @@ def move_target(environ=None):
 
 
 def base_of(catalog):
-    """The scheme and host of a trusted catalog address, or None."""
-    return catalog[: -len(CATALOG_PATH)] if isinstance(catalog, str) and catalog.endswith(CATALOG_PATH) else None
+    """The scheme and host of a catalog address (the newest, the stable or one release's), or None.
+    It does not check the host: pass only an address is_trusted_catalog accepts."""
+    if not isinstance(catalog, str):
+        return None
+    if catalog.endswith(CATALOG_PATH):
+        return catalog[: -len(CATALOG_PATH)]
+    at = catalog.find(RELEASES_PATH)
+    return catalog[:at] if at > 0 and catalog.endswith("/marketplace.json") else None
 
 
 def declaration(catalog):
@@ -176,7 +294,7 @@ def kind_of(source, environ=None):
         return "other"
     if source.get("source") == "github" and source.get("repo") == CANONICAL_REPO and not source.get("ref"):
         return "github"
-    if source.get("source") == "url" and source.get("url") in trusted_catalogs(environ):
+    if source.get("source") == "url" and is_trusted_catalog(source.get("url"), environ):
         return "devstride"
     return "other"
 
@@ -252,6 +370,8 @@ def main(argv):
     elif command == "target":
         catalog, switch = move_target()
         print(json.dumps({"catalog": catalog, "switch": switch}, sort_keys=True))
+    elif command == "channel":
+        print(json.dumps({"wanted": wanted_channel(options.get("--repo")), "registered": registered_channel()}, sort_keys=True))
     elif command == "switch":
         try:
             timeout = min(max(float(options.get("--timeout", "3")), 0.5), 10.0)
@@ -259,7 +379,7 @@ def main(argv):
             timeout = 3.0
         print(read_switch(move_target()[1], timeout))
     else:
-        print("usage: plugin_source.py classify|trusted|target|switch", file=sys.stderr)
+        print("usage: plugin_source.py classify|trusted|target|channel|switch", file=sys.stderr)
         return 2
     return 0
 

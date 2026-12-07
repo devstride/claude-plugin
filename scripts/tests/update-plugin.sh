@@ -708,8 +708,9 @@ else bad "(26) static update contract drifted"; fi
 # 27. A skill's shell gets no CLAUDE_PLUGIN_ROOT: with neither it nor --root the helper uses the
 # copy that holds it, which is the loaded copy when a skill runs it by full path.
 setup_case own-root devstride user 3.0.0 3.1.0 3.1.0
-mkdir -p "$PLUGIN/skills/update/scripts"
+mkdir -p "$PLUGIN/skills/update/scripts" "$PLUGIN/skills/build-item/scripts"
 cp "$HELPER" "$PLUGIN/skills/update/scripts/update-plugin.py"
+cp "$ROOT/skills/build-item/scripts/plugin_source.py" "$PLUGIN/skills/build-item/scripts/plugin_source.py"
 OUT="$(cd "$REPO" && env -u CLAUDE_PLUGIN_ROOT -u CLAUDE_PROJECT_DIR \
   python3 "$PLUGIN/skills/update/scripts/update-plugin.py" apply 2>/dev/null)"; RC=$?
 if [ "$RC" -eq 0 ] && [ "$(field status)" = updated ] \

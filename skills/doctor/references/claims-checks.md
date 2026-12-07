@@ -15,7 +15,8 @@ status` (no network, never a value) and report its lines: `MACHINE:`, then `ENRO
 `MACHINE FILES: cannot be read safely` → FAIL with its `Fix:` line, even beside a READY key.
 
 - **The supervisor.** Run `python3 "${CLAUDE_PLUGIN_ROOT}/skills/machine/scripts/machine.py" supervisor status`
-  (no network) and print one line: `SUPERVISOR: not installed` (or not available on this system) →
+  (no network) and print one line (when this prompt's hook line says it started the install, in place of
+  the verdict below: "supervisor install started; the next prompt shows how it went"). `SUPERVISOR: not installed` (or not available on this system) →
   INFO, never a failure; `installed, running` → PASS with each `CONNECTION:` state and last pong;
   `installed, not running` → WARN, Fix: `/devstride:machine supervisor install`; `running, not
   installed as a service` (started by hand, so it stops at the next restart) → WARN, Fix:
@@ -28,10 +29,15 @@ status` (no network, never a value) and report its lines: `MACHINE:`, then `ENRO
   members → FAIL: "this machine reports its sessions as <key user>, but you are signed in as <you>".
   Fix: replace the key with your own (`/devstride:setup connect`), or remove the machine on
   Agents → Machines and type `/devstride:machine enroll` yourself. `KEY USER: unknown (…)` → WARN, as it reads.
+- **When this prompt's hook line says it started enrolling this machine**, report "enrollment
+  started: approve it in your browser" with its link and check code, in place of the two NOT READY
+  lines below; when it says one is waiting, "enrollment waiting: approve it in your browser", the
+  same way. Never start one yourself.
 - **`AGENT CONNECTION: NOT READY (this machine is not enrolled, …)`** → WARN: "this machine is not
-  enrolled, so its sessions are not on the Fleet". Fix: type `/devstride:machine enroll` (a narrow
-  key that can only report this member's sessions, hear their stops and read its own record). For a
-  full key instead: `/devstride:setup connect`.
+  enrolled, so its sessions are not on the Fleet". Fix: type
+  `/devstride:machine enroll` yourself (a narrow
+  key that can only report this member's sessions, hear their stops and read its own record). A full key
+  connects them too (`/devstride:setup connect`).
 - **`AGENT CONNECTION: NOT READY (this machine is enrolled …)`** → WARN, as it reads, with its `Fix:` line.
 - **`AGENT CONNECTION: NOT READY (this machine's DevStride files cannot be read safely: …)`** →
   FAIL. Fix: the `Fix:` line `check` printed under it, relayed word for word (it suits the reason).

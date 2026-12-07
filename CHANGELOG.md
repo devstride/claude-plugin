@@ -8,6 +8,101 @@ for what each version component means here and how a release is cut.
 
 ## [Unreleased]
 
+## [6.10.0] — 2026-12-06
+
+### Added
+
+- **A team can take plugin releases a week later.** A repository can set `plugin.channel` to
+  `stable` (or a machine can set `DEVSTRIDE_PLUGIN_CHANNEL=stable`) to take the newest release that
+  has been out for at least a week, instead of every release as it is published. A machine moving
+  to DevStride's catalog from such a repository registers the stable catalog. When a repository
+  asks for another channel than the machine follows, the machine keeps following its own (Claude
+  Code's own updates included), the plugin's update holds, and the person is told the one command
+  that switches the machine; nothing switches it by itself,
+  because another repository on the same machine may want the channel it has. A machine that
+  switches to the stable channel keeps the newer release it already has until stable catches up.
+- **Setting up or checking DevStride enrolls your computer for you.** When you type
+  `/devstride:setup` or `/devstride:doctor` on a computer not yet enrolled in your organization, the
+  plugin starts the enrollment and shows the approval page with its check code, and you approve it
+  in your browser. Once enrolled, the same commands set up the background connection on macOS and
+  Linux if it is not there. Before, you had to know to type `/devstride:machine enroll` and
+  `/devstride:machine supervisor install` yourself. Only a command a person types starts either,
+  never an agent or a session with nobody at it; an approval left past its 10 minutes starts again
+  only at the next one typed. Neither starts after you unenrolled the computer or removed its
+  supervisor yourself, over a service file of your own, or with session reporting switched off.
+- **One command updates every project install on the machine.** `/devstride:update all` brings
+  each checkout's install to its current version, one after another, between sessions. It skips a
+  checkout with a workflow run under way, reports a pinned checkout or one on another channel, and
+  never moves the machine's registration of the catalog.
+
+### Fixed
+
+- **A pinned release's own catalog address is trusted.** A machine registered from one release's
+  catalog on DevStride's host (`/v1/claude-plugin/releases/<version>/marketplace.json`) is now
+  recognised as DevStride's, so the updater and the session-start check read it. Before, it was
+  treated as an unknown source. A version DevStride's catalog does not hold (released before the
+  catalog, or one whose publish to it failed) is never served from it: a pinned repository moves
+  to a version it holds.
+
+- **A run resumed on an older plugin stops and says which version to load.** When a session
+  resumes, starts again or takes over a workflow run that a newer plugin started or carried on (or
+  whose workflow needs a newer plugin), the step runner now refuses before it changes anything, and
+  names the version to load and how to resume. Before, an older plugin carried the run on and could
+  quietly stop reporting its steps. A plugin released before this one refuses such a run for an
+  item as not its own ("state unreadable"): load this version or later to carry it on. Looking at the run's
+  status is still allowed.
+
+### Cost
+
+<!-- scripts/measure-cost.sh --table --since d849b47bfc @ 973ca8332a, method: tokens = ceil(utf8_bytes / 3); bytes as `wc -c` -->
+| File | bytes@d849b47bfc | tokens@d849b47bfc | bytes now | tokens now | Δ tokens | budget |
+|---|---:|---:|---:|---:|---:|---:|
+| skills/setup/SKILL.md | 32,099 | 10,700 | 32,099 | 10,700 | +0 | 10,700 |
+| skills/build-item/SKILL.md | 23,997 | 7,999 | 23,997 | 7,999 | +0 | 8,000 |
+| skills/doctor/SKILL.md | 23,997 | 7,999 | 23,997 | 7,999 | +0 | 8,000 |
+| skills/review/SKILL.md | 23,989 | 7,997 | 23,989 | 7,997 | +0 | 7,999 |
+| skills/rationalize-gantt/SKILL.md | 12,332 | 4,111 | 12,332 | 4,111 | +0 | 4,200 |
+| skills/release/SKILL.md | 11,970 | 3,990 | 11,970 | 3,990 | +0 | 4,000 |
+| skills/pr/SKILL.md | 11,557 | 3,853 | 11,557 | 3,853 | +0 | 3,853 |
+| skills/ultracode-build/SKILL.md | 10,327 | 3,443 | 10,327 | 3,443 | +0 | 3,443 |
+| skills/rebalance/SKILL.md | 8,469 | 2,823 | 8,469 | 2,823 | +0 | 2,828 |
+| skills/plan/SKILL.md | 8,316 | 2,772 | 8,316 | 2,772 | +0 | 2,795 |
+| skills/ci-audit/SKILL.md | 7,570 | 2,524 | 7,570 | 2,524 | +0 | 2,600 |
+| skills/create-defect/SKILL.md | 6,730 | 2,244 | 6,730 | 2,244 | +0 | 2,500 |
+| skills/create-story/SKILL.md | 6,321 | 2,107 | 6,321 | 2,107 | +0 | 2,108 |
+| skills/comprehend-plan/SKILL.md | 6,073 | 2,025 | 6,073 | 2,025 | +0 | 2,100 |
+| skills/insert-defect/SKILL.md | 5,605 | 1,869 | 5,605 | 1,869 | +0 | 1,869 |
+| skills/insert-story/SKILL.md | 4,928 | 1,643 | 4,928 | 1,643 | +0 | 1,643 |
+| skills/branch-hotfix/SKILL.md | 4,882 | 1,628 | 4,882 | 1,628 | +0 | 1,636 |
+| skills/branch-feature/SKILL.md | 4,413 | 1,471 | 4,413 | 1,471 | +0 | 1,471 |
+| skills/update/SKILL.md | 3,507 | 1,169 | 3,964 | 1,322 | +153 | 1,400 |
+| skills/machine/SKILL.md | 3,185 | 1,062 | 3,672 | 1,224 | +162 | 1,300 |
+| skills/hotfix-steps/SKILL.md | 3,596 | 1,199 | 3,596 | 1,199 | +0 | 1,200 |
+| skills/local-checks/SKILL.md | 3,597 | 1,199 | 3,597 | 1,199 | +0 | 1,200 |
+| skills/pre-ship/SKILL.md | 3,595 | 1,199 | 3,595 | 1,199 | +0 | 1,200 |
+| skills/risk-check/SKILL.md | 3,591 | 1,197 | 3,591 | 1,197 | +0 | 1,200 |
+| skills/plan-steps/SKILL.md | 3,578 | 1,193 | 3,578 | 1,193 | +0 | 1,200 |
+| skills/run-workflow/SKILL.md | 3,501 | 1,167 | 3,501 | 1,167 | +0 | 1,200 |
+| skills/release-steps/SKILL.md | 3,288 | 1,096 | 3,288 | 1,096 | +0 | 1,200 |
+| skills/merge-story/SKILL.md | 3,266 | 1,089 | 3,266 | 1,089 | +0 | 1,090 |
+| skills/claim-story/SKILL.md | 3,119 | 1,040 | 3,119 | 1,040 | +0 | 1,040 |
+| skills/review-story/SKILL.md | 3,020 | 1,007 | 3,020 | 1,007 | +0 | 1,007 |
+| skills/push/SKILL.md | 3,005 | 1,002 | 3,005 | 1,002 | +0 | 1,100 |
+| skills/story-lifecycle/SKILL.md | 2,743 | 915 | 2,743 | 915 | +0 | 915 |
+| skills/capture-findings/SKILL.md | 2,696 | 899 | 2,696 | 899 | +0 | 900 |
+| skills/update-docs/SKILL.md | 2,614 | 872 | 2,614 | 872 | +0 | 900 |
+| skills/sync-knowledge-base/SKILL.md | 2,425 | 809 | 2,425 | 809 | +0 | 900 |
+| skills/lease-checkout/SKILL.md | 2,208 | 736 | 2,208 | 736 | +0 | 736 |
+| skills/post-deploy/SKILL.md | 2,203 | 735 | 2,203 | 735 | +0 | 735 |
+| skills/local-environment/SKILL.md | 2,083 | 695 | 2,083 | 695 | +0 | 700 |
+| skills/return-checkout/SKILL.md | 1,837 | 613 | 1,837 | 613 | +0 | 613 |
+| skills/sync-base/SKILL.md | 1,652 | 551 | 1,652 | 551 | +0 | 551 |
+| skills/pre-merge-check/SKILL.md | 1,589 | 530 | 1,589 | 530 | +0 | 600 |
+| skills/write-release-notes/SKILL.md | 1,563 | 521 | 1,563 | 521 | +0 | 600 |
+| skills/classify-release/SKILL.md | 1,423 | 475 | 1,423 | 475 | +0 | 500 |
+| alwaysOn.context (skill listing) | 6,573 | 2,191 | 6,573 | 2,191 | +0 | 2,200 |
+| **total (bodies)** | 282,459 | 94,168 | 283,403 | 94,483 | +315 | |
+
 ## [6.9.1] — 2026-12-06
 
 ### Fixed
@@ -9562,7 +9657,8 @@ holes found while fixing them.
 - Initial scaffold: plugin manifest, marketplace entry, MIT license, and repository conventions.
   Installed an empty plugin — no skills yet.
 
-[unreleased]: https://github.com/devstride/claude-plugin/compare/devstride--v6.9.1...HEAD
+[unreleased]: https://github.com/devstride/claude-plugin/compare/devstride--v6.10.0...HEAD
+[6.10.0]: https://github.com/devstride/claude-plugin/compare/devstride--v6.9.1...devstride--v6.10.0
 [6.9.1]: https://github.com/devstride/claude-plugin/compare/devstride--v6.9.0...devstride--v6.9.1
 [6.9.0]: https://github.com/devstride/claude-plugin/compare/devstride--v6.8.1...devstride--v6.9.0
 [6.8.1]: https://github.com/devstride/claude-plugin/compare/devstride--v6.8.0...devstride--v6.8.1

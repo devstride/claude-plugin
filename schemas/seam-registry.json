@@ -2290,8 +2290,18 @@
         "null"
       ],
       "default": null,
-      "description": "a version this repository holds at",
+      "description": "a version this repository holds at; DevStride's catalog holds only the versions published to it, and none is backfilled: a pin on one it does not hold (released before the catalog, or one whose publish failed) cannot be taken from it, so change the pin to a version it holds",
       "since": "pre-registry"
+    },
+    {
+      "key": "plugin.channel",
+      "type": "string",
+      "enum": [
+        "latest",
+        "stable"
+      ],
+      "description": "the release channel this repository takes: latest (every release as it is published) or stable (the newest release published at least a week before); absent, the machine's DEVSTRIDE_PLUGIN_CHANNEL decides, else whatever the machine follows. A checkout asking for another channel than the machine follows is held by the plugin's update and told the one command that switches the machine",
+      "since": "6.10.0"
     },
     {
       "key": "plugin.minVersion",

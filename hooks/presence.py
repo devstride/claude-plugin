@@ -252,13 +252,28 @@ STARTED = ("The DevStride plugin's hook has already handled this /devstride:mach
            "skill's status step.")
 # A prompt that runs a DevStride skill: it begins `/devstride:`, anchored like the session gate's test, and
 # never `/ds:` (installed through the short marketplace entry, the skills still invoke as `/devstride:`).
-# Never setup (connecting a full key is what it is for), doctor (read-only) or machine (enrolling is what
-# it is for), which report it themselves.
+# Never setup (connecting a full key is what it is for), doctor (a check, which may start an enrollment) or
+# machine (enrolling is what it is for), which report it themselves.
 SKILL_PROMPT = re.compile(r"\s*/devstride:(?!(?:setup|doctor|machine)\b)[a-z][a-z0-9-]*\b")
 # The line a person types to enroll or remove this machine, or to install or remove its supervisor: whole
 # and anchored, never a mention in a sentence (`supervisor status` only reads, so the skill runs it).
 MACHINE_COMMAND = re.compile(r"\s*/devstride:machine\s+(enroll|unenroll|supervisor\s+(?:install|remove))\b(.*)\Z", re.S)
 MACHINE_ARGS = re.compile(r"^\s*(?:--organization\s+([A-Za-z0-9][A-Za-z0-9_-]{0,99}))?\s*\Z")
+# A person's typed /devstride:setup or /devstride:doctor, with or without arguments: anchored and whole-word,
+# never a mention in a sentence. The skill still runs; the hook only enrolls the machine or sets up its
+# supervisor first when it needs one.
+LOOK_AFTER_COMMAND = re.compile(r"\s*/devstride:(?:setup|doctor)(?![A-Za-z0-9_-])(?:\s.*)?\Z", re.S)
+ENROLL_STARTED = ("The DevStride plugin's hook saw the person type this command on a machine not enrolled in this "
+                  "organization, so it has already started enrolling the machine and shown the person this line: %s "
+                  "Do not start the enrollment again. Run the skill as asked; where it reports the machine, say: "
+                  "enrollment started: approve it in your browser, with that link and check code.")
+ENROLL_WAITING = ("The DevStride plugin's hook found an enrollment of this machine still waiting for the person's approval "
+                  "and showed them this line: %s Do not start another. Run the skill as asked; where it reports the "
+                  "machine, say: enrollment waiting: approve it in your browser, with that link and check code.")
+SUPERVISOR_STARTED = ("The DevStride plugin's hook saw the person type this command on an enrolled machine with no "
+                      "supervisor, so it has already started installing the supervisor and shown the person this line: "
+                      "%s Do not install it again. Run the skill as asked; where it reports the supervisor, say: "
+                      "supervisor install started, the next prompt shows how it went.")
 MACHINE_SCRIPT = "skills/machine/scripts/machine.py"  # the /devstride:machine command, relative to the plugin
 WHOAMI_TOOLS = ("mcp__devstride__whoami", "mcp__plugin_devstride_devstride__whoami")
 REFRESH_TICKS = 720      # a keeper's wakes between looks at whether an enrollment's answer is a day old: an hour
@@ -494,6 +509,73 @@ def machine_command(event, payload):
         why = getattr(error, "text", None) or (str(error) if error.__class__.__name__ == "Refused" else "")
         line = "DevStride: /devstride:machine %s could not start%s." % (word, (": " + why) if why else "")
     say(system=line, context=STARTED)
+
+
+def enrolled_here(sid):
+    """Whether this machine counts as enrolled in the session's organization, by the organization rule
+    (devstride_connection.machine_choice): True for an enrollment it would report with; False for none
+    at all or none in the organization the session's whoami named; None for another person's there,
+    for several it cannot choose between while the organization is not known (the session's whoami
+    settles it), or when a machine file cannot be read safely (doctor explains it)."""
+    import devstride_connection
+    try:
+        devstride_connection.machine_choice(os.environ, sid)
+    except devstride_connection.Unresolved as problem:
+        if problem.word in ("other-person", "needs-organization"):
+            return None  # another person's, or not yet known whose: nothing is started until whoami names it
+        return problem.word != "not-enrolled-here"
+    except devstride_connection.Missing:
+        return False
+    except devstride_connection.UnsafeFile:
+        return None
+    return True
+
+
+def look_after_machine(event, payload, sid):
+    """A person's typed /devstride:setup or /devstride:doctor: on a machine not enrolled in the session's
+    organization it starts the enrollment, exactly as a typed /devstride:machine enroll would (or says
+    the one already waiting); on an enrolled macOS or Linux machine with no supervisor it starts the
+    supervisor's install. Never in a session nobody is at, and never the prompt's own work: the skill
+    runs as typed, and an approval left past its 10 minutes is started again only at the next typed one."""
+    prompt = payload.get("prompt")
+    if event != "UserPromptSubmit" or not isinstance(prompt, str) or not LOOK_AFTER_COMMAND.match(prompt):
+        return
+    try:
+        if unattended(owner_pid()):
+            return  # only a person starts an enrollment or an install
+        cwd = payload.get("cwd") if isinstance(payload.get("cwd"), str) else os.getcwd()
+        if decide(repo_top(cwd), os.path.realpath(cwd), check_key=False)[0] is None:
+            return  # reporting is off here (switched off, or its settings unreadable): nothing runs, nothing is written
+        here = enrolled_here(sid)
+        if here is None:
+            return
+        machine = machine_scripts()
+        if not here:
+            if os.path.lexists(machine.enroll_declined_path(os.environ)):
+                return  # the person unenrolled it: only their own /devstride:machine enroll enrolls it again
+            pending = machine.store.read_pending()
+            if pending is None:  # none, or one left past its 10 minutes
+                line = machine.begin_enrollment()
+                say(system=line, context=ENROLL_STARTED % line)
+                return
+            digest = machine.store.fingerprint(pending["secret"])
+            line = ("DevStride: this machine's enrollment is waiting for your approval: open %s within %d minute(s). "
+                    "Check code %s: the page shows the same one." % (
+                        machine.link(digest, pending["machineUid"], pending["machine"], os.environ),
+                        machine.minutes_left(pending["startedAt"]), machine.store.check_code(digest)))
+            say(system=line, context=ENROLL_WAITING % line)
+            return
+        system = machine.platform()
+        # Only a machine that has never had one: no service file at all (a person's own, without the
+        # managed marker, is theirs) and no removal the person made (it leaves a declined note).
+        if (system in ("darwin", "linux") and not os.path.lexists(machine.service_path(system, os.environ))
+                and not os.path.lexists(machine.declined_path(os.environ))):
+            line = machine.begin_supervisor("install")
+            say(system=line, context=SUPERVISOR_STARTED % line)
+    except Exception as error:
+        why = getattr(error, "text", None) or (str(error) if error.__class__.__name__ == "Refused" else "")
+        line = "DevStride: this machine's enrollment or supervisor could not be started%s." % ((": " + why) if why else "")
+        say(system=line, context=line)
 
 
 def whoami_facts(response, depth=0):
@@ -1161,6 +1243,7 @@ def hook():
 
 def report_hook(event, sid, payload):
     machine_command(event, payload)
+    look_after_machine(event, payload, sid)
     learned = note_whoami(event, payload, sid)
     show_notice(event)
     if event == "Notification" and payload.get("notification_type") not in NOTICES:

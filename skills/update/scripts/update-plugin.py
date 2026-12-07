@@ -598,12 +598,12 @@ def marketplace_row(name: str, cwd: str) -> dict[str, Any]:
         location = row.get("installLocation")
         if not isinstance(location, str) or not location:
             raise UpdateProblem("marketplace-location-missing")
-        return dict(row, kind="github")
+        return dict(row, kind="github", channel="latest")
     # A catalog added from an address: trusted only when the address is exactly one of the fixed
     # set (production's catalog, plus a stage's or the tests-only one this machine's own
     # environment names). No server answer can add to it.
-    if source == "url" and row.get("url") in sources().trusted_catalogs():
-        return dict(row, kind="devstride")
+    if source == "url" and sources().is_trusted_catalog(row.get("url")):
+        return dict(row, kind="devstride", channel=sources().catalog_channel(row.get("url")))
     raise UpdateProblem("marketplace-untrusted")
 
 
@@ -662,7 +662,7 @@ def fetch(url: str, *, limit: int, label: str, timeout: float = 10.0, redirects:
 def catalog_release(catalog_url: str, entry_name: str = "devstride") -> dict[str, str]:
     """The newest release a DevStride catalog names: its version, zip address (https) and sha256
     (64 hex characters)."""
-    if catalog_url not in sources().trusted_catalogs():
+    if not sources().is_trusted_catalog(catalog_url):
         raise UpdateProblem("marketplace-untrusted")
     raw = fetch(catalog_url, limit=CATALOG_LIMIT, label="catalog")
     try:
@@ -1379,6 +1379,15 @@ def apply_update_locked(root: str, repo: str, before: dict[str, Any]) -> dict[st
         raise UpdateProblem("managed-install", **base)
 
     first_marketplace = contextual(base, marketplace_row, before["marketplace"], repo)
+    # The machine has one registration of the catalog, and it follows one channel. Nothing
+    # automatic moves it to another (two repositories wanting different channels would move it
+    # back and forth): a checkout that wants another channel holds, and the person is told how.
+    # The checkout that owns the copy is asked first: a worktree cannot change its channel.
+    owners = [path for path in (before.get("projectPath"), repo) if isinstance(path, str)]
+    wanted, registered = sources().stated_channel(owners), first_marketplace.get("channel")
+    if wanted is not None and registered != wanted:
+        raise UpdateProblem("repository-channel", **base, channel=wanted, registeredChannel=registered,
+                            channelNotice=sources().channel_notice(wanted, registered))
     keep_cache = {"CLAUDE_CODE_PLUGIN_KEEP_MARKETPLACE_ON_FAILURE": "1"}
     refresh = [claude(), "plugin", "marketplace", "update", before["marketplace"]]
     code, _, _ = contextual(
@@ -1419,6 +1428,13 @@ def apply_update_locked(root: str, repo: str, before: dict[str, Any]) -> dict[st
             "marketplace-release-mismatch", **base, publishedVersion=published
         )
 
+    if semver(after_refresh["diskVersion"]) > semver(target) and from_catalog and sources().catalog_channel(
+            second_marketplace["url"]) in ("stable", "pinned"):
+        # The stable channel or one release's catalog serves an older release than the copy already
+        # here: it is kept until the channel catches up, never downgraded and never a repair.
+        base["diskAfter"] = after_refresh["diskVersion"]
+        return {"status": "current", "code": "ahead-of-channel", **base, "repairCommands": [], "reloadRequired": False,
+                "safeToReload": False}
     if semver(after_refresh["diskVersion"]) > semver(target):
         base["repairCommands"] = reinstall_commands(before)
         raise UpdateProblem(
@@ -1788,12 +1804,18 @@ def unresponsive(code: str) -> bool:
     return code in {"command-timeout", "update-deadline-exceeded", "command-start-failed"}
 
 
+def move_channel(repo: str) -> str:
+    """The channel a move registers: the one the checkout that owns this worktree asks for, else this
+    checkout's, else the machine's, else `latest` (a worktree cannot choose the owner's channel)."""
+    return sources().stated_channel([repository_key(repo), repo]) or "latest"
+
+
 def judge_move(root: str, repo: str, by: str) -> dict[str, Any]:
     """Whether the registration may move to DevStride now, and if not the reason code. `by` says
     who asked (`session`, the session-start check, or `person`, a typed /devstride:update); both are
     judged alike, so the session-start check sees exactly what a person's yes would meet. Reads
     only: nothing is written."""
-    catalog, _ = sources().move_target()
+    catalog = sources().channel_catalog(move_channel(repo))
     result: dict[str, Any] = {
         "registration": None, "movable": False, "reason": None, "target": catalog, "by": by,
         "install": None, "claudeVersion": None, "settingsFile": None,
@@ -1870,7 +1892,8 @@ def move_source(root: str, repo: str, by: str, switch: Optional[str] = None) -> 
     writes its own declaration and moves the registration at once (F7; `--scope local` for a
     checkout's personal file); then the person's other keys of that entry are merged back with
     `autoUpdate` on. A refused or failed add puts the old entry back."""
-    catalog, switch_url = sources().move_target()
+    _, switch_url = sources().move_target()
+    catalog = sources().channel_catalog(move_channel(repo))
     if sources().classify(root) == "devstride":
         return {"result": "already", "registration": "devstride", "target": catalog, "reason": None}
     state = switch if switch in {"on", "off"} else sources().read_switch(switch_url)
@@ -2021,6 +2044,101 @@ def noticed_move(root: str, repo: str, by: str, switch: Optional[str] = None) ->
     return dict(moved, notice=move_notice(moved))
 
 
+# --- every project install on this machine, between runs --------------------------------------
+# A machine with several checkouts has one install per checkout, and only the one a session runs
+# from updates itself. `apply-all` brings each to the version its repository and the machine's
+# registration agree on, by running `apply` once per install, never while a workflow run is under
+# way in that checkout's repository, and never moving the registration (a pin or another channel
+# holds that install, with its notice).
+
+RUN_FRESH_SECONDS = 24 * 3600  # a run nothing has touched for a day is not under way
+APPLY_EACH_SECONDS = 150
+
+
+def project_installs() -> list[dict[str, str]]:
+    """Every project- or local-scope install of the plugin Claude Code records on this machine
+    whose checkout still exists: id, scope, checkout and installed copy, one per checkout and id."""
+    data = sources().read_json(os.path.join(sources().config_dir(), "plugins", "installed_plugins.json"))
+    plugins = data.get("plugins") if isinstance(data, dict) else None
+    found: dict[tuple[str, str, str], dict[str, str]] = {}
+    for plugin_id in sources().PLUGIN_IDS:
+        records = plugins.get(plugin_id) if isinstance(plugins, dict) else None
+        for record in records if isinstance(records, list) else []:
+            if not isinstance(record, dict) or record.get("scope") not in {"project", "local"}:
+                continue
+            project, copy = record.get("projectPath"), record.get("installPath")
+            if not (isinstance(project, str) and os.path.isabs(project) and os.path.isdir(project)
+                    and isinstance(copy, str) and os.path.isabs(copy)):
+                continue
+            found[(real(project), plugin_id, record["scope"])] = {
+                "projectPath": real(project), "id": plugin_id, "scope": record["scope"], "installPath": copy}
+    return [found[key] for key in sorted(found)]
+
+
+def runs_under_way(repo: str, now: Optional[float] = None) -> int:
+    """How many unfinished workflow runs in this repository's checkouts changed within the last
+    day: the step runner's own state files (under XDG_CACHE_HOME, else ~/.cache), read only."""
+    folder = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "devstride-plugin", "workflows")
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        return 0
+    now = time.time() if now is None else now
+    key, count = repository_key(repo), 0
+    for name in names:
+        if not name.endswith(".json") or name.endswith(".outbox.json"):
+            continue
+        path = os.path.join(folder, name)
+        try:
+            if now - os.lstat(path).st_mtime > RUN_FRESH_SECONDS:
+                continue
+        except OSError:
+            continue
+        state = sources().read_json(path)
+        if not isinstance(state, dict) or state.get("outcome"):
+            continue
+        context = state.get("context")
+        cwd = context.get("cwd") if isinstance(context, dict) else None
+        if isinstance(cwd, str) and os.path.isdir(cwd) and repository_key(real(cwd)) == key:
+            count += 1
+    return count
+
+
+APPLY_ALL_FIELDS = ("status", "code", "diskBefore", "diskAfter", "targetVersion", "reloadRequired", "pin",
+                    "pinNotice", "channel", "registeredChannel", "channelNotice", "retryCommand", "repairRequired",
+                    "manualInspectionRequired")
+
+
+def apply_all() -> dict[str, Any]:
+    """`apply` for every project install on this machine, one after another; each install's own
+    answer, or why it was left alone. Never moves the registration and never runs mid-run."""
+    installs = []
+    for install in project_installs():
+        entry: dict[str, Any] = {key: install[key] for key in ("projectPath", "id", "scope")}
+        running = runs_under_way(install["projectPath"])
+        if running:
+            entry.update(status="skipped", code="run-in-progress", runs=running)
+        elif not os.path.isdir(install["installPath"]):
+            entry.update(status="skipped", code="install-missing")
+        else:
+            command = [sys.executable, "-I", os.path.abspath(__file__), "apply", "--root", install["installPath"],
+                       "--repo", install["projectPath"], "--total-timeout", "120"]
+            try:
+                done = subprocess.run(command, cwd=install["projectPath"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                      stderr=subprocess.DEVNULL, timeout=APPLY_EACH_SECONDS, check=False)
+                answer = json.loads(done.stdout.decode().strip().splitlines()[-1])
+            except (OSError, subprocess.TimeoutExpired, ValueError, IndexError, UnicodeDecodeError):
+                answer = {"status": "failed", "code": "apply-unanswered"}
+            if not isinstance(answer, dict):
+                answer = {"status": "failed", "code": "apply-unanswered"}
+            entry.update({key: answer[key] for key in APPLY_ALL_FIELDS if key in answer})
+        installs.append(entry)
+    counts: dict[str, int] = {}
+    for entry in installs:
+        counts[entry["status"]] = counts.get(entry["status"], 0) + 1
+    return {"status": "ok", "code": "apply-all", "installs": installs, "counts": counts}
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     subparsers = parser.add_subparsers(dest="action", required=True)
@@ -2035,10 +2153,17 @@ def main() -> None:
             command.add_argument("--by", choices=("session", "person"), default="person")
         if action == "move-source":
             command.add_argument("--switch", choices=("on", "off"))
+    subparsers.add_parser("apply-all")
     latest = subparsers.add_parser("latest")
     latest.add_argument("--json", action="store_true")
     latest.add_argument("--switch", choices=("on", "off"))
     args = parser.parse_args()
+    if args.action == "apply-all":
+        try:
+            result = apply_all()
+        except Exception:
+            emit({"status": "failed", "code": "internal-error"}, 4)
+        emit(result, 0)
     if args.action == "latest":
         # The newest release where this machine's registration points: the catalog for a
         # DevStride registration, the public tags otherwise (a local read decides which). While a
