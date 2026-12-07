@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/devstride/claude-plugin/devstride--v6.11.0/schemas/ds-config.schema.json",
+  "$id": "https://raw.githubusercontent.com/devstride/claude-plugin/devstride--v6.12.0/schemas/ds-config.schema.json",
   "title": "DevStride delivery-loop repository config (.claude/ds-config.json)",
   "type": "object",
   "properties": {
@@ -380,6 +380,20 @@
             "Deferred defects"
           ],
           "description": "earlier container titles still matched; only adds to the built-in Deferred defects"
+        },
+        "rollingFollowUp": {
+          "type": "boolean",
+          "default": true,
+          "description": "collect an epic's filed findings that block nothing (neither a P1 nor a security finding) in that epic's one follow-up item instead of an item each; contract: skills/capture-findings/SKILL.md"
+        },
+        "followUpPlacement": {
+          "type": "string",
+          "enum": [
+            "deferred",
+            "epic"
+          ],
+          "default": "deferred",
+          "description": "where an epic's follow-up items go: the plan's deferred container, or under the epic itself marked as not blocking its release; contract: skills/build-item/references/deferred-container.md"
         }
       },
       "patternProperties": {
@@ -868,6 +882,16 @@
               "question": {
                 "type": "string",
                 "description": "the question the lens's finder answers"
+              },
+              "stage": {
+                "type": "string",
+                "enum": [
+                  "story",
+                  "release",
+                  "both"
+                ],
+                "default": "both",
+                "description": "where the lens runs: the story's own checks, the release pull request's review, or both; a lens is never skipped where the other stage is not sure to run it; contract: skills/ultracode-build/references/mandatory-lenses.md"
               }
             },
             "patternProperties": {
@@ -881,6 +905,29 @@
             ]
           },
           "description": "path-selected review lenses"
+        },
+        "budget": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "cycles": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "the review cycles a run may spend before a still-open serious finding goes to the owner"
+            },
+            "minutes": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "the minutes a review may spend before a still-open serious finding goes to the owner"
+            }
+          },
+          "patternProperties": {
+            "^_": {}
+          },
+          "additionalProperties": false,
+          "description": "the team's review budget: once it is spent with a serious finding still open, the review stops and asks the owner, the release held; null or absent: no budget; contract: skills/review/references/review-bar.md"
         }
       },
       "patternProperties": {
@@ -1441,6 +1488,50 @@
       "additionalProperties": false,
       "description": "the notice build-item posts on an item whose change could add billable infrastructure, remove something callers use, remove someone's access or break a published interface; absent means on, with the four default categories, notifying the item's author"
     },
+    "publishedData": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "the declaration's name, unique, 1 to 80 letters, digits, spaces, dots, hyphens or underscores"
+          },
+          "paths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "repository-relative paths: one ending in / is a folder and covers every file under it, any other is that one file; never a pattern"
+          },
+          "test": {
+            "type": "string",
+            "description": "the command, run in the repository's top folder, that proves what consumers see; exit 0 passes"
+          },
+          "proves": {
+            "type": "string",
+            "description": "what the test proves, in plain words, for the notice the owner reads"
+          },
+          "owner": {
+            "type": "string",
+            "description": "the DevStride user (name, username or email) notified on the item before the change lands"
+          }
+        },
+        "patternProperties": {
+          "^_": {}
+        },
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "paths",
+          "test",
+          "proves",
+          "owner"
+        ]
+      },
+      "default": [],
+      "description": "the files this repository's consumers read (an API's schema, a site's data). A change touching one lands only once its test passed on the commit that lands and a notice to its owner is recorded on the item (merge-story's published-data gate); absent or empty: no gate"
+    },
     "activeAgents": {
       "type": [
         "object",
@@ -1550,6 +1641,36 @@
       },
       "additionalProperties": false,
       "description": "how every session reports its live status (session start, prompts, tool uses and finished turns, throttled; a keeper every intervalMinutes; session end). Absent, empty or without a command: the built-in reporter sends each report to DevStride with the API key the machine's DevStride connection carries (or the credential of the organization the machine is enrolled in, /devstride:machine enroll; nothing runs with neither). With a command: the repository's own command runs instead and decides what a report means. null: off for this repository, the built-in reporter and any command alike; a blank command also runs nothing. DEVSTRIDE_PRESENCE=0 in the environment switches a whole machine off"
+    },
+    "machineBudget": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "heavyChecks": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000,
+          "description": "heavy checks (the local gate's commands) that run at once on this machine, across every repository and session; the next waits in arrival order and says who holds the slot. Absent: no slot limit"
+        },
+        "maxSessions": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000,
+          "description": "live agent sessions on this machine that may start work: the oldest are admitted, a newer build loop waits at its start until one ends. Counted from the session reporter's records, so with session reporting off it holds nothing back. Absent: no session limit"
+        },
+        "minFreeMemoryMB": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "free memory in MB below which new work (a heavy check, a build loop's start) waits; read on macOS and Linux, never holding anything back where it cannot be read. Absent: no floor"
+        }
+      },
+      "patternProperties": {
+        "^_": {}
+      },
+      "additionalProperties": false,
+      "description": "this machine's capacity budget, obeyed by every session on it (skills/build-item/scripts/machine_budget.py, skills/build-item/references/machine-budget.md): heavy checks wait for a slot, a build loop waits before starting work while the machine has too many agent sessions or too little free memory, and the budget and any waiting reason show on the Agent Fleet. A machine's own machine-budget.json in the plugin's configuration folder, with the same keys, wins key by key and is a budget on its own. Absent or null, with no such file: nothing waits and nothing is reported"
     },
     "mergeGuard": {
       "type": [
@@ -2059,6 +2180,40 @@
         "checkin"
       ],
       "description": "the repository's checkout-pool commands, set both or neither (one alone is an error); null reads as absent; contract: skills/build-item/references/checkout-pool-commands.md"
+    },
+    "launcher": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "beforeClaim": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "command hook — one JSON object on stdin: event before-claim, item, title, root, releaseUnit, mode, machine, session, checkout"
+        },
+        "afterLanding": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "command hook — one JSON object on stdin: event after-landing, item, title, target, mergeCommit, outcome, machine, session, checkout"
+        },
+        "timeoutSeconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 540,
+          "default": 60,
+          "description": "how long either launcher command may run before it is stopped (a stopped before-claim command holds the ticket)"
+        }
+      },
+      "patternProperties": {
+        "^_": {}
+      },
+      "additionalProperties": false,
+      "description": "an outside launcher's two commands, run before the build loop claims a ticket and after one lands; the commands come only from this file; null reads as absent; contract: skills/build-item/references/launcher-hooks.md"
     },
     "stage": {
       "type": "object",

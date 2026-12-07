@@ -76,14 +76,16 @@ renews it. The read saves a claim; the claim decides.
 - **Free**: selectable by every rule of `next-unblocked.md` AND not held by another holder's live
   story claim. In Progress with no live claim is free: claims are the only arbiter.
 - **Unblocked** is unchanged. So a blocker another agent is still building is not satisfied until
-  its merge is on the integration branch on origin, and no agent builds on a branch that lacks it;
+  its merge is on the integration branch on origin, and no agent builds on a branch that lacks it
+  but a story built ahead on that blocker's own branch (`build-ahead.md`), which lands after it;
   the landed set is derived from `git fetch` and the branch's first-parent merges at EVERY pickup,
   never from handoff memory or another session's report; landed under another release unit counts
   only when Done.
-- **Nothing free** → exit with `free`'s message ("Nothing is free right now: N held by other agents
+- **Nothing free** → first, with any `waiting`, try `build-ahead.md`'s pick; a story picked there
+  is this agent's story. Otherwise exit with `free`'s message ("Nothing is free right now: N held by other agents
   … M waiting on stories those agents are building …"; pass `waiting`, each candidate blocked only
   by a held one, with its blocker), then release the slot and `return-checkout`. Never wait or
-  poll: running the command again picks up later work.
+  poll for work: running the command again picks up later work.
 
 ## Two agents on one integration branch
 

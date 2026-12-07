@@ -100,7 +100,8 @@ These hold under every profile and every override — the difference between a l
 loop:
 
 1. **Every story gets a bounded self-check and green local gate.** The profile sets the gate's
-   `storyVerify` width; it cannot make the check or gate disappear.
+   `storyVerify` width; it cannot make the check or gate disappear. A story that ends as no change
+   needed is the one exception: the runner proves the branch holds no change, so nothing lands.
 2. **Auth, migration, irreversible-state and deployed-contract changes get immediate focused
    verification** on `opus`/`xhigh`, even on a fast story. These risk verifiers are additions to,
    not constrained by, `reviewBreadthCeiling`. See [The auth boundary](#the-auth-boundary).

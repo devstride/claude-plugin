@@ -24,7 +24,7 @@ run "$FIX/commands-clearance.json"; expect "(3) the commands shapes of release.c
 run "$FIX/plugin-repo.json"; expect "(4) the plugin repository's own config is clean" 0 "$CLEAN"
 # (4b) keys added since the committed fixtures were last regenerated, in a scratch fixture that
 # must itself be clean; (5) counts it as a full-coverage fixture
-printf '%s\n' '{"activeAgents": {"boardId": "board-1", "rootLevel": "Capability"}, "boardPlacement": {"homeSweep": false, "rules": [{"name": "Stories", "match": {"workType": ["Story"]}, "place": {"cycleFolder": "folder-1"}}]}, "agentModels": {"routine": {"model": "haiku", "effort": "low"}, "judgement": {"model": "opus", "effort": "xhigh"}}, "workflowRunners": {"tidy-check": {"kind": "command", "command": "make tidy", "timeoutSeconds": 600, "summary": "Tidies the code"}}, "plugin": {"channel": "stable"}}' > "$WORK/added.json"
+printf '%s\n' '{"activeAgents": {"boardId": "board-1", "rootLevel": "Capability"}, "boardPlacement": {"homeSweep": false, "rules": [{"name": "Stories", "match": {"workType": ["Story"]}, "place": {"cycleFolder": "folder-1"}}]}, "agentModels": {"routine": {"model": "haiku", "effort": "low"}, "judgement": {"model": "opus", "effort": "xhigh"}}, "workflowRunners": {"tidy-check": {"kind": "command", "command": "make tidy", "timeoutSeconds": 600, "summary": "Tidies the code"}}, "plugin": {"channel": "stable"}, "launcher": {"beforeClaim": "./launcher check", "afterLanding": "./launcher landed", "timeoutSeconds": 60}, "machineBudget": {"heavyChecks": 1, "maxSessions": 4, "minFreeMemoryMB": 2048}, "defects": {"rollingFollowUp": true, "followUpPlacement": "epic"}, "review": {"budget": {"cycles": 4, "minutes": 90}, "mandatoryLenses": [{"name": "rolling-deploy", "paths": ["src/**"], "question": "Safe while two revisions run?", "stage": "release"}]}, "publishedData": [{"name": "Public API", "paths": ["api/openapi.json", "site/data/"], "test": "make consumer-test", "proves": "the public client still reads every field", "owner": "Jane Doe"}]}' > "$WORK/added.json"
 run "$WORK/added.json"; expect "(4b) the scratch fixture of newly added keys is clean" 0 "$CLEAN"
 
 # (5) the full-coverage fixtures name every registered key (deprecated ones aside)
@@ -353,5 +353,10 @@ for c in '{"presence": null}' '{"presence": {}}' '{"presence": {"intervalMinutes
 done
 cfg '{"presence": "yes"}'; expect "(67b) a string for presence is an ERROR" 1 "^CONFIG: 1 error(s)" "^ERROR presence: expected object or null"
 cfg '{"presence": {"intervalMinutes": 99}}'; expect "(67c) an interval outside 1 to 60 is a WARN: the default stands" 0 "^CONFIG: 0 error(s), 1 warning(s)" "^WARN presence.intervalMinutes"
+
+# (68) a lens's stage, the review budget and the follow-up placement are checked like any setting
+cfg '{"review": {"budget": null}}'; expect "(68) a null review budget is clean" 0 "$CLEAN"
+cfg '{"review": {"budget": {"cycles": 0}, "mandatoryLenses": [{"name": "a", "paths": ["x/**"], "question": "q", "stage": "later"}]}, "defects": {"followUpPlacement": "board"}}'
+expect "(68b) a zero budget, an unknown stage and an unknown placement are three ERRORs" 1 "^CONFIG: 3 error(s)" "^ERROR review.budget.cycles"
 
 exit "$FAIL"

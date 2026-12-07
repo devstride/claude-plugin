@@ -767,6 +767,47 @@
     "statusName": "Review",
     "comment": "merged onto epic/old-name at abc1234 (https://github.com/o/r/pull/7); Done when it reaches develop"
    }
+  },
+  {
+   "name": "no-change close moves to Done with the conclusion, evidence and checks",
+   "request": {
+    "event": "no-change",
+    "item": {
+     "number": "I101",
+     "statusId": "s-prog"
+    },
+    "noChange": {
+     "conclusion": "the export already includes archived items",
+     "evidence": [
+      "the export query has no archived filter",
+      "a test export of a board with archived items listed them"
+     ],
+     "checks": [
+      "the export tests pass"
+     ]
+    }
+   },
+   "expect": {
+    "statusId": "s-done",
+    "statusName": "Done",
+    "comment": "Closed with no change needed: the export already includes archived items. Evidence: the export query has no archived filter; a test export of a board with archived items listed them. Checks run: the export tests pass."
+   }
+  },
+  {
+   "name": "no-change close on a Done item keeps Done and still records the conclusion",
+   "request": {
+    "event": "no-change",
+    "item": {
+     "number": "I101",
+     "statusId": "s-done"
+    },
+    "noChange": {
+     "conclusion": "nothing to change"
+    }
+   },
+   "expect": {
+    "comment": "Closed with no change needed: nothing to change. Evidence: none. Checks run: none."
+   }
   }
  ],
  "errors": [
@@ -958,6 +999,35 @@
      "kind": "integration",
      "branch": "staging",
      "sha": "abc1234"
+    }
+   }
+  },
+  {
+   "name": "no-change without a conclusion",
+   "request": {
+    "event": "no-change",
+    "item": {
+     "number": "I101",
+     "statusId": "s-prog"
+    },
+    "noChange": {
+     "evidence": [
+      "x"
+     ]
+    }
+   }
+  },
+  {
+   "name": "no-change with evidence that is not a list",
+   "request": {
+    "event": "no-change",
+    "item": {
+     "number": "I101",
+     "statusId": "s-prog"
+    },
+    "noChange": {
+     "conclusion": "x",
+     "evidence": "y"
     }
    }
   }

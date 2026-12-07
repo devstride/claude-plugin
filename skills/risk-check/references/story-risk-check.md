@@ -45,7 +45,8 @@ the missing caller context — never guess that a full review happened.
   `question`, even on a routine diff, reported as `mandatory lens <name>: ran (N findings)`; an
   unmatched entry is not mentioned; a malformed one is named once and ignored. Read
   `${CLAUDE_PLUGIN_ROOT}/skills/ultracode-build/references/mandatory-lenses.md` when one matches.
-  It is a `lens:<name>` trigger, and its name joins the proof's `lenses`.
+  It is a `lens:<name>` trigger, and its name joins the proof's `lenses`. An entry whose `stage`
+  is `release` is skipped here only where that reference's "Stage" says, and reported skipped.
 - A configured `review.localAssistCommand` may take one read-only call, concurrently, on a distinct
   risk question — advisory, never a second mandatory pass.
 - **Ids** `F1…Fn` follow `review-fanout`'s fingerprint/occurrence rule, keeping every source and
@@ -54,7 +55,9 @@ the missing caller context — never guess that a full review happened.
 - **Universal fix floor.** A verified P1 or serious P2 (defined in `review-fanout`) is fixed, its
   affected checks rerun, and a focused verifier re-run with the cumulative story ledger until a
   pass finds none — no numeric cap. No patch change, no progress or an unavailable verifier while
-  one remains STOPS for human help. Then the profile's `fixFloor`: **`p1-security`**
+  one remains STOPS for human help. With `review.budget` set, each re-verify first asks
+  `review-bar.py budget`; `stop` → `NEEDS DECISION`, its message the question, the finding left
+  open (`${CLAUDE_PLUGIN_ROOT}/skills/review/references/review-bar.md`). Then the profile's `fixFloor`: **`p1-security`**
   (`prototype`) — P1 correctness and any security finding, the rest routed by the next
   bullet; **`likely-important`** (`standard`, `extended`) — findings both likely and material (a
   security finding is material by definition), the rest dismissed with a one-line rationale;

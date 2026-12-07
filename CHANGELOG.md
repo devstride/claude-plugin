@@ -8,6 +8,141 @@ for what each version component means here and how a release is cut.
 
 ## [Unreleased]
 
+## [6.12.0] — 2026-12-07
+
+### Added
+
+- **A story can end as "investigated, no change needed".** When the work on an item shows that
+  nothing should change, the build now says so with its conclusion, and the item is closed as
+  Done with a comment giving the conclusion, what showed it and the checks that were run; the run
+  page shows the same, with the risk check, local checks, review and merge marked as skipped
+  because there was nothing to check or land. It is accepted only when the branch really holds no
+  change, so an item that called for a change still has to prove one. Before, a run that
+  correctly found nothing to change could not finish, and the item had to be closed by hand.
+- **A team's workflow can add steps to a built-in one and keep its new versions.** When a
+  team's workflow adds steps to a built-in workflow instead of copying it, every run follows the
+  built-in as it ships now, with the team's steps in the places the team put them, so a new
+  version of the built-in comes through without anyone re-applying it. When the built-in drops
+  the step one of the team's steps sat beside, the run stops before it changes anything, names
+  the workflow and the step, and says to move the step in the workflow editor and publish.
+  Before, the only way to add a step was a full copy, which every improvement to the built-in
+  then had to be re-applied to by hand.
+- **A change to data a team publishes cannot land unchecked.** A repository lists the files its
+  consumers read in `publishedData`, each with the test that proves what consumers see and the
+  person who owns it. A change touching one of them now lands only once that test has passed on
+  the exact commit that lands and the owner has been told on the item; the test's pass and the
+  notice are recorded in the merge. Before, the agent could only post a judged heads-up, and
+  nothing required a test.
+- **A team can require its own workflow.** A workflow marked required on its page in DevStride is
+  never replaced by the built-in one: when a run cannot load it (DevStride sent it incomplete or
+  damaged, it needs a newer plugin, or DevStride could not be reached in a repository where it was
+  required before), the run stops before it changes anything, names the workflow and the reason,
+  and the item is started again once that is fixed. Before, every such run fell back to the
+  built-in workflow with at most a one-line notice, so a team's own checks were skipped without
+  anyone deciding to skip them.
+- **An idle build agent can build ahead on a sibling's branch.** When every story left in a plan
+  waits on one that another agent is building right now, an idle agent no longer stops: it takes a
+  story whose only unfinished prerequisite is that sibling, under the same epic, and builds it on
+  the sibling's pushed branch. It lands only after the sibling has, merging the epic's branch in and
+  running its landing checks once on the final code; if the sibling stops without landing, it waits
+  for a person. Only one level deep, never across epics, and still within the plan's limit on
+  agents building at once.
+- **Outside launchers can hold a ticket before it is claimed and hear when it lands.** A
+  repository can name two commands, `launcher.beforeClaim` and `launcher.afterLanding`. The first
+  sees each ticket the build loop is about to claim and can hold it, the run saying which rule held
+  it; one that fails or runs too long holds the ticket too. The second is told once when a ticket
+  lands, so the launcher can record results or free capacity; a failure there never stops the loop.
+- **A machine can set its own capacity budget.** With a `machineBudget` block in
+  `.claude/ds-config.json`, or a `machine-budget.json` file on the machine itself, every session on
+  that computer follows the same limits. Heavy local checks run a set number at a time, and the next
+  one waits its turn while saying which session holds the slot and since when. A build loop waits
+  before starting new work while the machine already runs its maximum number of agent sessions, or
+  while free memory is below the floor. The Agent Fleet shows what a session is waiting for and the
+  machine's budget in plain words, and its expected wait lets a dispatcher choose the least busy
+  machine. With no budget nothing changes.
+- **One review bar for every reviewer and every round.** Whichever reviewer raised a finding, and
+  in whichever round, only a serious problem or one at the team's fix floor can start another fix
+  round or hold a release; everything else is dismissed with its reason or followed up. Every
+  reviewer's findings go through the same check, and the owner reads one plain list per story and
+  per release of what was fixed, dismissed and followed up, and why: as a comment on the story on
+  the fast path, and on the pull request otherwise.
+- **A team can set a review budget.** `review.budget` (a number of cycles, a number of minutes,
+  or both) caps one review. Once it is spent with a serious problem still open, the loop stops
+  and asks the owner, with the latest evidence and the exact problem, and holds the release. It
+  never marks the problem resolved, and no safety floor is lowered.
+- **A mandatory lens can run at the story, at the release, or both.** `stage` on a
+  `review.mandatoryLenses` entry says where a lens is most useful. A lens is never skipped where
+  the other stage is not sure to run it, and a skipped lens is reported as skipped. The checks for
+  sign-in, migrations, irreversible changes and deployed contracts are unchanged.
+- **One follow-up item per epic.** Filed findings that block nothing collect, with their evidence
+  and where they came from, in one `Follow-ups: <epic>` item instead of an item each
+  (`defects.rollingFollowUp`, on by default). A serious problem keeps its own item.
+- **Follow-ups can sit under their epic without holding its release.** With
+  `defects.followUpPlacement: "epic"` the follow-up item lives under the epic, marked as not
+  blocking its release, so the epic still counts as finished and the epic's release pull request
+  lists it under "Open follow-ups". The plan's Deferred container stays the default.
+
+### Fixed
+
+- **Build agents side by side in one session keep their own claims.** A build loop now holds its
+  claims (its story, its place among the agents building a plan, its plan's Active Agents claim and
+  what it says it is about to ship) as the session plus the checkout it leased, so when several
+  loops run in one session, the first to finish releases only its own. Before, every loop in a
+  session held its claims as the session alone, so the first to finish freed a place another loop
+  was still building in. The session recorded on each claim is unchanged, so the session's live
+  status still renews them all and releases them all when it ends.
+
+### Cost
+
+<!-- scripts/measure-cost.sh --table --since e77742ae6d @ a0c1815f84, method: tokens = ceil(utf8_bytes / 3); bytes as `wc -c` -->
+| File | bytes@e77742ae6d | tokens@e77742ae6d | bytes now | tokens now | Δ tokens | budget |
+|---|---:|---:|---:|---:|---:|---:|
+| skills/setup/SKILL.md | 32,099 | 10,700 | 32,099 | 10,700 | +0 | 10,700 |
+| skills/doctor/SKILL.md | 23,997 | 7,999 | 23,997 | 7,999 | +0 | 8,000 |
+| skills/review/SKILL.md | 23,995 | 7,999 | 23,997 | 7,999 | +0 | 7,999 |
+| skills/build-item/SKILL.md | 23,997 | 7,999 | 23,991 | 7,997 | -2 | 8,000 |
+| skills/rationalize-gantt/SKILL.md | 12,332 | 4,111 | 12,332 | 4,111 | +0 | 4,200 |
+| skills/release/SKILL.md | 11,970 | 3,990 | 11,970 | 3,990 | +0 | 4,000 |
+| skills/pr/SKILL.md | 11,557 | 3,853 | 11,557 | 3,853 | +0 | 3,853 |
+| skills/ultracode-build/SKILL.md | 10,327 | 3,443 | 10,934 | 3,645 | +202 | 3,645 |
+| skills/rebalance/SKILL.md | 8,469 | 2,823 | 8,469 | 2,823 | +0 | 2,828 |
+| skills/plan/SKILL.md | 8,316 | 2,772 | 8,316 | 2,772 | +0 | 2,795 |
+| skills/ci-audit/SKILL.md | 7,570 | 2,524 | 7,570 | 2,524 | +0 | 2,600 |
+| skills/create-defect/SKILL.md | 6,730 | 2,244 | 6,730 | 2,244 | +0 | 2,500 |
+| skills/create-story/SKILL.md | 6,321 | 2,107 | 6,321 | 2,107 | +0 | 2,108 |
+| skills/comprehend-plan/SKILL.md | 6,073 | 2,025 | 6,073 | 2,025 | +0 | 2,100 |
+| skills/insert-defect/SKILL.md | 5,605 | 1,869 | 5,605 | 1,869 | +0 | 1,869 |
+| skills/insert-story/SKILL.md | 4,928 | 1,643 | 4,928 | 1,643 | +0 | 1,643 |
+| skills/branch-hotfix/SKILL.md | 4,882 | 1,628 | 4,882 | 1,628 | +0 | 1,636 |
+| skills/branch-feature/SKILL.md | 4,413 | 1,471 | 4,413 | 1,471 | +0 | 1,471 |
+| skills/update/SKILL.md | 3,964 | 1,322 | 3,964 | 1,322 | +0 | 1,400 |
+| skills/machine/SKILL.md | 3,672 | 1,224 | 3,672 | 1,224 | +0 | 1,300 |
+| skills/hotfix-steps/SKILL.md | 3,596 | 1,199 | 3,596 | 1,199 | +0 | 1,200 |
+| skills/local-checks/SKILL.md | 3,597 | 1,199 | 3,597 | 1,199 | +0 | 1,200 |
+| skills/pre-ship/SKILL.md | 3,595 | 1,199 | 3,595 | 1,199 | +0 | 1,200 |
+| skills/risk-check/SKILL.md | 3,591 | 1,197 | 3,597 | 1,199 | +2 | 1,200 |
+| skills/plan-steps/SKILL.md | 3,578 | 1,193 | 3,578 | 1,193 | +0 | 1,200 |
+| skills/run-workflow/SKILL.md | 3,501 | 1,167 | 3,501 | 1,167 | +0 | 1,200 |
+| skills/merge-story/SKILL.md | 3,266 | 1,089 | 3,376 | 1,126 | +37 | 1,126 |
+| skills/release-steps/SKILL.md | 3,288 | 1,096 | 3,288 | 1,096 | +0 | 1,200 |
+| skills/claim-story/SKILL.md | 3,119 | 1,040 | 3,157 | 1,053 | +13 | 1,053 |
+| skills/review-story/SKILL.md | 3,020 | 1,007 | 3,020 | 1,007 | +0 | 1,007 |
+| skills/push/SKILL.md | 3,005 | 1,002 | 3,005 | 1,002 | +0 | 1,100 |
+| skills/capture-findings/SKILL.md | 2,696 | 899 | 2,961 | 987 | +88 | 987 |
+| skills/story-lifecycle/SKILL.md | 2,743 | 915 | 2,777 | 926 | +11 | 926 |
+| skills/update-docs/SKILL.md | 2,614 | 872 | 2,614 | 872 | +0 | 900 |
+| skills/sync-knowledge-base/SKILL.md | 2,425 | 809 | 2,425 | 809 | +0 | 900 |
+| skills/lease-checkout/SKILL.md | 2,208 | 736 | 2,208 | 736 | +0 | 736 |
+| skills/post-deploy/SKILL.md | 2,203 | 735 | 2,203 | 735 | +0 | 735 |
+| skills/local-environment/SKILL.md | 2,083 | 695 | 2,083 | 695 | +0 | 700 |
+| skills/return-checkout/SKILL.md | 1,837 | 613 | 1,837 | 613 | +0 | 613 |
+| skills/sync-base/SKILL.md | 1,652 | 551 | 1,652 | 551 | +0 | 551 |
+| skills/pre-merge-check/SKILL.md | 1,589 | 530 | 1,589 | 530 | +0 | 600 |
+| skills/write-release-notes/SKILL.md | 1,563 | 521 | 1,563 | 521 | +0 | 600 |
+| skills/classify-release/SKILL.md | 1,423 | 475 | 1,423 | 475 | +0 | 500 |
+| alwaysOn.context (skill listing) | 6,573 | 2,191 | 6,573 | 2,191 | +0 | 2,200 |
+| **total (bodies)** | 283,409 | 94,485 | 284,465 | 94,836 | +351 | |
+
 ## [6.11.0] — 2026-12-07
 
 ### Changed
@@ -9720,7 +9855,8 @@ holes found while fixing them.
 - Initial scaffold: plugin manifest, marketplace entry, MIT license, and repository conventions.
   Installed an empty plugin — no skills yet.
 
-[unreleased]: https://github.com/devstride/claude-plugin/compare/devstride--v6.11.0...HEAD
+[unreleased]: https://github.com/devstride/claude-plugin/compare/devstride--v6.12.0...HEAD
+[6.12.0]: https://github.com/devstride/claude-plugin/compare/devstride--v6.11.0...devstride--v6.12.0
 [6.11.0]: https://github.com/devstride/claude-plugin/compare/devstride--v6.10.0...devstride--v6.11.0
 [6.10.0]: https://github.com/devstride/claude-plugin/compare/devstride--v6.9.1...devstride--v6.10.0
 [6.9.1]: https://github.com/devstride/claude-plugin/compare/devstride--v6.9.0...devstride--v6.9.1

@@ -32,8 +32,9 @@ first git command**: the order, both merge paths and every refusal are spelled t
    included) and was merged in (fast) or rebased onto (pull request) → `REFRESHED`, so the runner re-earns what went stale and
    asks again.
 5. **The path is the review's**: its `path` `fast-local` → the fast merge, `pull-request` → the
-   pull-request merge, each exactly as the reference spells it, the consequence notices last
-   before it.
+   pull-request merge, each exactly as the reference spells it, the published-data gate
+   (`${CLAUDE_PLUGIN_ROOT}/skills/merge-story/references/published-data.md`) and then the
+   consequence notices last before it.
 6. On the pull-request path a red check or an open thread goes back through `review`, never merged
    red; the durable review proof follows the head (carried to the reviewed tree, else settled at
    this head through `review`); anything the reference stops on → `BLOCKED`, said, with the

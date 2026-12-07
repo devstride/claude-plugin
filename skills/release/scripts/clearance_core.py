@@ -294,7 +294,10 @@ def whoami():
     return me, generated
 
 
-def holder():
+def holder(checkout=None):
+    """The holder: a token when one is set, else the session's own ids. `checkout` (a build loop's
+    leased checkout) is appended to the session's ids as `@<checkout>`, so build loops running side
+    by side in one session each hold their own claims; a token is used as it is."""
     name = "CLEARANCE_HOLDER_TOKEN"
     token = os.environ.get(name)
     if not token:
@@ -309,8 +312,16 @@ def holder():
     if os.environ.get("CLAUDE_CODE_SESSION_ID"):
         ids.append("claude:" + os.environ["CLAUDE_CODE_SESSION_ID"])
     if ids:
-        return "+".join(ids), False
+        return "+".join(ids) + ("@" + checkout if checkout else ""), False
     return "token:" + secrets.token_hex(12), True
+
+
+def checkout_name(folder="."):
+    """The checkout this command runs in, as a holder suffix: its top folder's name, every character
+    other than letters, digits, `.`, `_` and `-` made a hyphen; None outside a git checkout."""
+    top = claim_record.git(folder, "rev-parse", "--show-toplevel")
+    name = re.sub(r"[^A-Za-z0-9._-]+", "-", os.path.basename(top or "")).strip("-")[:64]
+    return name or None
 
 
 # ── the stores: where the one record lives, and how it moves atomically ──
@@ -1615,10 +1626,11 @@ def cmd_adopt(args):
     return 0
 
 
-def cmd_identity(_args):
+def cmd_identity(args):
     """The holder this session would claim with. The one verb allowed to print it: it is the
-    caller's own identity, and skills need the one rule instead of a copy of it."""
-    me, generated = holder()
+    caller's own identity, and skills need the one rule instead of a copy of it. `--checkout` is
+    the build loop's holder: the session's ids plus the checkout it runs in."""
+    me, generated = holder(checkout_name() if "--checkout" in args else None)
     if generated:
         fail("no identity: set CLEARANCE_HOLDER_TOKEN (or run inside a Claude Code or Codex session)")
     print(me)
@@ -1638,7 +1650,7 @@ def main(argv):
     if not argv or argv[0] in ("-h", "--help"):
         print("usage: %s <claim [--wait [--ignore-stuck]] [--purpose t] [--branch b] [--pr n] | status [--short] [--json] | "
               "heartbeat <phase> [--branch b] [--pr n] | release [--force] [--owed item]... [--step-aside] | "
-              "adopt --yes [--original-stopped] | owed [--done item]... [--clear] [--release name] [--pr n] | identity>" % script)
+              "adopt --yes [--original-stopped] | owed [--done item]... [--clear] [--release name] [--pr n] | identity [--checkout]>" % script)
         return 0 if argv else 1
     command = COMMANDS.get(argv[0])
     if command is None:

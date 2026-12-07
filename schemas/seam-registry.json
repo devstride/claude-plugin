@@ -540,6 +540,34 @@
       ]
     },
     {
+      "key": "launcher.beforeClaim",
+      "shape": "command",
+      "valueType": "string",
+      "nullable": true,
+      "payload": "one JSON object on stdin: event before-claim, item, title, root, releaseUnit, mode, machine, session, checkout",
+      "verdict": "the last LAUNCHER: ALLOW or LAUNCHER: HOLD <rule> line; exit 0 with neither allows; a non-zero exit, a timeout or a command that cannot start holds",
+      "calledBy": [
+        "build-item step 0"
+      ],
+      "unset": "nothing runs and every ticket is claimed as before",
+      "contract": "skills/build-item/references/launcher-hooks.md",
+      "since": "6.12.0"
+    },
+    {
+      "key": "launcher.afterLanding",
+      "shape": "command",
+      "valueType": "string",
+      "nullable": true,
+      "payload": "one JSON object on stdin: event after-landing, item, title, target, mergeCommit, outcome, machine, session, checkout",
+      "verdict": "exit 0 notified, recorded once per item and merge commit; anything else is reported and never stops the loop",
+      "calledBy": [
+        "build-item step 7"
+      ],
+      "unset": "nothing is told",
+      "contract": "skills/build-item/references/launcher-hooks.md",
+      "since": "6.12.0"
+    },
+    {
       "key": "stage.resolve",
       "shape": "command",
       "valueType": "string",
@@ -980,6 +1008,21 @@
       "since": "3.24.0"
     },
     {
+      "key": "defects.rollingFollowUp",
+      "type": "boolean",
+      "default": true,
+      "description": "collect an epic's filed findings that block nothing (neither a P1 nor a security finding) in that epic's one follow-up item instead of an item each; contract: skills/capture-findings/SKILL.md",
+      "since": "6.12.0"
+    },
+    {
+      "key": "defects.followUpPlacement",
+      "type": "string",
+      "enum": ["deferred", "epic"],
+      "default": "deferred",
+      "description": "where an epic's follow-up items go: the plan's deferred container, or under the epic itself marked as not blocking its release; contract: skills/build-item/references/deferred-container.md",
+      "since": "6.12.0"
+    },
+    {
       "key": "commitConventions",
       "type": "object",
       "description": "commit message formats",
@@ -1415,6 +1458,34 @@
       "required": true,
       "description": "the question the lens's finder answers",
       "since": "pre-registry"
+    },
+    {
+      "key": "review.mandatoryLenses[].stage",
+      "type": "string",
+      "enum": ["story", "release", "both"],
+      "default": "both",
+      "description": "where the lens runs: the story's own checks, the release pull request's review, or both; a lens is never skipped where the other stage is not sure to run it; contract: skills/ultracode-build/references/mandatory-lenses.md",
+      "since": "6.12.0"
+    },
+    {
+      "key": "review.budget",
+      "type": ["object", "null"],
+      "description": "the team's review budget: once it is spent with a serious finding still open, the review stops and asks the owner, the release held; null or absent: no budget; contract: skills/review/references/review-bar.md",
+      "since": "6.12.0"
+    },
+    {
+      "key": "review.budget.cycles",
+      "type": "integer",
+      "minimum": 1,
+      "description": "the review cycles a run may spend before a still-open serious finding goes to the owner",
+      "since": "6.12.0"
+    },
+    {
+      "key": "review.budget.minutes",
+      "type": "integer",
+      "minimum": 1,
+      "description": "the minutes a review may spend before a still-open serious finding goes to the owner",
+      "since": "6.12.0"
     },
     {
       "key": "release",
@@ -1957,6 +2028,48 @@
       "since": "3.41.0"
     },
     {
+      "key": "publishedData",
+      "type": "object[]",
+      "default": [],
+      "description": "the files this repository's consumers read (an API's schema, a site's data). A change touching one lands only once its test passed on the commit that lands and a notice to its owner is recorded on the item (merge-story's published-data gate); absent or empty: no gate",
+      "since": "6.12.0"
+    },
+    {
+      "key": "publishedData[].name",
+      "type": "string",
+      "required": true,
+      "description": "the declaration's name, unique, 1 to 80 letters, digits, spaces, dots, hyphens or underscores",
+      "since": "6.12.0"
+    },
+    {
+      "key": "publishedData[].paths",
+      "type": "string[]",
+      "required": true,
+      "description": "repository-relative paths: one ending in / is a folder and covers every file under it, any other is that one file; never a pattern",
+      "since": "6.12.0"
+    },
+    {
+      "key": "publishedData[].test",
+      "type": "string",
+      "required": true,
+      "description": "the command, run in the repository's top folder, that proves what consumers see; exit 0 passes",
+      "since": "6.12.0"
+    },
+    {
+      "key": "publishedData[].proves",
+      "type": "string",
+      "required": true,
+      "description": "what the test proves, in plain words, for the notice the owner reads",
+      "since": "6.12.0"
+    },
+    {
+      "key": "publishedData[].owner",
+      "type": "string",
+      "required": true,
+      "description": "the DevStride user (name, username or email) notified on the item before the change lands",
+      "since": "6.12.0"
+    },
+    {
       "key": "activeAgents",
       "type": [
         "object",
@@ -2069,6 +2182,38 @@
       "warnMaximum": 60,
       "description": "minutes between the keeper's beats while the session's process lives; default 5 when the block names a command, 1 for the built-in reporter; a value outside 1 to 60 is ignored with a warning and reads as that default",
       "since": "3.42.0"
+    },
+    {
+      "key": "machineBudget",
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "this machine's capacity budget, obeyed by every session on it (skills/build-item/scripts/machine_budget.py, skills/build-item/references/machine-budget.md): heavy checks wait for a slot, a build loop waits before starting work while the machine has too many agent sessions or too little free memory, and the budget and any waiting reason show on the Agent Fleet. A machine's own machine-budget.json in the plugin's configuration folder, with the same keys, wins key by key and is a budget on its own. Absent or null, with no such file: nothing waits and nothing is reported",
+      "since": "6.12.0"
+    },
+    {
+      "key": "machineBudget.heavyChecks",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000,
+      "description": "heavy checks (the local gate's commands) that run at once on this machine, across every repository and session; the next waits in arrival order and says who holds the slot. Absent: no slot limit",
+      "since": "6.12.0"
+    },
+    {
+      "key": "machineBudget.maxSessions",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000,
+      "description": "live agent sessions on this machine that may start work: the oldest are admitted, a newer build loop waits at its start until one ends. Counted from the session reporter's records, so with session reporting off it holds nothing back. Absent: no session limit",
+      "since": "6.12.0"
+    },
+    {
+      "key": "machineBudget.minFreeMemoryMB",
+      "type": "integer",
+      "minimum": 0,
+      "description": "free memory in MB below which new work (a heavy check, a build loop's start) waits; read on macOS and Linux, never holding anything back where it cannot be read. Absent: no floor",
+      "since": "6.12.0"
     },
     {
       "key": "mergeGuard",
@@ -2467,6 +2612,24 @@
         "checkout",
         "checkin"
       ]
+    },
+    {
+      "key": "launcher",
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "an outside launcher's two commands, run before the build loop claims a ticket and after one lands; the commands come only from this file; null reads as absent; contract: skills/build-item/references/launcher-hooks.md",
+      "since": "6.12.0"
+    },
+    {
+      "key": "launcher.timeoutSeconds",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 540,
+      "default": 60,
+      "description": "how long either launcher command may run before it is stopped (a stopped before-claim command holds the ticket)",
+      "since": "6.12.0"
     },
     {
       "key": "localEnvironment.instanceBoundTo",

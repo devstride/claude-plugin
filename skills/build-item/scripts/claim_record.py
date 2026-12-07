@@ -133,12 +133,17 @@ def record(folder=".", env=None, home=None):
     sid = session_id(env)
     if sid:
         out["session"] = dict({"sessionId": sid}, **({"label": name} if name else {}), machine=machine)
+    branch = git(top, "symbolic-ref", "--short", "-q", "HEAD") if top else None
     out["payload"] = {
         "sessionId": sid,
         "checkout": os.path.basename(top) if top else None,
-        "branch": git(top, "symbolic-ref", "--short", "-q", "HEAD") if top else None,
+        "branch": branch,
         "pluginVersion": plugin_version(),
     }
+    ahead = branch and git(top, "config", "--get", "branch.%s.devstrideBuildAheadOn" % branch)
+    if ahead:  # built ahead on a sibling's branch (build-ahead.py mark)
+        out["payload"]["buildAhead"] = {"on": ahead,
+                                        "from": git(top, "config", "--get", "branch.%s.devstrideBuildAheadFrom" % branch)}
     return out
 
 

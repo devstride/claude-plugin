@@ -7,6 +7,7 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"; SC="$ROOT/skills/setup/scripts/acti
 FAIL=0; ok() { echo "  ok   $1"; }; bad() { echo "  FAIL $1"; FAIL=1; }
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 git -C "$TMP" init -q
+TOP="$(basename "$TMP")"   # claim-record runs in this checkout, so its keys end @<checkout>
 cfg() { mkdir -p "$TMP/.claude"; printf '%s' "$1" > "$TMP/.claude/ds-config.json"; }
 aa() { (cd "$TMP" && python3 "$SC" "$@"); }
 first() { printf '%s' "$1" | head -1; }
@@ -69,13 +70,16 @@ done
 cr() { (cd "$TMP" && env -u CODEX_THREAD_ID CLAUDE_CODE_SESSION_ID="$1" DEVSTRIDE_MACHINE_NAME=box-1 python3 "$SC" claim-record "$2"); }
 cfg '{"activeAgents": {"boardId": "b1", "staleMinutes": 7}}'
 out="$(cr s-abc I44)"
-[ "$(printf '%s' "$out" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["kind"], d["key"], d["payload"]["root"], d["expiryMinutes"], d["machine"], d["purpose"], d["session"]["sessionId"])')" = "agent-root I44/s-abc I44 7 box-1 working under I44 s-abc" ] \
+[ "$(printf '%s' "$out" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["kind"], d["key"], d["payload"]["root"], d["expiryMinutes"], d["machine"], d["purpose"], d["session"]["sessionId"])')" = "agent-root I44/s-abc@$TOP I44 7 box-1 working under I44 s-abc" ] \
   && ok "claim-record names kind, key root/session, payload, expiry from staleMinutes and the machine" || bad "claim-record -> $out"
 printf '%s' "$out" | grep -qi holder && bad "claim-record must never carry a holder" || ok "claim-record carries no holder"
 cfg '{"activeAgents": {}}'
-[ "$(cr s-abc F7 | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["key"], d["expiryMinutes"])')" = "F7/s-abc 20" ] && ok "a workstream root and the default expiry" || bad "claim-record F7"
+[ "$(cr s-abc F7 | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["key"], d["expiryMinutes"])')" = "F7/s-abc@$TOP 20" ] && ok "a workstream root and the default expiry" || bad "claim-record F7"
+git init -q "$TMP/wt 7" && mkdir -p "$TMP/wt 7/.claude" && cp "$TMP/.claude/ds-config.json" "$TMP/wt 7/.claude/"
+[ "$(cd "$TMP/wt 7" && env -u CODEX_THREAD_ID CLAUDE_CODE_SESSION_ID=s-abc DEVSTRIDE_MACHINE_NAME=box-1 python3 "$SC" claim-record I44 | python3 -c 'import json,sys; print(json.load(sys.stdin)["key"])')" = "I44/s-abc@wt-7" ] \
+  && ok "in a checkout the key names it too, so two build loops in one session each hold their own root claim" || bad "checkout key"
 [ "$(cr '' I44)" = "CLAIM NONE (no session id)" ] && ok "no session id: no claim" || bad "no session -> $(cr '' I44)"
-[ "$(cd "$TMP" && env -u CLAUDE_CODE_SESSION_ID CODEX_THREAD_ID=cx-9 DEVSTRIDE_MACHINE_NAME=box-1 python3 "$SC" claim-record I44 | python3 -c 'import json,sys; print(json.load(sys.stdin)["key"])')" = "I44/cx-9" ] && ok "a Codex thread id serves as the session id" || bad "codex session id"
+[ "$(cd "$TMP" && env -u CLAUDE_CODE_SESSION_ID CODEX_THREAD_ID=cx-9 DEVSTRIDE_MACHINE_NAME=box-1 python3 "$SC" claim-record I44 | python3 -c 'import json,sys; print(json.load(sys.stdin)["key"])')" = "I44/cx-9@$TOP" ] && ok "a Codex thread id serves as the session id" || bad "codex session id"
 cfg '{}'; [ "$(cr s-abc I44)" = "CLAIM NONE (activeAgents is not configured)" ] && ok "an absent block claims nothing" || bad "absent claim-record"
 cfg '{"activeAgents": {"staleMinutes": 0}}'; first "$(cr s-abc I44)" | grep -q '^CLAIM NONE (the activeAgents block is not valid' && ok "an invalid block claims nothing" || bad "invalid claim-record"
 for r in 'I1; rm -rf /' '' 'i12' 'https://example.com/I1' 'I12 ' 'I'; do

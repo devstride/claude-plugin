@@ -10,10 +10,13 @@ Every subcommand reads one JSON object on stdin and writes one JSON line on stdo
   match    {"title", "legacyTitles"?: […], "children": [{"number", "title"}…]}
            -> {"container", "all": […], "duplicates": […], "matchedBy": "title"|"legacy"|null,
                "create": bool}
-  members  {"containers": […], "nodes": [{"number", "parentNumber"}…]}
-           -> {"members": […]}
+  members  {"containers": […], "nodes": [{"number", "parentNumber", "description"?}…]}
+           -> {"members": […], "nonBlocking": […]}
+  follow-up {"epic": {"number", "title"}, "placement": "deferred"|"epic",
+             "children": [{"number", "title"}…]}
+           -> {"title", "item", "create", "parent": "container"|"epic", "mark"}
   settle   {"root": {"number", "done"}, "containers": […],
-            "nodes": [{"number", "parentNumber", "leaf", "done"}…]}
+            "nodes": [{"number", "parentNumber", "leaf", "done", "description"?}…]}
            -> {"close": […], "reopen": […], "openDeferred": […], "openValue": […],
                "root": "close"|"reopen"|"keep-open"|"done"}
 
@@ -22,7 +25,17 @@ title matches when, trimmed, inner whitespace collapsed and case ignored, it equ
 legacy title; the legacy set is the built-in "Deferred defects" plus `legacyTitles` (an empty entry
 is skipped), so a configured list can only add to it. The lowest item number is the container; the rest are
 `duplicates`. `members` is every node whose parent chain reaches a listed container, the
-containers included, cycle-safe.
+containers included, cycle-safe, plus every node whose `description` (its HTML, or the `{html}`
+object search_items returns, when the caller read it) carries the non-blocking follow-up mark,
+`<strong>Blocks release:</strong> no`, wherever it sits: such a follow-up stays under its source epic and is treated exactly as deferred work.
+`nonBlocking` lists those marked nodes alone. `containers` may be empty when only marks are asked.
+
+`follow-up` finds an epic's one rolling follow-up item: its title is `Follow-ups: <epic title>`
+(the epic's title trimmed), matched among `children` — the deferred container's direct children
+for placement `deferred` (the default), the epic's own for `epic` — normalised as `match` does,
+the lowest number winning. `item` is that number or null (`create` true). `mark` is the HTML
+paragraph a new item's description starts with under placement `epic`, so `members` treats it as
+deferred work; null under `deferred`, where the container already does.
 
 `settle` decides what closes (the reference's "Closing"). `nodes` are every non-archived
 descendant of the plan root, the root itself left out; `containers` is `match`'s `all` (duplicates
@@ -44,6 +57,7 @@ import re
 import sys
 
 BUILT_IN_LEGACY = "Deferred defects"
+NON_BLOCKING = re.compile(r"<strong>\s*Blocks release:\s*</strong>\s*no\b", re.IGNORECASE)
 
 
 def fail(message):
@@ -109,13 +123,21 @@ def members(request):
         fail("containers must be an array of item numbers")
     if not isinstance(nodes, list):
         fail("nodes must be an array")
-    parent = {}
+    parent, marked = {}, []
     for node in nodes:
         if not isinstance(node, dict) or "parentNumber" not in node:
             fail("every node must be an object with a parentNumber (null at the top)")
-        parent[text(node.get("number"), "a node's number")] = node.get("parentNumber")
+        number = text(node.get("number"), "a node's number")
+        parent[number] = node.get("parentNumber")
+        description = node.get("description")
+        if isinstance(description, dict):  # as search_items returns it: {"html": "<p>…</p>"}
+            description = description.get("html")
+        if description is not None and not isinstance(description, str):
+            fail("node %s: description must be its HTML text, or the {html} object search_items returns" % number)
+        if description and NON_BLOCKING.search(description):
+            marked.append(number)
     roots = set(containers)
-    found = []
+    found = list(marked)
     for number in sorted(parent, key=number_key):
         seen, cursor = set(), number
         while isinstance(cursor, str) and cursor not in seen:
@@ -127,7 +149,32 @@ def members(request):
     for container in containers:
         if container not in parent:
             found.append(container)
-    return {"members": sorted(set(found), key=number_key)}
+    return {"members": sorted(set(found), key=number_key), "nonBlocking": sorted(set(marked), key=number_key)}
+
+
+def follow_up(request):
+    epic = request.get("epic")
+    if not isinstance(epic, dict):
+        fail("epic must be an object with a number and a title")
+    text(epic.get("number"), "epic.number")
+    title = "Follow-ups: " + re.sub(r"\s+", " ", text(epic.get("title"), "epic.title")).strip()
+    placement = request.get("placement", "deferred")
+    if placement not in ("deferred", "epic"):
+        fail("placement must be deferred or epic")
+    children = request.get("children")
+    if not isinstance(children, list):
+        fail("children must be an array")
+    hits = []
+    for child in children:
+        if not isinstance(child, dict) or not isinstance(child.get("title"), str):
+            fail("every child must be an object with a number and a title")
+        number = text(child.get("number"), "a child's number")
+        if norm(child["title"]) == norm(title):
+            hits.append(number)
+    hits.sort(key=number_key)
+    return {"title": title, "item": hits[0] if hits else None, "create": not hits,
+            "parent": "container" if placement == "deferred" else "epic",
+            "mark": "<p><strong>Blocks release:</strong> no</p>" if placement == "epic" else None}
 
 
 def settle(request):
@@ -156,7 +203,8 @@ def settle(request):
     if any(c not in info for c in containers):
         fail("every container must be one of the nodes")
     inside = set(members({"containers": containers, "nodes": [
-        {"number": n, "parentNumber": info[n].get("parentNumber")} for n in info]})["members"]) if containers else set()
+        {"number": n, "parentNumber": info[n].get("parentNumber"), "description": info[n].get("description")}
+        for n in info]})["members"])
 
     # finished(n): n is done, or n is a container node inside the deferred container that will
     # close because everything under it is finished; computed bottom-up, cycle-safe.
@@ -222,9 +270,9 @@ def settle(request):
 
 
 def main():
-    commands = {"match": match, "members": members, "settle": settle}
+    commands = {"match": match, "members": members, "follow-up": follow_up, "settle": settle}
     if len(sys.argv) != 2 or sys.argv[1] not in commands:
-        fail("usage: deferred-container.py match|members|settle < request.json")
+        fail("usage: deferred-container.py match|members|follow-up|settle < request.json")
     try:
         request = json.load(sys.stdin)
     except ValueError as error:

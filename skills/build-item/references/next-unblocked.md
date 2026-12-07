@@ -40,7 +40,8 @@ leaves; else the earlier-dated) wait on the other.
 work, every match of it (duplicates included) and its `members`, found by
 `${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/deferred-container.md` ("Finding it": the
 title `defects.deferredContainerTitle` or a `defects.deferredContainerLegacyTitles` entry,
-membership by its script, never by eye). Those items are tracked, not queued: they are never auto-selected, they never count
+membership by its script, never by eye, each node read with its `description` so a follow-up
+marked not blocking under its epic is excluded too: "Follow-ups"). Those items are tracked, not queued: they are never auto-selected, they never count
 toward a remaining-leaf total, and the container is never a release unit. An item there that the
 USER names explicitly by number is still built, as a one-off.
 

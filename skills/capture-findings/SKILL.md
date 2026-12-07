@@ -28,6 +28,8 @@ release unit's review (`item` is the release unit; only `review` is given).
    <item#>` otherwise, related to the item whose review produced it (the RELEASE UNIT for the epic
    release's review). **Never splice a deferred finding into the chain**, under any profile: the
    container is never selected and never counts (the reference says why).
+   **A finding that blocks nothing** (neither a P1 nor a security finding) with an epic above it
+   goes on that epic's one rolling follow-up item instead (the reference's "Follow-ups").
 3. **Discovered scope → `/devstride:insert-story`**, spliced so selection reaches it.
 4. **A one-off's follow-ups** become their own one-offs (`/devstride:create-story` /
    `/devstride:create-defect`), never `insert-*`; a deferred finding keeps the DEFERRED placement
@@ -41,7 +43,8 @@ composed.
 ## Result
 
 After the verdict and its evidence, one fenced `json` block: `filed` (each item created or
-commented on, with the finding it holds) and `inserted` (each item spliced into the plan).
+commented on, with the finding it holds) and `inserted` (each item spliced into the plan); a finding added to a rolling follow-up is one `filed`
+entry naming that item.
 
 **Step rules.** This step only; verdict first; safe to re-run (a finding whose item exists is
 found, never filed twice); config wins; it starts no subagent and never decides what runs next.

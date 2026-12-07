@@ -46,6 +46,13 @@ is run once through `${CLAUDE_PLUGIN_ROOT}/skills/run-workflow/references/long-c
 the head being checked as its `tree`: never by hand in the background, never with a wait loop of
 your own. Its `EXITED` answer is the result the receipt records. A single spec runs directly.
 
+## The machine's budget
+
+With `machineBudget` set or a machine budget file (`machine_budget.py status` shows a `budget`),
+each configured gate command runs through `machine_budget.py run` (the long-command runner, given
+the command itself, applies it); else directly. Read `${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/machine-budget.md`
+in full before acting on a machine budget.
+
 ## Cited by
 
 - `skills/local-checks/SKILL.md` — the receipt it writes, read in full before the first command.

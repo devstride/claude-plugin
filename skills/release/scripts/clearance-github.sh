@@ -22,7 +22,9 @@
 #   adopt     --yes [--original-stopped]       0 ADOPTED · 2 not stale (or stuck and not confirmed stopped) · 4 nothing to adopt
 #   owed      [--done <item>]... [--clear] [--release <name>] [--pr <n>]
 #                                              0 — the close-out work still owed after a hand-back
-#   identity                                   0 — prints this session's holder; 1 when it has none (needs no gh or git)
+#   identity  [--checkout]                     0 — prints this session's holder (with --checkout: plus @<checkout>,
+#                                              the build loop's, read from the local checkout); 1 when it has none
+#                                              (needs no gh or network)
 #   keeper    (internal)                       the detached heartbeat a claim starts; see below
 #
 # LIVENESS. A clearance is stale when its heartbeat is older than staleMinutes (default 20). A

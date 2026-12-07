@@ -18,7 +18,7 @@ alone. They run at two places in the workflow, one per call.
 ## Verdict
 
 `START: MOVED [<status>] | UNCHANGED | FAILED [<reason>]` for the start step, and
-`COMPLETE: DONE | LANDED | FAILED [<reason>]` for the complete step.
+`COMPLETE: DONE | LANDED | NO CHANGE | FAILED [<reason>]` for the complete step.
 
 ## Steps
 
@@ -29,7 +29,8 @@ alone. They run at two places in the workflow, one per call.
    - `complete@1` → **read `${CLAUDE_PLUGIN_ROOT}/skills/story-lifecycle/references/complete.md` in
      full before acting on the completion**, then do it: the landed status and comment through
      `item-status.py`, the dates (only with the auto-scheduler off), the link to the code, the
-     as-built reconciliation, the claim and ship-intent releases, and the report.
+     as-built reconciliation, the claim and ship-intent releases, and the report; after a build
+     that needed no change, only what complete.md's no-change branch keeps.
    - Any other contract, or none → no verdict line: say this skill carries only `start@1` and
      `complete@1`, and stop.
 2. A non-zero exit of `item-status.py` → `FAILED` with its line: move nothing, post nothing.
@@ -39,7 +40,7 @@ It never starts the plan's Closing or the release auto-start: those belong to th
 ## Result
 
 After the verdict and its evidence, one fenced `json` block. Start: `statusBefore`, `statusAfter`
-(the same when unchanged) and `boardPlaced`. Complete: `status` (`done` or `landed`),
+(the same when unchanged) and `boardPlaced`. Complete: `status` (`done` or `landed`; `done` for no change),
 `statusName`, `startDate`, `dueDate`, `pullRequest`, `asBuilt` (`reconciled`, or
 `shipped as specified`), `claimReleased`, `shipIntentReleased`, `headline` and `body`
 (`complete.md` step 8).

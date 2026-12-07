@@ -31,6 +31,7 @@ is the authority for the contract; the bodies that honour it cite it rather than
 | `name` | Kebab-case lens name. It labels the finder, its findings and the report line. |
 | `paths` | Non-empty array of globs matched against repo-relative paths of the files in the diff under review. Globs are ANCHORED: a pattern is a path pattern, never a bare substring — `**/events/**` matches an `events` directory anywhere, `events` alone matches nothing. |
 | `question` | What the finder must answer for every changed hunk in the matched files. It is the finder's base question, not a hint. |
+| `stage` | Optional: `story`, `release` or `both` (absent: `both`). Where the lens runs — see "Stage" below. Any other value is said once and read as `both`. |
 
 Absent key or `[]`: no mandatory lens; nothing is reported. `setup` never writes entries — a
 repository adds them by hand, because only the repository knows its own risk surface.
@@ -65,6 +66,26 @@ repository adds them by hand, because only the repository knows its own risk sur
   adds its finder to cycle 1 and to every later cycle whose effective scope still touches a
   matched file.
 
+## Stage — run a lens once, where it is most useful
+
+A lens that asks a whole-feature question (how a set of changes behaves together during a rolling
+deploy) is wasted on each small story and belongs on the release; one that asks a per-change
+question is cheapest at the story. `stage` lets the team say which, and a lens is never skipped
+where the other stage is not sure to run it:
+
+- **`release`** — at the story's risk check, skipped only when the story's own path still reaches
+  a merge-boundary review: `reviewMoment` `pr-boundary` (its pull-request review) or
+  `release-deferred` on an integration branch (the epic's release pull request). On any other
+  path (the release train's fast landing, a standalone run) it runs at the story too.
+- **`story`** — at the merge-boundary review, skipped only when every story whose files it
+  matches carries an inherited story ledger that records it ran there; otherwise it runs.
+- **`both`** — runs at both, as before.
+
+A skipped lens is reported `mandatory lens <name>: skipped at this stage (runs at <stage>)`, never
+silently, and is no `lens:<name>` trigger in the risk check's proof. `stage` never touches the
+immediate-risk floors: sign-in, migration, irreversible-state and deployed-contract changes get
+their focused verifier at the story, whatever any lens says.
+
 ## Why a forced lens, and not a lesson or a bigger ceiling
 
 A lesson is an advisory hypothesis handed to whichever finders happen to run; under a narrow
@@ -80,6 +101,6 @@ Both were found downstream, after the story's own review had passed at full brea
 
 - `skills/risk-check/references/story-risk-check.md` — the immediate risk floor.
 - `skills/ultracode-build/references/review-fanout.md` — task-sized breadth and the lens list.
-- `skills/review/SKILL.md` — step 1, the Claude and local-engine launches.
+- `skills/review/SKILL.md` — step 1, the Claude and local-engine launches, and a lens's stage.
 - `skills/doctor/SKILL.md` — section 6, review roster.
 - `skills/setup/references/config-defaults.md` — the key's default and worked example.

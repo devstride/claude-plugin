@@ -18,7 +18,7 @@ claim, which the server turns into the tag).
       -> {"change": bool, "added": […], "before": […], "after": […]}  (existing order kept)
   claim-record <root> [--config <path>]
       -> the plan claim to send with claim_work, as JSON: {"kind": "agent-root", "key":
-         "<root>/<session id>", "purpose", "payload": {"root"}, "expiryMinutes" (staleMinutes),
+         "<root>/<session id>@<checkout>" (no "@<checkout>" outside a git checkout), "purpose", "payload": {"root"}, "expiryMinutes" (staleMinutes),
          "machine", "session": {"sessionId"}, "sessionName"?}; or the line CLAIM NONE (<reason>) when the block is off or
          the session has no id. A root that is not ^[IF][0-9]+$ exits 2. The holder is never
          written here: it is passed to claim_work directly.
@@ -236,7 +236,9 @@ def cmd_claim_record(args):
     if not isinstance(session, str) or not session.strip():
         print("CLAIM NONE (no session id)")
         return 0
-    out = {"kind": CLAIM_KIND, "key": "%s/%s" % (root, session.strip()),
+    # one claim per build loop: loops side by side in one session each lease their own checkout
+    checkout = re.sub(r"[^A-Za-z0-9._-]+", "-", (found.get("payload") or {}).get("checkout") or "").strip("-")[:64]
+    out = {"kind": CLAIM_KIND, "key": "%s/%s%s" % (root, session.strip(), "@" + checkout if checkout else ""),
            "purpose": "working under %s" % root, "payload": {"root": root},
            "expiryMinutes": effective(block)["staleMinutes"], "machine": found.get("machine"),
            # the session's id travels on the claim too, so the server ties it to the session

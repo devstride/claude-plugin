@@ -114,6 +114,39 @@ PY
 then ok "(1c) pluginSource: github, devstride and other are sent as they are; missing, an address or anything else is left out"
 else bad "(1c) pluginSource"; fi
 
+# (1d) the machine's budget: its snapshot and the session's waiting reason, each only when there is one
+mkdir -p "$WORK/budget-repo/.claude" "$XDG_CACHE_HOME/devstride-plugin/machine-budget/waiting"
+printf '{"machineBudget": {"heavyChecks": 1, "maxSessions": 4, "minFreeMemoryMB": 2048}}\n' > "$WORK/budget-repo/.claude/ds-config.json"
+if python3 -B - "$ROOT" "$WORK/budget-repo" "$XDG_CACHE_HOME/devstride-plugin/machine-budget/waiting" <<'PY'
+import importlib.util, json, os, sys
+root, repo, waiting = sys.argv[1:4]
+spec = importlib.util.spec_from_file_location("presence_report", os.path.join(root, "hooks", "presence-report.py"))
+report = importlib.util.module_from_spec(spec); spec.loader.exec_module(report)
+def keep(sid, reason, pid):
+    with open(os.path.join(waiting, sid + ".json"), "w") as handle:
+        json.dump({"reason": reason, "since": 1, "pid": pid}, handle)
+    os.chmod(os.path.join(waiting, sid + ".json"), 0o600)
+base = {"PRESENCE_EVENT": "beat", "PRESENCE_SESSION_ID": "s-w", "PRESENCE_STATE": "working", "PRESENCE_CHECKOUT": repo,
+        "XDG_CACHE_HOME": os.environ["XDG_CACHE_HOME"], "XDG_CONFIG_HOME": os.environ["XDG_CONFIG_HOME"]}
+keep("s-w", "heavy-check slot held by alpha\t(repo) since 9:14 AM CST" + "x" * 300, os.getpid())
+got = report.body_from(base)
+assert got["machineBudget"] == {"heavyChecks": 1, "maxSessions": 4, "minFreeMemoryMB": 2048, "running": 0, "waiting": 0,
+                                "expectedWaitSeconds": 0}, got
+assert got["waiting"].startswith("heavy-check slot held by alpha (repo) since 9:14 AM CST") and len(got["waiting"]) == 100, got  # half the server's 200 UTF-16 units: every character fits in two
+end = report.body_from(dict(base, PRESENCE_EVENT="end"))
+assert "machineBudget" not in end and "waiting" not in end, end
+keep("s-w", "free memory 812 MB is below this machine's floor of 2048 MB", 999999)   # its process is gone
+assert "waiting" not in report.body_from(base), "a reason whose process ended is not sent"
+assert "machineBudget" not in report.body_from(dict(base, PRESENCE_CHECKOUT=os.path.dirname(repo)))
+def broken(*args):
+    raise RuntimeError("unreadable")
+report.machine_budget.snapshot = broken
+plain = report.body_from(base)
+assert "machineBudget" not in plain and "waiting" not in plain and plain["sessionId"] == "s-w", plain
+PY
+then ok "(1d) machine budget: the snapshot and the waiting reason (cleaned, cut to 200) go on a start or beat, never an end; a reason whose process ended, no budget, or any error sends neither"
+else bad "(1d) machine budget"; fi
+
 # (2) a report: one call with exactly the body, no output; nothing to send is exit 0 and no call
 key
 report PRESENCE_EVENT=start PRESENCE_SESSION_ID=r2 PRESENCE_STATE=starting PRESENCE_MACHINE=m9 PRESENCE_AT=1700000000000; A="$RC:$OUT:$(lines):$(last keys)"

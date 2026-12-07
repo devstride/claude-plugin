@@ -5,8 +5,8 @@ load: contract
 
 Read by `build-item` and `run-workflow` at the point where they call `workflow.py start`. It asks
 DevStride which workflow the organization published for this item, so that its own workflow runs
-instead of the built-in one. **A failed fetch never stops the run**: the built-in workflow runs
-exactly as it would have.
+instead of the built-in one. **A failed fetch stops the run only when the organization requires
+its workflow** (Required, below); otherwise the built-in workflow runs exactly as it would have.
 
 The fetch is on by default for every install connected to DevStride, with nothing to set up. The
 one switch that turns it off is the one that turns the run history off: `workflows` set to `null`
@@ -40,6 +40,33 @@ It pins the definition it chose for the whole run: `next`, `done`, `status` and 
 that copy, and a second `start` for a run under way keeps it, so a workflow published or archived
 meanwhile changes only the next run. `status` names the workflow (`workflow`) and where it came
 from (`source`, for example `built-in (DevStride unavailable)`).
+
+## Required
+
+A person can mark one of the organization's workflows **required** on its page in DevStride. The
+answer then names it as `required` when it applies to the item, and lists every required workflow
+as `requiredWorkflows`. `start` refuses with `workflow-required`, before anything is written and
+before any branch exists, whenever the run would otherwise put the built-in workflow in its place:
+
+- the answer names a required workflow this plugin cannot use (not served, incomplete, failed its
+  integrity check, needs a newer plugin, not runnable here);
+- the fetch failed (`ABSENT`, `FORBIDDEN`, `UNREACHABLE` or `ERROR`) and the last answer for this
+  repository on this machine listed a required workflow. The runner keeps that list per repository
+  in its state folder and replaces it with each answer's list; an answer with no list (an older
+  DevStride) leaves it as it was.
+
+A fetch switched off (no `fetched` at all) is never stopped. Say the refusal's line as it is: it
+names the workflow, the reason and what to fix, and the item is started again once the cause is
+fixed. Nothing else in the run changes.
+
+## A workflow that adds steps to a built-in one
+
+An organization's workflow can add steps to a built-in one instead of copying it. DevStride then
+serves the built-in as it ships now, with the added steps in their places, as an ordinary
+definition. When an added step has lost its place (the built-in step beside it is gone), the
+answer carries `layerConflict` and no definition, and `start` refuses with
+`workflow-layer-conflict` before anything is written, required or not. Say the line as it is: a
+person moves the step in the workflow editor and publishes, then the item is started again.
 
 ## A step that runs a skill file from the repository
 

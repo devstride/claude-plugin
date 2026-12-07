@@ -15,7 +15,8 @@ own CLI, a script) runs this file, never a copy.
 1. Read the item (`statusId`; its board's `statusCollectionId` via `get_board`, else its team's)
    and `get_workspace_context` (`statuses`, `statusCollections`).
 2. Pipe one JSON request into `decide`:
-   - `event`: `start` or `landed`;
+   - `event`: `start`, `landed`, or `no-change` (investigated, nothing needed changing: Done, with
+     `noChange` `{conclusion, evidence?, checks?}` as the comment's record);
    - `item`: `{number, statusId, statusCollectionId?}` (no board and no team → omit: the default);
    - `workspace`: `{statuses, statusCollections}` as read;
    - `target` (landed only): `{kind, branch, sha?, pullRequest?, releaseUnit?, releaseTarget?}`, where

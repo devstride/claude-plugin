@@ -38,6 +38,9 @@ request, which would spend a CI run.
   4) → its owning item, else the untracked-deferral list; any other → dismissed, with its rationale
   in `mergeBody` (with the risk check's dismissed findings), which the fast merge puts in its
   merge-commit body.
+- **The one list on the item**: once settled, post `review-bar.py triage`'s `html` as one comment
+  on the story's item (`skills/review/references/review-bar.md`, The one list); unchanged since
+  the last one posted → nothing.
 - **No PR, no draft, no cloud request, no CI poll** — an absent check is neither pending nor
   skipped. Never open a PR "for the record".
 - A fix changes the tree: report it, and leave the rest to the runner, which issues the local

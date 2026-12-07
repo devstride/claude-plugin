@@ -488,7 +488,8 @@ N2. Resolution order, every skill, first match wins, ANNOUNCED with its source: 
     shipped default (`standard` through 3.48.0).
 N3. The marker is read with `get_item(view: 'full')` — the summary projection omits `description`,
     so a summary read finds no marker and silently falls through to the config default.
-N4. Floors no profile removes: one bounded self-check + green exact-tree gate on every story;
+N4. Floors no profile removes: one bounded self-check + green exact-tree gate on every story that
+    lands a change (a proven no-change ending lands nothing, so has none);
     focused `opus`/`xhigh` verification for auth, migration, irreversible-state and deployed
     contracts (decided from the DIFF, not the plan theme); the full configured roster at the
     direct/release merge boundary; CI only after review and pre-ship checks.

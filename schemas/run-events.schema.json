@@ -71,7 +71,8 @@
             "properties": { "state": { "type": "string" }, "version": { "type": ["string", "null"] }, "hash": { "type": ["string", "null"] } }
           }
         },
-        "library": { "type": "object", "additionalProperties": { "enum": ["hit", "miss", "unusable"] } }
+        "library": { "type": "object", "additionalProperties": { "enum": ["hit", "miss", "unusable"] } },
+        "noChange": { "description": "Per step answering a no-change verdict: whether the branch held a change since its base.", "type": "object", "additionalProperties": { "enum": ["none", "changed", "unreadable"] } }
       }
     },
     "ran": {
@@ -204,7 +205,7 @@
       "properties": {
         "command": { "$ref": "#/$defs/command" },
         "observed": { "$ref": "#/$defs/observed" },
-        "decision": { "enum": ["off", "skipped-by-condition", "decided-from-config", "payload-missing", "skill-unusable"] },
+        "decision": { "enum": ["off", "skipped-by-condition", "no-change", "decided-from-config", "payload-missing", "skill-unusable"] },
         "verdictLine": { "$ref": "#/$defs/line" },
         "configRule": { "type": ["integer", "null"], "minimum": 0 },
         "evidence": { "$ref": "#/$defs/evidence" },

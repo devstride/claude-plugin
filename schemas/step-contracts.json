@@ -197,6 +197,13 @@
             "detail": "optional",
             "class": "stop",
             "detailName": "reason"
+          },
+          {
+            "value": "NO CHANGE",
+            "detail": "required",
+            "class": "continue",
+            "detailName": "conclusion",
+            "noChange": true
           }
         ]
       },
@@ -215,7 +222,10 @@
           "untrackedDeferrals": "array",
           "dismissed": "array",
           "scopeLine": "string",
-          "head": "string"
+          "head": "string",
+          "conclusion": "string|null",
+          "evidence": "array",
+          "checks": "array"
         }
       },
       "proof": {
@@ -603,6 +613,11 @@
             "detail": "none",
             "class": "continue",
             "recordsOutcome": "landed"
+          },
+          {
+            "value": "NO CHANGE",
+            "detail": "none",
+            "class": "continue"
           },
           {
             "value": "FAILED",

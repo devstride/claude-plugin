@@ -51,7 +51,8 @@ OUT="$(run tick)"; [ "$(launches)" = 0 ] && case "$OUT" in *"$ONE: SKIP"*"$TWO: 
   && ok "(7) SKIP from the check starts nothing, and every repository is checked" || bad "(7) $(launches) $OUT"
 answer one SHADOW "acme/widgets@a:shadow"; OUT="$(run tick)"
 [ "$(launches)" = 0 ] && [ "$(field "$ONE" 'r["verdict"]')" = SHADOW ] && ok "(8) SHADOW is recorded and starts nothing" || bad "(8) $OUT"
-answer one START "acme/widgets@a"; OUT="$(run tick)"; sleep 0.3
+answer one START "acme/widgets@a"; OUT="$(run tick)"
+for _ in $(seq 1 50); do [ "$(launches)" -ge 1 ] && break; sleep 0.1; done  # the launched session records itself; a busy machine is slower than 0.3 s
 [ "$(launches)" = 1 ] && [ "$(head -1 "$WORK/launches")" = "$ONE" ] && [ "$(field "$ONE" 'r["tries"]["count"]')" = 1 ] \
   && case "$OUT" in *"started a release session (process "*"for acme/widgets@a"*) true ;; *) false ;; esac \
   && ok "(9) START starts one session in the repository, and records it" || bad "(9) $(launches) $OUT"

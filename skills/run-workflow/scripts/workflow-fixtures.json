@@ -1107,7 +1107,7 @@
        "complete@1",
        "verdict",
        "values",
-       2,
+       3,
        "recordsOutcome"
       ],
       "value": "landed"
@@ -3962,6 +3962,13 @@
    "detail": "some detail"
   },
   {
+   "contract": "build@1",
+   "output": "BUILD: NO CHANGE the export already lists archived items\n",
+   "class": "continue",
+   "value": "NO CHANGE",
+   "detail": "the export already lists archived items"
+  },
+  {
    "contract": "risk-check@1",
    "output": "RISK CHECK: CLEAR\n",
    "class": "continue",
@@ -4134,6 +4141,13 @@
    "output": "COMPLETE: LANDED\n",
    "class": "continue",
    "value": "LANDED",
+   "detail": ""
+  },
+  {
+   "contract": "complete@1",
+   "output": "COMPLETE: NO CHANGE\n",
+   "class": "continue",
+   "value": "NO CHANGE",
    "detail": ""
   },
   {
@@ -7140,6 +7154,12 @@
    "output": "CHECKPOINT: DONE by me\n",
    "class": null,
    "why": "a done checkpoint carries no detail"
+  },
+  {
+   "contract": "build@1",
+   "output": "BUILD: NO CHANGE\n",
+   "class": null,
+   "why": "a conclusion left out"
   }
  ],
  "proofs": [

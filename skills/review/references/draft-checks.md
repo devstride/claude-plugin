@@ -35,8 +35,10 @@ GitHub Actions run; a commit status's description and link otherwise).
 - **A secret scan**: a P1 security finding, fixed now (the secret comes out of the change). It
   was pushed, so tell the person who owns that credential to rotate it: that is theirs, never this
   run's.
-- **A static security scan**: a security finding; verify it, then fix or dismiss with a posted
-  rationale. Security is material, so a confirmed one is fixed in this cycle.
+- **A static security scan**: a security finding; verify it, then fix, capture or dismiss it with
+  a posted rationale by step 4's bar: security is material, so a likely one is fixed in this
+  cycle; an unlikely one is fixed where the profile's `fixFloor` reaches it, else captured as
+  worth filing.
 - **Any other check that runs on drafts**: a finding like a red CI run: a flaky or infrastructure
   failure is rerun as invariant I4 bounds it, a real one is reproduced and fixed.
 

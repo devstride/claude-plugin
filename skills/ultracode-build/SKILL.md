@@ -19,7 +19,7 @@ standard review-moment: release-deferred`): $ARGUMENTS
 
 ## Verdict
 
-`BUILD: READY | NEEDS DECISION <question> | BLOCKED [<reason>]`
+`BUILD: READY | NEEDS DECISION <question> | BLOCKED [<reason>] | NO CHANGE <conclusion>`
 
 ## Hard floors
 
@@ -65,6 +65,13 @@ name as `phase` (`${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/story-claim
 base branch, or a run started again on a built branch): read them against the spec, build nothing
 twice, and answer `BUILD: READY` with the result for the branch as it stands (its `head`; the
 lists empty unless the reading finds something). A gap the reading finds is built as usual.
+
+**No change needed.** When the item asks a question or for an investigation, and the investigation
+shows nothing should change, answer `BUILD: NO CHANGE <conclusion>` with nothing committed that differs from
+the base (uncommitted edits are discarded, never left): the runner checks the committed difference, then skips the risk check, local checks, review and
+merge, and the completion closes the item with the conclusion. An item whose description calls for
+a change is never answered this way: build it, or stop (`NEEDS DECISION`, `BLOCKED`). Its result
+adds `conclusion`, `evidence` (what showed it, one sentence each) and `checks` (what was run).
 
 ## 1. UNDERSTAND
 

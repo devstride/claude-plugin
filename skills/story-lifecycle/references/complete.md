@@ -3,7 +3,8 @@ load: contract
 ---
 # Complete — record on the item what landed, where and when
 
-`story-lifecycle`'s `complete@1` step, run once the merge step answered `LANDED`. Every part
+`story-lifecycle`'s `complete@1` step, run once the merge step answered `LANDED`, or once the
+build ended as no change needed (the merge skipped: the no-change branch of step 1). Every part
 skips what is already done, so a re-run after a stop finishes only what is missing; a `FAILED`
 stops the run.
 
@@ -21,6 +22,11 @@ stops the run.
      gives the merged status and the comment "merged to the release train <name> (<pull request
      link, or merge SHA>); ships with the next release". `release` marks it Done when the train's
      pull request reaches `baseBranch`.
+   - **No change needed** (the build answered `NO CHANGE`, so nothing merged: the payload's
+     `merge` is empty): `event: no-change` with `noChange` = the build's `conclusion`, `evidence`
+     and `checks`, and no `target`; the item is Done with that record as its comment
+     (`COMPLETE: NO CHANGE`). Skip steps 2 to 5: there are no dates to the merge, nothing to
+     quote, no code to point at and nothing built to reconcile.
    - Exit 2 or 1 → move nothing, post nothing, `COMPLETE: FAILED` with its `item-status:` line.
 2. **Dates, only with the auto-scheduler OFF.** Apply
    `${CLAUDE_PLUGIN_ROOT}/skills/rationalize-gantt/references/auto-scheduler-off.md` before the date

@@ -369,6 +369,110 @@ rc, answer, _, err = start(definition=repo_definition("check.md"), cwd=plain, co
 check("no-repository: outside git the step fails with the fixed verdict", rc == 0 and answer["action"] == "stopped" and "not a git repository" in answer["reason"], (rc, err, answer))
 check("no case ever executed the file", not os.path.exists(MARKER))
 
+# --- a required workflow: stop before anything is written, never fall back ---------------------
+print("required")
+MEMORY = os.path.join(WORK, "cache/devstride-plugin/workflows", ".required-workflows.json")
+
+
+def state_of(sid):
+    return os.path.join(WORK, "cache/devstride-plugin/workflows", "%s.%s.json" % (sid, FIX["context"]["item"]))
+
+
+def required_answer(case, required=True, listed=None):
+    answer_in = copy.deepcopy(case["answer"])
+    match = answer_in["match"]
+    ref = {"workflowId": match["workflowId"], "name": match["name"]} if match else {"workflowId": "team-build", "name": "Team build"}
+    answer_in["required"] = ref if required else None
+    answer_in["requiredWorkflows"] = [ref] if listed is None else listed
+    return answer_in, ref
+
+
+for case in FIX["answers"]:
+    reason = case["expect"]["fallbackReason"]
+    if reason in (None, "no-match"):
+        continue
+    sid = session()
+    answer_in, ref = required_answer(case)
+    rc, answer, out, err = start(answer_in, session_id=sid)
+    check("required, %s: refused before any state, naming the workflow and why" % case["name"],
+          rc == 2 and err.startswith("workflow: workflow-required: ") and json.dumps(ref["name"]) in err
+          and "Nothing was changed" in err and "start the item again" in err and "\n" not in err.strip()
+          and not os.path.exists(state_of(sid)), (rc, err))
+    if reason == "plugin-too-old":
+        check("... a plugin too old names the version it needs", "needs plugin 10.0.0 or newer" in err, err)
+
+damaged = dict(FIX["answers"][0], answer=dict(FIX["answers"][0]["answer"]))
+sid = session()
+answer_in, ref = required_answer(damaged)
+rc, _, _, err = start(answer_in, session_id=sid)
+check("required but not served (match null): refused, DevStride could not serve it",
+      rc == 2 and "cannot use it: DevStride could not serve its definition" in err and not os.path.exists(state_of(sid)), (rc, err))
+
+good = [c for c in FIX["answers"] if c["expect"]["fallbackReason"] is None][0]
+answer_in, ref = required_answer(good)
+rc, answer, _, err = start(answer_in)
+check("required and loadable: the organization's workflow runs", rc == 0 and answer["definitionSource"] == "organization", (rc, err))
+remembered = json.load(open(MEMORY))
+check("... and this repository's required workflows are remembered on this machine",
+      remembered == {"-": {"workflows": [ref]}}, remembered)
+
+for code in ("UNREACHABLE", "ERROR", "FORBIDDEN", "ABSENT"):
+    sid = session()
+    rc, _, _, err = start({"error": code}, session_id=sid)
+    check("remembered as required, %s: refused, naming the workflow and the code" % code,
+          rc == 2 and err.startswith("workflow: workflow-required: ") and json.dumps(ref["name"]) in err
+          and "(%s)" % code in err and "once DevStride can be reached" in err and not os.path.exists(state_of(sid)), (rc, err))
+rc, answer, _, err = start()
+check("a fetch switched off (no fetched) is never stopped", rc == 0 and answer["definitionSource"] == "builtin", (rc, err))
+
+old = 30 * 24 * 3600
+os.utime(MEMORY, (os.path.getmtime(MEMORY) - old, os.path.getmtime(MEMORY) - old))
+start()  # a start prunes old files
+rc, _, _, err = start({"error": "UNREACHABLE"})
+check("the memory is never pruned by age", rc == 2 and "workflow-required" in err and os.path.exists(MEMORY), (rc, err))
+
+other = os.path.join(WORK, "other-repo")
+os.makedirs(other)
+git(other, "init", "-q")
+git(other, "remote", "add", "origin", "https://github.com/acme/other.git")
+rc, answer, _, err = start({"error": "UNREACHABLE"}, cwd=other, context=dict(FIX["context"], cwd=other))
+check("the memory is per repository: another repository still falls back", rc == 0 and answer["definitionSource"] == "builtin", (rc, err))
+
+older, _ = required_answer(good)
+del older["requiredWorkflows"]
+start(older)
+check("an answer from an older tracker (no list) leaves the memory as it was", json.load(open(MEMORY)) == {"-": {"workflows": [ref]}})
+cleared, _ = required_answer(FIX["answers"][0], required=False, listed=[])
+rc, answer, _, err = start(cleared)
+check("an answer listing none clears this repository's entry", rc == 0 and json.load(open(MEMORY)) == {}, (rc, err))
+rc, answer, _, err = start({"error": "UNREACHABLE"})
+check("... after which an unreachable fetch falls back again, silently",
+      rc == 0 and answer["definitionSource"] == "builtin" and answer["notice"] is None, (rc, err))
+not_required, _ = required_answer(FIX["answers"][2], required=False, listed=[{"workflowId": "x", "name": "Other"}])
+rc, answer, _, err = start(not_required)
+check("a fallback for a workflow that is not required still runs the built-in", rc == 0 and answer["definitionSource"] == "builtin", (rc, err))
+
+# --- a layer whose added step lost its place: stop, required or not --------------------------------
+print("layer conflict")
+conflicted = copy.deepcopy(good["answer"])
+conflicted["match"].pop("definition", None)
+conflicted["layerConflict"] = {"workflowId": conflicted["match"]["workflowId"], "name": "Team build", "steps": [
+    {"stepId": "data-check", "message": 'This step was placed after the step "review", which the built-in workflow no longer has.'}]}
+sid = session()
+rc, _, _, err = start(conflicted, session_id=sid)
+check("a layer conflict refuses before any state, naming the workflow, the step and what to do",
+      rc == 2 and err.startswith("workflow: workflow-layer-conflict: ") and '"Team build"' in err and '"data-check"' in err
+      and '"review"' in err and "Nothing was changed" in err and "workflow editor" in err and "\n" not in err.strip()
+      and not os.path.exists(state_of(sid)), (rc, err))
+required_conflict, ref = required_answer(dict(good, answer=conflicted))
+rc, _, _, err = start(required_conflict)
+check("a required workflow with a layer conflict: refused as the conflict, with its one fix",
+      rc == 2 and err.startswith("workflow: workflow-layer-conflict: ") and "workflow editor" in err, (rc, err))
+calm = copy.deepcopy(good["answer"])
+calm["layerConflict"] = None
+rc, answer, _, err = start(calm)
+check("no conflict (null): the organization's workflow runs", rc == 0 and answer["definitionSource"] == "organization", (rc, err))
+
 print("%d checks" % count[0])
 sys.exit(failed[0])
 PY

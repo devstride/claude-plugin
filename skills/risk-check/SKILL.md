@@ -28,12 +28,13 @@ compaction): config's `conventionsDoc` (binding) and `lessonsDoc` (fallback
    excluded. `previousProof` set → only the story's own change since its `head`, floors included,
    never upstream work ("Screened again"). No `reviewMoment` (a standalone run) → check anyway,
    reporting the missing caller context; never assume a full review followed.
-2. Every story: the main agent's own self-check.
+2. Every story: the main agent's self-check.
 3. The DIFF decides, every profile: sign-in or authorization, a migration or irreversible
-   state change, or a deployed-runtime contract → focused verifiers (at most two, grouped by
-   boundary); each matching `review.mandatoryLenses` entry → its own verifier, routine diff too.
-4. A configured `review.localAssistCommand` may add one read-only, advisory call.
-5. Fix every verified P1 or serious P2 and re-verify with the cumulative ledger, no numeric cap;
+   state change, or a deployed-runtime contract → focused verifiers (at most two); each matching
+   `review.mandatoryLenses` entry (by its `stage`) → its own verifier, routine diff too.
+4. `review.localAssistCommand` may add one read-only, advisory call.
+5. Fix every verified P1 or serious P2 and re-verify with the cumulative ledger, no numeric cap
+   (`review.budget` aside);
    then the profile's `fixFloor` (`settings.fixFloor` adds to it). A stall → `BLOCKED`.
 6. Nothing unaccounted for: each unfixed finding deferred with a home, untracked, or dismissed
    with its reason.

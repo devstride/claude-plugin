@@ -3224,6 +3224,224 @@
      "expect": "finished"
     }
    ]
+  },
+  {
+   "name": "no-change-ending",
+   "readme": "A build that finds nothing needs changing, on a branch with no change: the risk check, local checks, review and merge are skipped, and the completion closes the item.",
+   "workflow": "build.json",
+   "context": {
+    "item": "I123",
+    "goal": "Add the export button",
+    "profile": {
+     "name": "extended",
+     "source": "config"
+    },
+    "workingBase": "main",
+    "oneOff": false,
+    "route": "epic-release",
+    "releaseUnit": "I120",
+    "reviewMoment": "release-deferred",
+    "branchSlug": "export-button",
+    "mode": "named"
+   },
+   "commands": [
+    {
+     "command": "start",
+     "expect": "run"
+    },
+    {
+     "command": "done",
+     "step": "claim"
+    },
+    {
+     "command": "done",
+     "step": "start"
+    },
+    {
+     "command": "done",
+     "step": "branch"
+    },
+    {
+     "command": "done",
+     "step": "build",
+     "output": "BUILD: NO CHANGE the export already lists archived items\nthe export query has no archived filter\n```json\n{\n \"deferrals\": [],\n \"deviations\": [],\n \"untrackedDeferrals\": [],\n \"dismissed\": [],\n \"scopeLine\": \"investigated only: nothing to build\",\n \"head\": \"{head}\",\n \"conclusion\": \"the export already lists archived items\",\n \"evidence\": [\n  \"the export query has no archived filter\"\n ],\n \"checks\": [\n  \"the export tests pass\"\n ]\n}\n```\n",
+     "before": [
+      {
+       "git": [
+        "reset",
+        "-q",
+        "--hard",
+        "main"
+       ]
+      }
+     ]
+    },
+    {
+     "command": "done",
+     "step": "complete",
+     "output": "COMPLETE: NO CHANGE\n```json\n{\n \"status\": \"done\",\n \"statusName\": \"Done\",\n \"startDate\": null,\n \"dueDate\": null,\n \"pullRequest\": null,\n \"asBuilt\": \"shipped as specified\",\n \"claimReleased\": true,\n \"shipIntentReleased\": true,\n \"headline\": \"Archived items were already in board exports\",\n \"body\": \"Nothing changed for people: exports already list archived items.\\nThe question was investigated and closed with its evidence.\"\n}\n```\n"
+    },
+    {
+     "command": "done",
+     "step": "capture"
+    },
+    {
+     "command": "done",
+     "step": "sync",
+     "expect": "finished"
+    }
+   ]
+  },
+  {
+   "name": "no-change-with-change-refused",
+   "readme": "A no-change verdict on a branch that holds a change is refused: the change goes through every step like any other.",
+   "workflow": "build.json",
+   "context": {
+    "item": "I123",
+    "goal": "Add the export button",
+    "profile": {
+     "name": "extended",
+     "source": "config"
+    },
+    "workingBase": "main",
+    "oneOff": false,
+    "route": "epic-release",
+    "releaseUnit": "I120",
+    "reviewMoment": "release-deferred",
+    "branchSlug": "export-button",
+    "mode": "named"
+   },
+   "commands": [
+    {
+     "command": "start",
+     "expect": "run"
+    },
+    {
+     "command": "done",
+     "step": "claim"
+    },
+    {
+     "command": "done",
+     "step": "start"
+    },
+    {
+     "command": "done",
+     "step": "branch"
+    },
+    {
+     "command": "done",
+     "step": "build",
+     "output": "BUILD: NO CHANGE the export already lists archived items\nthe export query has no archived filter\n```json\n{\n \"deferrals\": [],\n \"deviations\": [],\n \"untrackedDeferrals\": [],\n \"dismissed\": [],\n \"scopeLine\": \"investigated only: nothing to build\",\n \"head\": \"{head}\",\n \"conclusion\": \"the export already lists archived items\",\n \"evidence\": [\n  \"the export query has no archived filter\"\n ],\n \"checks\": [\n  \"the export tests pass\"\n ]\n}\n```\n",
+     "expect": "stopped"
+    }
+   ]
+  },
+  {
+   "name": "no-change-then-a-commit-stops",
+   "readme": "A step after an accepted no-change build commits a change: the run stops at the next step it would have skipped, rather than closing the item with the change left unlanded.",
+   "workflow": "build.json",
+   "context": {
+    "item": "I123",
+    "goal": "Add the export button",
+    "profile": {
+     "name": "extended",
+     "source": "config"
+    },
+    "workingBase": "main",
+    "oneOff": false,
+    "route": "epic-release",
+    "releaseUnit": "I120",
+    "reviewMoment": "release-deferred",
+    "branchSlug": "export-button",
+    "mode": "named"
+   },
+   "edits": [
+    {
+     "after": "build",
+     "add": {
+      "id": "changelog",
+      "name": "Update the changelog",
+      "summary": "Adds a changelog line.",
+      "contract": "custom@1",
+      "kind": "step",
+      "run": {
+       "source": "repo",
+       "ref": ".claude/skills/changelog.md",
+       "version": null
+      },
+      "when": {
+       "mode": "always",
+       "condition": null
+      },
+      "onFail": "stop"
+     }
+    }
+   ],
+   "before": [
+    {
+     "git": [
+      "checkout",
+      "-q",
+      "main"
+     ]
+    },
+    {
+     "write": ".claude/skills/changelog.md",
+     "text": "---\nname: changelog\n---\nAdd a changelog line.\n"
+    },
+    {
+     "git": [
+      "checkout",
+      "-q",
+      "feature"
+     ]
+    }
+   ],
+   "commands": [
+    {
+     "command": "start",
+     "expect": "run"
+    },
+    {
+     "command": "done",
+     "step": "claim"
+    },
+    {
+     "command": "done",
+     "step": "start"
+    },
+    {
+     "command": "done",
+     "step": "branch"
+    },
+    {
+     "command": "done",
+     "step": "build",
+     "output": "BUILD: NO CHANGE the export already lists archived items\nthe export query has no archived filter\n```json\n{\n \"deferrals\": [],\n \"deviations\": [],\n \"untrackedDeferrals\": [],\n \"dismissed\": [],\n \"scopeLine\": \"investigated only: nothing to build\",\n \"head\": \"{head}\",\n \"conclusion\": \"the export already lists archived items\",\n \"evidence\": [\n  \"the export query has no archived filter\"\n ],\n \"checks\": [\n  \"the export tests pass\"\n ]\n}\n```\n",
+     "before": [
+      {
+       "git": [
+        "reset",
+        "-q",
+        "--hard",
+        "main"
+       ]
+      }
+     ]
+    },
+    {
+     "command": "done",
+     "step": "changelog",
+     "output": "STEP: PASS\n",
+     "before": [
+      {
+       "write": "export-notes.txt",
+       "text": "a real change\n"
+      }
+     ],
+     "expect": "stopped"
+    }
+   ]
   }
  ]
 }

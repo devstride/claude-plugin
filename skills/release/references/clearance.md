@@ -56,7 +56,7 @@ parses further.
 | `release [--force] [--owed <item>]… [--step-aside]` | `RELEASED <branch>`, or `CLEAR (nothing to release)`; with `--owed`, a second line `Close-out owed: <items>`; with `--step-aside`, `RELEASED <branch> (stepped aside)` | `4` NOT HOLDER (`--force` releases anyway, prints the record first, and is the owner's command) · `1` `--step-aside` with `--owed` or `--force` |
 | `adopt --yes [--original-stopped]` | `ADOPTED <branch> #<pr>` then `Resume: branch …, pull request …, phase …` | `2` not stale (nothing to adopt), or STUCK and still alive without `--original-stopped` · `4` nothing held |
 | `owed [--done <item>]… [--clear] [--release <name>] [--pr <n>]` | `OWED <release> #<pr> — <items> (…)` per entry, or `NONE` | never fails: the file is local and advisory |
-| `identity` | this session's holder, alone (the one verb that prints it, for a program to read: its line is never quoted or shown; needs no `gh`, git or network) | `1` `ERROR: no identity` when no source below exists |
+| `identity [--checkout]` | this session's holder, alone (the one verb that prints it, for a program to read: its line is never quoted or shown; needs no `gh` or network, nor git without `--checkout`); with `--checkout`, the build loop's holder: the session's ids plus `@<checkout>`, the top folder of the git checkout it runs in | `1` `ERROR: no identity` when no source below exists |
 
 - **`claim --wait`** polls every 60 s up to `waitMinutes`, printing the BUSY line each poll on
   stderr, and exits 0 the moment it wins. A STALE result ends the wait with exit 3: the skill asks
@@ -104,7 +104,9 @@ parses further.
 - **Holder identity** — one identity means one thing across the clearance commands:
   `CLEARANCE_HOLDER_TOKEN` (the older `DEVSTRIDE_LEASE_TOKEN` is read when it is unset); else `codex:$CODEX_THREAD_ID` and/or
   `claude:$CLAUDE_CODE_SESSION_ID` joined with `+`; else `token:<random>`, printed once (stderr)
-  for a plain terminal to export as `CLEARANCE_HOLDER_TOKEN`. `identity` prints it (exit `1` for the
+  for a plain terminal to export as `CLEARANCE_HOLDER_TOKEN`. The build loop's claims add `@<checkout>` to the
+  session's ids (`identity --checkout`), so loops side by side in one session never share a holder; a
+  token is used as it is. `identity` prints it (exit `1` for the
   random fallback), so other skills use this one rule: they ask `identity`, never read the
   environment for it. `user` is `gh api user`'s login; `machine` is
   the claim machine name (`claim_record.py`). A claim or adoption by the session that already holds it renews the heartbeat.

@@ -8,12 +8,13 @@ CLI, Codex, a script) runs this file and gets the same answer. Deterministic: no
 network, no clock, no DevStride call. The caller reads the item and the workspace, runs this, then
 does the `update_item` / `add_comment` itself and reads the item back.
 
-  decide  stdin {"event": "start"|"landed",
+  decide  stdin {"event": "start"|"landed"|"no-change",
                  "item": {"number", "statusId", "statusCollectionId"?},
                  "workspace": {"statuses": [{"id", "name", "type"}…],
                                "statusCollections": [{"id", "statusIds": […]}…]},
                  "target"?: {"kind": "epic"|"plan"|"train"|"base"|"integration"|"explicit", "branch",
                              "sha"?, "pullRequest"?, "releaseUnit"?, "releaseTarget"?},
+                 "noChange"?: {"conclusion", "evidence"?: [str…], "checks"?: [str…]},
                  "mergedStatusName"?: str|null, "startStatusName"?: str}
           stdout {"statusId"?, "statusName"?, "comment"?, "message"}
 
@@ -31,6 +32,9 @@ Rules:
   branch is the item's epic branch passes `kind: epic` instead.
 - landed on the base branch (`kind: base`, its own pull request) -> a done-type status ("Done" by
   name among them, else the collection's only one). No comment: the pull request links itself.
+- no-change (investigated, nothing needed changing, so nothing landed) -> the same done-type status,
+  plus "Closed with no change needed: <conclusion>", then the evidence and the checks run, one
+  sentence each. `noChange.conclusion` is required.
 - A status resolves BY NAME, exactly, and only inside the item's status collection: the one
   `statusCollectionId` names (an item on a board: that board's `statusCollectionId`; off every
   board: its team's, if it has a team), else the organization's default collection (`"default": true`), which must hold the item's current
@@ -42,6 +46,7 @@ bad request, 1 for anything else. A caller never moves the item on a non-zero ex
 import json
 import sys
 
+EVENTS = ("start", "landed", "no-change")
 KINDS = ("epic", "plan", "train", "base", "integration", "explicit")
 DONE_KINDS = ("base",)
 
@@ -62,7 +67,7 @@ def text(value):
 def parse(request):
     need(isinstance(request, dict), "the request must be a JSON object")
     event = request.get("event")
-    need(event in ("start", "landed"), 'event must be "start" or "landed"')
+    need(event in EVENTS, 'event must be "start", "landed" or "no-change"')
     item = request.get("item")
     need(isinstance(item, dict) and text(item.get("number")) and text(item.get("statusId")),
          "item needs a number and a statusId")
@@ -79,6 +84,12 @@ def parse(request):
         need(isinstance(target, dict) and target.get("kind") in KINDS,
              "a landing needs target.kind: one of " + ", ".join(KINDS))
         need(text(target.get("branch")), "target.branch is required")
+    if event == "no-change":
+        found = request.get("noChange")
+        need(isinstance(found, dict) and text(found.get("conclusion")), "a no-change close needs noChange.conclusion")
+        for key in ("evidence", "checks"):
+            need(isinstance(found.get(key, []), list) and all(text(line) for line in found.get(key, [])),
+                 "noChange.%s must be a list of sentences" % key)
     if "mergedStatusName" in request:
         need(request["mergedStatusName"] is None or text(request["mergedStatusName"]), "mergedStatusName must be a name or null")
     if "startStatusName" in request:
@@ -101,6 +112,16 @@ def landed_comment(target):
     return "%s; Done when the %s release pull request reaches %s" % (where, target["releaseUnit"], target["releaseTarget"])
 
 
+def no_change_comment(found):
+    """The record a no-change close leaves: the conclusion, then what showed it and what was run."""
+    # One line, as every comment this script writes: a plain-text comment becomes a single paragraph.
+    parts = ["Closed with no change needed: %s" % found["conclusion"].strip().rstrip(".")]
+    for label, key in (("Evidence", "evidence"), ("Checks run", "checks")):
+        given = [line.strip().rstrip(".") for line in found.get(key, [])]
+        parts.append("%s: %s" % (label, "; ".join(given) if given else "none"))
+    return ". ".join(parts) + "."
+
+
 def decide(request):
     event, item, statuses, collections, target = parse(request)
     by_id = {s["id"]: s for s in statuses}
@@ -109,6 +130,8 @@ def decide(request):
     comment = None
     if event == "landed" and target["kind"] not in DONE_KINDS:
         comment = landed_comment(target)
+    elif event == "no-change":
+        comment = no_change_comment(request["noChange"])
     if current and current.get("type") == "done":
         out = {"message": "%s is already %s, a done status: left as it is" % (item["number"], current_name)}
         if comment:
@@ -118,7 +141,7 @@ def decide(request):
     wanted_done = False
     if event == "start":
         wanted = request.get("startStatusName", "In Progress")
-    elif target["kind"] in DONE_KINDS:
+    elif event == "no-change" or target["kind"] in DONE_KINDS:
         wanted, wanted_done = "Done", True
     else:
         wanted = request.get("mergedStatusName", "Review")

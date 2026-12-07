@@ -47,6 +47,11 @@ With `claims` set, the release is declared as
   `line` `judge` gives (`not-reported`: no run was recorded; `incomplete`: the steps named).
   **A warning for the reviewer, never a block**: the release goes on, and the full review covers
   those stories like any other. No tracker tool, or reporting off → one line saying so.
+- **Open follow-ups**: every open item `deferred-container.py members` names `nonBlocking` under
+  the unit (nodes read with their descriptions) goes in the body under `Open follow-ups (not
+  blocking this release)`, number and title each; none → the section is left out. They never hold
+  the release (`deferred-container.md`, Follow-ups). The review's one list of findings is posted
+  on the pull request (`skills/review/references/review-bar.md`).
 - **Migrations first**: before the cut, always, run the check in
   `${CLAUDE_PLUGIN_ROOT}/skills/release/references/migration-approval.md` on the unit's head; an
   unapproved migration is asked about now, never after the cut.

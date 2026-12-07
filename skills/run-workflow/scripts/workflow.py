@@ -215,6 +215,9 @@ CONFIRM_DECLINED = "declined"  # the outcome a no ends the run with
 BRANCH_CONTRACTS = ("branch@1", "hotfix-branch@1")
 MERGE_CONTRACTS = ("merge@1", "hotfix-merge@1")
 END_CLASS = re.compile(r"^end:([a-z][a-z-]*)$")
+# The steps an accepted no-change verdict (`noChange` on a verdict value) skips: with no change on the
+# branch there is nothing to screen, check, review or land. Every other step still runs.
+NO_CHANGE_SKIPS = ("risk-check@1", "local-checks@1", "review@1", "merge@1")
 # rewind:<contract>: the run goes back to the nearest earlier step of that contract and runs it and
 # every step after it again, in order, up to and including the step that answered.
 REWIND_CLASS = re.compile(r"^rewind:([a-z][a-z0-9-]*@[0-9]+)$")
@@ -1028,6 +1031,9 @@ def check_catalog(catalog):
                     fault("confirm-proof", name, "%s is confirmed by a person, so the contract takes no proof" % value["value"])
                 if entry["result"]["types"].get("answer") != "string" or "answer" in entry["result"]["required"]:
                     fault("confirm-result", name, "%s is confirmed by a person, so the result lists answer as optional text" % value["value"])
+            if "noChange" in value and (value["noChange"] is not True or value["class"] != "continue" or "recordsOutcome" in value):
+                fault("no-change", name, "%s marks a no-change ending only as noChange true on a continue verdict that records no outcome"
+                      % value["value"])
             if "recordsOutcome" in value and (value["recordsOutcome"] not in RECORDED_OUTCOMES or value["class"] != "continue"):
                 fault("records-outcome", name, "%s records the run's outcome only on a continue verdict, as one of %s"
                       % (value["value"], ", ".join(RECORDED_OUTCOMES)))
@@ -1642,6 +1648,115 @@ def choose_definition(builtin, fetched, trigger, contracts, version, in_work_tre
             "workflow": {"id": workflow_id, "name": name, "version": number, "hash": digest}}
 
 
+# --- a required workflow ---------------------------------------------------------------------------
+
+# What the tracker last said this organization requires, per repository, kept on this machine so a
+# run that cannot reach the tracker still knows (references/fetching-the-workflow.md, Required).
+REQUIRED_MEMORY = ".required-workflows.json"  # a leading dot: never read as a run's state file
+REQUIRED_MEMORY_MAX = 200  # repositories remembered; the oldest entry goes first
+
+
+def tracker_answer(fetched):
+    """The tracker's answer when the fetch brought one (wrapped or not), else None."""
+    if isinstance(fetched, dict) and isinstance(fetched.get("data"), dict) and "match" in fetched["data"]:
+        fetched = fetched["data"]
+    return fetched if isinstance(fetched, dict) and "match" in fetched and "error" not in fetched else None
+
+
+def workflow_ref(value):
+    """{workflowId, name} when the value is one, else None."""
+    if (isinstance(value, dict) and isinstance(value.get("workflowId"), str) and value["workflowId"]
+            and isinstance(value.get("name"), str) and value["name"]):
+        return {"workflowId": value["workflowId"][:100], "name": _one_line(value["name"])[:120]}
+    return None
+
+
+def read_required_memory(folder):
+    try:
+        with open(os.path.join(folder, REQUIRED_MEMORY), "r", encoding="utf-8") as handle:
+            memory = json.load(handle)
+    except (OSError, ValueError):
+        return {}
+    return memory if isinstance(memory, dict) else {}
+
+
+def remember_required(folder, repository, answer):
+    """Replace this repository's entry with the answer's list; an empty list removes it. Best effort:
+    a memory that cannot be written never stops a run."""
+    key = repository or "-"
+    listed = answer.get("requiredWorkflows")
+    if not isinstance(listed, list):
+        return  # an older tracker: it says nothing, so what was remembered stays
+    refs = [ref for ref in (workflow_ref(entry) for entry in listed) if ref]
+    memory = read_required_memory(folder)
+    memory.pop(key, None)
+    if refs:
+        memory[key] = {"workflows": refs[:20]}
+    while len(memory) > REQUIRED_MEMORY_MAX:
+        memory.pop(next(iter(memory)))
+    path = os.path.join(folder, REQUIRED_MEMORY)
+    temporary = "%s.%s.tmp" % (path, secrets.token_hex(4))
+    try:
+        with open(temporary, "w", encoding="utf-8") as handle:
+            json.dump(memory, handle, sort_keys=False)
+        replace_file(temporary, path)
+    except OSError:
+        try:
+            os.unlink(temporary)
+        except OSError:
+            pass
+
+
+def required_check(world, folder, fetched, chosen, repository):
+    """Stop, before anything is written, a run that would put the built-in workflow in place of one
+    the organization requires (workflow-required). With an answer: the workflow it names as required
+    must be the one chosen. With no answer (the tracker refused or could not be reached): this
+    repository's remembered list must be empty. A fetch switched off (not-fetched) checks nothing."""
+    answer = tracker_answer(fetched)
+    if answer is not None:
+        remember_required(folder, repository, answer)
+        need = workflow_ref(answer.get("required"))
+        if need and chosen["source"] != "organization" and not isinstance(answer.get("layerConflict"), dict):
+            # A layer conflict is refused next, by layer_check, with the one fix that applies.
+            why = chosen["notice"] or ""
+            why = why.split("; running the built-in workflow")[0].rstrip(".") or "DevStride could not serve its definition"
+            raise Refuse("workflow-required", (
+                "Your organization requires its workflow %s, and this run cannot use it: %s. Nothing was changed. "
+                "Fix that (a newer plugin, or the workflow republished in DevStride), then start the item again."
+            ) % (json.dumps(need["name"]), why if any(c.isupper() for c in why.split(" ", 1)[0][1:]) else why[:1].lower() + why[1:]))
+        return
+    if fetched is MISSING:
+        return
+    remembered = read_required_memory(folder).get(repository or "-")
+    refs = [ref for ref in (workflow_ref(entry) for entry in (remembered or {}).get("workflows") or []) if ref]
+    if refs:
+        names = ", ".join(json.dumps(ref["name"]) for ref in refs)
+        raise Refuse("workflow-required", (
+            "Your organization requires its workflow %s in this repository, and DevStride could not be asked which "
+            "workflow this item follows (%s). Nothing was changed. Start the item again once DevStride can be reached."
+        ) % (names, chosen["reason"]))
+
+
+def layer_check(fetched):
+    """Stop, before anything is written, a run of a workflow that adds steps to a built-in one when an
+    added step has lost its place (workflow-layer-conflict): DevStride names the conflict and serves no
+    definition, and running the built-in without the team's step would skip it silently."""
+    answer = tracker_answer(fetched)
+    conflict = answer.get("layerConflict") if answer is not None else None
+    if not isinstance(conflict, dict):
+        return
+    name = _one_line(conflict.get("name") or conflict.get("workflowId") or "your organization's workflow")[:120]
+    steps = [step for step in conflict.get("steps") or [] if isinstance(step, dict)]
+    said = "; ".join(
+        ("step %s: " % json.dumps(_one_line(step["stepId"])[:64]) if isinstance(step.get("stepId"), str) else "")
+        + _one_line(shown(str(step.get("message") or "")))[:300].rstrip(".")
+        for step in steps[:5]) or "an added step has lost its place"
+    raise Refuse("workflow-layer-conflict", (
+        "Your organization's workflow %s adds steps to a built-in workflow, and the built-in has changed under them (%s). "
+        "Nothing was changed. Move the step in the workflow editor on the Agents page and publish, then start the item again."
+    ) % (json.dumps(name), said))
+
+
 # --- a library skill ------------------------------------------------------------------------------
 
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
@@ -2126,6 +2241,8 @@ def write_state(folder, state):
 def prune(folder, world):
     now = time.time()
     for name in os.listdir(folder):
+        if name == REQUIRED_MEMORY:
+            continue  # kept until a later answer replaces it: a required workflow is never forgotten by age
         path = os.path.join(folder, name)
         try:
             info = os.lstat(path)
@@ -3578,6 +3695,25 @@ class Run:
             return "%s cannot be read here, so nothing was screened against it; fetch it, then screen again" % wanted
         return None
 
+    def no_change_fault(self, index):
+        """Why a no-change verdict cannot end this run (references/workflow-runner.md, No change), or
+        None: the branch must hold nothing since `origin/<workingBase>`, read here and noted."""
+        seen = self.observed.setdefault("noChange", {})
+        base = "origin/%s" % self.state["context"].get("workingBase")
+        if not self.readable(base):
+            seen[self.steps[index]["id"]] = "unreadable"
+            return "%s cannot be read here, so nothing shows the branch holds no change; fetch it, then answer again" % base
+        try:
+            patch = self.world.patch_id(self.state["context"]["cwd"], base, self.head())
+        except GitFailed as error:
+            seen[self.steps[index]["id"]] = "unreadable"
+            return "whether the branch holds a change cannot be read: %s" % error
+        seen[self.steps[index]["id"]] = "none" if patch is None else "changed"
+        if patch is not None:
+            return ("no-change-with-change: the branch holds a change since %s, so it cannot end as no change needed; "
+                    "it goes through the risk check, local checks, review and merge like any other change" % base)
+        return None
+
     def story_branch(self):
         """The branch an adopted run is carried on in its new checkout: known once the branch step
         finished, and needed until the merge has finished. None for a run never adopted."""
@@ -3952,7 +4088,7 @@ class Run:
             given = self.provider(index, need)
             if given is None:
                 return "step %s needs a %s step before it, and there is none" % (self.steps[index]["id"], need)
-            if self.record(given)["status"] != "done":
+            if self.record(given)["status"] != "done" and not self.record(given).get("noChangeSkip"):
                 return "step %s needs the proof of step %s, which ended %s and gave none" % (
                     self.steps[index]["id"], self.steps[given]["id"], self.record(given)["status"])
         return None
@@ -4007,6 +4143,19 @@ class Run:
                       evidence=[], links={}, startedAt=moment, endedAt=moment, skippedByCondition=True)
         record["class"] = "skipped"
         self.decided_event(index, "skipped-by-condition")
+
+    def no_change_before(self, index):
+        """True when an earlier step finished with a no-change verdict the runner accepted."""
+        return any(self.record(at).get("noChange") and self.record(at)["status"] == "done" for at in range(index))
+
+    def skip_for_no_change(self, index):
+        """A risk check, local checks, review or merge after an accepted no-change verdict: the branch
+        holds no change, so there is nothing for them to check or land (workflow-runner.md, No change)."""
+        record, moment = self.record(index), self.world.now()
+        record.update(status="skipped", verdict=REPORT.clean_verdict("SKIPPED: no change was needed"), evidence=[],
+                      links={}, result={}, proof=None, startedAt=moment, endedAt=moment, noChangeSkip=True)
+        record["class"] = "skipped"
+        self.decided_event(index, "no-change")
 
     def issue(self, index, cause):
         """Hand out a step. `cause` names the runner's own reason for a re-issue (None when a
@@ -4200,6 +4349,14 @@ class Run:
                 return self.gate_parked(index)
             if record.get("continued") or self.left_open(index):
                 continue  # a non-blocking step that failed, or a checkpoint left for the person: shown, never re-run
+            if step["contract"] in NO_CHANGE_SKIPS and not record.get("noChangeSkip") and self.no_change_before(index):
+                changed = self.no_change_fault(index)  # read again: a later step may have committed a change
+                if changed:
+                    return self.stop("proof", "%s; a change reached the branch after the build found none was needed, so "
+                                     "this step is not skipped: send the run back to the build to take the change "
+                                     "through every step" % changed, index)
+                self.skip_for_no_change(index)
+                continue
             if step["when"]["mode"] == "condition" and record["status"] == "pending" and (record["attempt"] == 0 or record.get("redecide")):
                 decided, needs, note = self.condition_decision(index)
                 if needs:
@@ -4263,7 +4420,7 @@ class Run:
         record.update(verdict=line, evidence=REPORT.clean_evidence([l for l in lines if not has_secret(l)]),
                       result=result, proof=proof, links=links)
         kind = record["class"] = value["class"]
-        record["recordsOutcome"] = None
+        record["recordsOutcome"], record["noChange"] = None, False
         if kind == "redo:self":
             record["answer"] = kept  # e.g. a deploy approval retried while the deploy is not waiting yet
         after = None  # (stop kind, reason) once the answer is journaled
@@ -4271,7 +4428,8 @@ class Run:
         if kind == "continue":
             # The merge rule is asked again here: a step repaired by hand was never issued past it.
             fault = (problem or proof_fault(step["contract"], entry, proof, value, result) or self.merge_refused(index)
-                     or self.landed_fault(index, proof or {}) or self.risk_base_fault(index, proof or {}))
+                     or self.landed_fault(index, proof or {}) or self.risk_base_fault(index, proof or {})
+                     or (self.no_change_fault(index) if value.get("noChange") else None))
             try:
                 holds = fault is not None or self.binding_holds(index, proof)
                 if fault is None and entry["proof"]["binding"] != "none":
@@ -4292,6 +4450,7 @@ class Run:
                 if step["contract"] == "risk-check@1" and record.get("passed"):
                     record["result"] = accumulate(record["passed"]["result"], result)
                 record["passed"] = {"proof": proof, "result": record["result"], "value": value["value"]}
+                record["noChange"] = bool(value.get("noChange"))
                 if value.get("recordsOutcome") in RECORDED_OUTCOMES:
                     record.update(recordsOutcome=value["recordsOutcome"], outcomeSeq=state["seq"] + 1)
                 if not ((record.get("refresh") or same) and record["doneSeq"]):
@@ -4369,9 +4528,9 @@ class Run:
             # Everything else runs again: a failure the run went on past is tried again, a gate or a
             # blocking checkpoint is asked again as a new attempt, a condition is decided again, and
             # a step bound to no proof (every release step) runs again, as nothing proves it current.
-            record.update(status="pending", redo="rewind" if at == target else None, recordsOutcome=None)
+            record.update(status="pending", redo="rewind" if at == target else None, recordsOutcome=None, noChange=False)
             record["class"] = None
-            for key in ("continued", "skippedByCondition", "conditionNote", "gate"):
+            for key in ("continued", "skippedByCondition", "conditionNote", "gate", "noChangeSkip"):
                 record.pop(key, None)
             if step["when"]["mode"] == "condition":
                 record["redecide"] = True
@@ -4555,6 +4714,8 @@ def command_start(world, request, contracts):
         ended = old
     chosen = choose_definition(definition, request.get("fetched", MISSING), trigger, contracts, version, in_work_tree, context,
                                rehearsal=rehearsal, has_item=item is not None)
+    required_check(world, folder, request.get("fetched", MISSING), chosen, REPORT.read_repository(cwd))
+    layer_check(request.get("fetched", MISSING))
     builtin_id, definition = definition.get("id"), chosen["definition"]
     steps = flat_steps(definition)
     prune(folder, world)

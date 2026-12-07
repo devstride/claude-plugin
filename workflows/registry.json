@@ -1227,6 +1227,13 @@
         "releasedAt": "2026-11-22",
         "sha256": "801534127188d4320d804df57968e4b43238d83899f6e668d7a7f69d89bd72f0",
         "note": "Additive revision: adds `satisfiedBy`."
+      },
+      {
+        "major": 1,
+        "pluginVersion": "6.12.0",
+        "releasedAt": "2026-12-07",
+        "sha256": "da4e8aa966f927d811d398f5ec6414bc1aa704c65c3f92db0cf550e4ed6d2671",
+        "note": "Revised in 6.12.0."
       }
     ],
     "capture": [
@@ -1341,6 +1348,13 @@
         "releasedAt": "2026-11-28",
         "sha256": "e55bdd1c74b2460e9de3c0de52fd558baf9cfae68ffe5fe71dbbefb2cc09888b",
         "note": "Revised in 5.1.0."
+      },
+      {
+        "major": 1,
+        "pluginVersion": "6.12.0",
+        "releasedAt": "2026-12-07",
+        "sha256": "d95579053925e356dbc44d9c9f501e92bd8b3fa375cc0b2d502438559c506d55",
+        "note": "Revised in 6.12.0."
       }
     ],
     "custom": [

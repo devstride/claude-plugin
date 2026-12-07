@@ -23,7 +23,7 @@ touching the GitHub review APIs**.
   is running** — nothing to poll. Only step 7's ready-flip releases CI, once, on the final reviewed
   diff. Never flip early; never poll CI while a draft (an ungated repo: step 7; step 3's one read is no poll).
 - **Safety continuation.** Two adversarial cycles is the normal target; a verified P1 or serious P2
-  keeps opening cycles with no numeric cap until one finds none (step 5). No patch change, no
+  keeps opening cycles with no numeric cap until one finds none (step 5; `review.budget` aside). No patch change, no
   progress or an unavailable required reviewer while one is open STOPS for a human — never spin,
   never settle over it.
 - **GitHub traps**: scope findings by `pull_request_review_id`, never author login; collect inline
@@ -98,7 +98,7 @@ definition or a deferral route.**
   receipt, dismissed-findings list (imported dispositions, never re-raised without new evidence),
   untracked-deferral list — run steps 3–5 for triage and fixes, then **step 6.5, which this path
   MUST write**; return the triaged findings, the untracked-deferral list **and the lessons tally**.
-  The caller owns the merge. Never launch `review.localAssistCommand` here. Missing risk-screen evidence → the full PR path. Runs without a CLI engine. Skips 0–2 and 6–8.
+  The caller owns the merge. Never launch `review.localAssistCommand` here. Missing risk-screen evidence → the full PR path. Skips 0–2 and 6–8.
 - **LOCAL-FULL** (`review-story` or `merge-story`, for a train one-off the landing gate holds, or
   the argument `local-full <base>`; no PR): the merge-boundary review with no PR, cloud reviewer or CI, recorded
   for the landing gate. **Read `${CLAUDE_PLUGIN_ROOT}/skills/review/references/local-full.md`
@@ -124,7 +124,7 @@ reports. In one turn:
 
 - **Claude** — the adversarial route over the declared scope, generated files excluded. Each
   `review.mandatoryLenses` entry whose paths match a hand-written file in the DIFF adds its finder
-  on the security-lens footing (`mandatory-lenses.md`), reported `mandatory lens <name>: ran (N
+  on the security-lens footing (`mandatory-lenses.md`, its `stage` too), reported `mandatory lens <name>: ran (N
   findings)`.
 - **Local CLI** (on the roster only) — `review.localCommand` in the worktree, `<base>` =
   `origin/<baseRefName>`, `<effort>` and switch-offs Codex refuses per `delta-re-review.md` (§§ Local effort per round, Local-CLI launch forms); a context template gets scope, ledger and each
@@ -167,7 +167,8 @@ wait**: one self-terminating background call.
 
 ## 4. Verify and triage
 
-Read the code first; never blind-apply. A behavioural confirmation says **"verified X via path Y"**,
+**One bar:** read `${CLAUDE_PLUGIN_ROOT}/skills/review/references/review-bar.md`
+before the first triage. Read the code first; never blind-apply. A behavioural confirmation says **"verified X via path Y"**,
 never a bare "verified", and names the routes NOT tried. **Dedup guard:** load `lessonsDoc` ONCE
 (absent/empty → skip) and test each CONFIRMED/PLAUSIBLE finding by **the one equivalence test —
 the lesson's Pattern bullet** (`${CLAUDE_PLUGIN_ROOT}/skills/review/references/lessons-format.md`):
@@ -175,10 +176,7 @@ same mechanism elsewhere IS a recurrence; a shared file or keyword is not. Mark 
 L-NNN** (step 6.5 takes marks as authoritative); REFUTED never bumps. One bucket each:
 
 - **REFUTED** → dismiss with a posted rationale.
-- **P1 or serious P2, in scope** (`review-fanout`: serious = below P1, likely AND material) → fix
-  now, every profile.
-- **Other in scope, at or above `fixFloor`** (`p1-security` / `likely-important` /
-  `all-confirmed`, from each verdict's likelihood and impact; security is material) → fix now.
+- **In scope at the bar** (a P1 or serious P2, every profile; else at or above `fixFloor`) → fix now.
 - **In scope BELOW the floor, or out of scope and untracked** → dismiss with a POSTED one-line
   rationale; one **worth filing** (a P1, a security finding, or one both likely and material) is
   CAPTURED instead — to its owning item, else the untracked-deferral list (driven) or offering
@@ -210,7 +208,7 @@ the current head — by a reviewer, main-agent inspection, pre-ship or CI — op
 its fix and checks; a trigger is consumed at launch and only a changed-head fix or new evidence
 reopens it.
 Repeat until a cycle finds none, without numeric or
-local-round cap. Lower findings get `fixFloor`, checks, a receipt update and one main-agent ledger
+local-round cap; `review.budget` → its check first (`review-bar.md`). Lower findings get `fixFloor`, checks, a receipt update and one main-agent ledger
 inspection. Every finding ends terminal. **Read
 `${CLAUDE_PLUGIN_ROOT}/skills/review/references/delta-re-review.md` before any follow-up.**
 
@@ -317,7 +315,7 @@ findings, only report step 6.5's tally.
   not configured); cycles and local rounds against targets plus safety cycles, and scope; each
   reviewed head SHA and whether the final head had main-agent validation; **every reviewer dropped
   at the registration window** and **every reviewer that never responded** (learned bound or
-  `pollTimeoutMinutes`); findings fixed / dismissed / captured / deferred; **the lessons tally**;
+  `pollTimeoutMinutes`); findings fixed / dismissed / captured / deferred (posted: `review-bar.md`); **the lessons tally**;
   resolved-thread count; CI state; every captured deferral; the final receipt's tree/SHA +
   commands. Persist the sanitized final ledger marker (READY: and the proof), then delete the scratch ledger and say so (kept
   only when blocked or abandoned).

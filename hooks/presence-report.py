@@ -45,7 +45,10 @@ session's own name), branch, checkout (the folder's base name, never a path), it
 pluginSource (where the plugin comes from: one fixed word, github, devstride or other; absent when
 the registration cannot be read),
 intervalMinutes, reportedAt, activeAt, busySince, unattended (true on a start or beat of a session nobody
-is at, else absent), endReason, renameApplied. Never session text, a prompt, a file's
+is at, else absent), endReason, renameApplied, waiting (what the session waits for under this machine's
+budget, skills/build-item/scripts/machine_budget.py, while it waits) and machineBudget (that budget's
+limits, its running and waiting heavy checks and expectedWaitSeconds, when the machine has one; neither
+on an end). Never session text, a prompt, a file's
 content, a path or the machine's address.
 
 A rename someone asked for on the Agent Fleet comes back on a recorded answer as `rename` (the name
@@ -84,6 +87,10 @@ try:
     UNLOADED = None
 except Exception as error:  # a helper this system cannot run: main() says so in its own words
     UNLOADED = type(error).__name__
+try:
+    import machine_budget  # noqa: E402  this machine's capacity budget and the session's waiting reason
+except Exception:  # a report goes out without it
+    machine_budget = None
 
 TOOL = "report_session_presence"
 STOP_TOOL = "sync_session_stop"
@@ -161,7 +168,24 @@ def body_from(environ):
         body["pluginSource"] = source  # a fixed word, never an address or a path; `missing` sends nothing
     if event != "end" and (environ.get("PRESENCE_UNATTENDED") or "").strip() == "1":
         body["unattended"] = True  # nobody is at the session; sent only when true, never on an end
+    if event != "end":
+        body.update(budget_fields(session, environ))
     return body
+
+
+def budget_fields(session, environ):
+    """`waiting` (what this session waits for under the machine's budget) and `machineBudget` (the
+    budget's snapshot), each only when there is one; local files only, and nothing on any error."""
+    try:
+        checkout = (environ.get("PRESENCE_CHECKOUT") or "").strip()
+        snapshot = machine_budget.snapshot(checkout if checkout and os.path.isdir(checkout) else None, environ)
+        waiting = clean(machine_budget.waiting_reason(session, environ), NAME // 2)  # the server counts UTF-16 units
+    except Exception:
+        return {}
+    out = {"machineBudget": snapshot} if snapshot else {}
+    if waiting:
+        out["waiting"] = waiting
+    return out
 
 
 def places(environ):

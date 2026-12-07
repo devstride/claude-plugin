@@ -136,7 +136,7 @@ present `false` wins, gives `pr-boundary` and is reported); the train → `relea
 `releaseTrain.fastMerges` is true; `baseBranch` → `pr-boundary` (the full pull-request review),
 every profile. `route` is `epic-release` on an integration branch, `train` on the release train,
 `develop-pr` on `baseBranch`.
-**Read `${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/release-train.md` when
+**Read `references/release-train.md` when
 `releaseTrain.branch` is set** (legacy too).
 
 ## One-off / no-plan single-shot mode
@@ -150,7 +150,7 @@ ask. **The same workflow runs, with `oneOff` true.** Deltas:
   base is the release train when configured (precedence 3), else `baseBranch`**. The merged-or-Done guard, gating, scope and spec checks
   still run; the profile skips only the marker. **`pr-boundary` under every profile** — except
   `release-deferred` on a train with `releaseTrain.fastMerges` true. **Read
-  `${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/epic-release.md` before changing the one-off
+  `references/epic-release.md` before changing the one-off
   classification or its step-0 delta.**
 - **Step 7** — no loop, no persisted root: sync, clean tree, close out, TERMINATE; no release
   countdown.
@@ -160,7 +160,7 @@ ask. **The same workflow runs, with `oneOff` true.** Deltas:
 - **Ground truth first.** Hold your checkout under the pool rule (**`lease-checkout`** once per run
   when `pool.checkout` is set, kept across iterations), `git fetch --prune origin`, and read
   what OTHER authors landed on the base (and epic) branch since the handoff — say so when another
-  session appears active. Read `${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/ground-truth-at-start.md`.
+  session appears active. Read `references/ground-truth-at-start.md`.
 - **Plan root**: `$ARGUMENTS`, else handoff memory; not ONE unambiguous root while several plans are
   open → STOP and ask.
 - **`needsYou.label` set** → read `${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/needs-you.md`
@@ -170,12 +170,14 @@ ask. **The same workflow runs, with `oneOff` true.** Deltas:
   above a unit decides, any case: `plan` → read
   `references/plan-scope.md` now; `epic` or none → default;
   another value → STOP.
+- **Budget, launcher**: `machineBudget` or a machine file → `references/machine-budget.md` before
+  the slot; `launcher` → `references/launcher-hooks.md` before a story's first claim, and at step 7.
 - **Plan slot** (plan mode), before selection: take it per
   `${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/parallel-building.md`; full → its
   message, `return-checkout`, end.
 - **Active Agents** (`activeAgents` set, plan mode only): at EVERY pickup, after each merge and at
   every terminal exit (step 0's, step 7's, a STOP — before it exits), apply
-  `${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/active-agents.md`. Never asks; fails open.
+  `references/active-agents.md`. Never asks; fails open.
 - **An unfinished run first**, for a given story number or the story the handoff names as in
   progress, in this order. (1) `claims` set → invoke `claim-story` with the item and its mode
   before the runner: `HELD` → never adopt; item 6's held exit. Any other verdict → go on (the
@@ -192,7 +194,7 @@ ask. **The same workflow runs, with `oneOff` true.** Deltas:
   person what finished it and that it was never checked or reviewed here, then the next rule.
 - A given story number IS the story; merged or Done → never started, no run; start-held too
   (`next-unblocked.md`).
-  Otherwise apply `${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/next-unblocked.md` in full
+  Otherwise apply `references/next-unblocked.md` in full
   (projection warning too), minus other agents' claims (`parallel-building.md`). **Never auto-select from the deferred container.** Surface the
   whole ready-set.
 - **DRY-CHAIN / TERMINAL:** no selectable candidate → exit cleanly, never re-ask, saying which:
@@ -209,7 +211,7 @@ ask. **The same workflow runs, with `oneOff` true.** Deltas:
 - Resolve the profile; report item, title, ready-set, profile with source, buildable-now line.
 - **Claim before the runner**: `claims` set → claim a selected story (`claim-story`, mode `select`)
   as (1) a named one: `HELD` → next candidate, lease kept, no `resume` or `start`; else The
-  run (its claim step renews it; `references/story-claims.md`).
+  run (its claim step renews it; `references/story-claims.md`). `launcher` set → its `before` first.
 
 ## The run
 
@@ -244,7 +246,7 @@ command, and again after a compaction**: the commands, the answers, the stops an
    `done`, never run again.
 4. **History.** The runner sends the run's history to DevStride itself: forward nothing. An
    answer's `say` is one line to say once
-   (`${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/workflow-reports.md`); history
+   (`references/workflow-reports.md`); history
    never gates, delays or stops a step.
 5. **`stopped`**: say the reason plainly and what can be done about that kind of stop. A
    question (`needs-person`), attended → ask it and, once the person replies, `resume` with their
@@ -262,10 +264,9 @@ command, and again after a compaction**: the commands, the answers, the stops an
    **`return-checkout`**). A claim held → name the holder (nothing was built: the claim comes
    first). A release hold → the item stays in progress; push the story branch (`git push origin
    <branch>`), then report "held: <reason>" and what lifts it (`release-holds.md`).
-7. **`finished`, outcome `completed`** → step 7.
+7. **`finished`, outcome `completed`** → step 7 (`launcher` set → its `after`).
 
 ## 7. Sync and proceed
-
 - **Terminal exit or hand-over only: `return-checkout`, after its own check**: `git
   fetch origin && git checkout --detach origin/<working base>`, then `git status --porcelain` empty — dirty →
   name the drift and STOP, lease kept, nothing reset or staged.
@@ -295,7 +296,7 @@ report release-ready (held: its readings) and stop — after the owner merges it
 `/devstride:build-item <root>` run marks its stories Done (plan scope: landed, `plan-scope.md`). **`"ask"` is a third legal value**: ask
 the owner once per unit, cutting nothing meanwhile; unanswerable → `false`, said. **Claim first**, from step 7 or step 0 (dry chain, recovery), unless auto-release is off: the
 `epic-release` claim (`parallel-building.md`), before any question; held → say who, carry on (dry chain: exit). **Read
-`${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/epic-release.md` when step 7 reports the release
+`references/epic-release.md` when step 7 reports the release
 unit at zero and before cutting the release PR.**
 
 The release target is `routing.py release-target`'s `branch` (`ask` → ask the owner which is live, set `releaseTrain.branch` or cut over, run it again; plan scope: `plan-scope.md`).

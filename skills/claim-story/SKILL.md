@@ -22,7 +22,7 @@ before the first call**: the claim, the record, the modes and what degrades.
 1. No `claims` block in `.claude/ds-config.json` → `NOT CONFIGURED`: no claim, no heartbeat, no
    message.
 2. **Claim it** before the item moves to In Progress, kind `story`, key the item number: the holder
-   from `${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/clearance-github.sh identity`, the record from
+   from `${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/clearance-github.sh identity --checkout` run in the leased checkout, the record from
    `${CLAUDE_PLUGIN_ROOT}/skills/build-item/scripts/claim_record.py`, one claim through the
    configured provider, exactly as the reference's "The claim" and "The record" spell.
 3. Pipe the answer to `python3 ${CLAUDE_PLUGIN_ROOT}/skills/build-item/scripts/story-claim.py

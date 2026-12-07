@@ -19,8 +19,9 @@ heartbeats, no message; build exactly as before. Hotfixes never take a `story` c
   else 240 (outside 1..1440 is ignored with a warning).
 - **`provider: devstride`**: call your own DevStride MCP tools `claim_work`, `heartbeat_claim`,
   `release_claim`, `get_claim`. `holder` is the output of
-  `${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/clearance-github.sh identity` (one holder rule for
-  every claim), the other fields from the record below. The holder is bearer-like: pass it only
+  `${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/clearance-github.sh identity --checkout`, run in the
+  leased checkout (one holder rule for
+  every build-loop claim), the other fields from the record below. The holder is bearer-like: pass it only
   as that argument, never print it, log it or put it in a comment; the server returns its digest
   (`holderDigest`) instead.
 - **`commands`**: run `claims.commands.<verb> "story <I#####>"` plus `--purpose`, `--phase`,

@@ -269,6 +269,17 @@ PY
 if [ "$RC" -eq 1 ] && [ "$PICK" = bash ] && first | grep -q '^EXITED 5'; then ok "(21) a check written with bash syntax keeps its meaning"
 else bad "(21) rc=$RC out=$(first)"; fi
 
+# (22) with a machine budget the runner is given the configured command itself and runs it through
+#      the budget: it is not refused, it takes a heavy-check slot, and the slot records its duration
+REPO2="$WORK/budgeted"; mkdir -p "$REPO2/.claude"; git -C "$REPO2" init -q
+printf '{"verify": {"test": "echo budgeted"}, "machineBudget": {"heavyChecks": 1}}\n' > "$REPO2/.claude/ds-config.json"
+req budgeted '{"command": "echo budgeted", "waitSeconds": 20}'
+OUT="$(cd "$REPO2" && XDG_CONFIG_HOME="$WORK/config" python3 -B "$H" run < "$WORK/budgeted.json" 2>&1)"; RC=$?
+if [ "$RC" -eq 0 ] && first | grep -q '^EXITED 0' && printf '%s' "$OUT" | grep -q '^budgeted$' \
+   && [ -s "$XDG_CACHE_HOME/devstride-plugin/machine-budget/durations.json" ]; then
+  ok "(22) with a machine budget the configured command runs through the budget's heavy-check slot"
+else bad "(22) rc=$RC durations=$(cat "$XDG_CACHE_HOME/devstride-plugin/machine-budget/durations.json" 2>/dev/null) out=$OUT"; fi
+
 # (11) nothing is left behind: no supervisor and no command of this test still runs
 for f in "$WORK"/*.json; do python3 -B "$H" stop < "$f" >/dev/null 2>&1; done
 sleep 1

@@ -720,7 +720,8 @@ session connected to DevStride asks once which workflow the organization publish
 (`get_workflow_for_item`) and runs that one; with nothing published, no connection or an older
 server it runs the built-in workflow silently. A workflow it cannot safely run (incomplete, a
 changed hash, a newer plugin needed, or a step list the runner refuses) falls back to the built-in
-one with one plain line. The chosen workflow is pinned for the whole run, so a later publish
+one with one plain line, unless your organization marked it Required: then the run stops before
+it changes anything and says why, including when DevStride cannot be reached. The chosen workflow is pinned for the whole run, so a later publish
 changes only the next run. A custom step may name a skill file in your own repository; it is read
 from the commit the checkout is on, never from an uncommitted edit, capped at 64 KB and never
 executed. The same switch that turns the run history off turns this off. The procedure is
@@ -774,7 +775,7 @@ jq -n --slurpfile c .claude/ds-config.json '{config: $c[0], heads: ["develop"], 
 under a committed token budget, with rationale moved to per-skill references loaded only at
 the step that needs them; the full before/after table is in the CHANGELOG.
 
-Current version: **6.11.0** — see [CHANGELOG.md](CHANGELOG.md) for what changed, and
+Current version: **6.12.0** — see [CHANGELOG.md](CHANGELOG.md) for what changed, and
 [RELEASING.md](RELEASING.md) for how releases are cut.
 
 The public repository, `devstride/claude-plugin`, is a published copy written only by the release

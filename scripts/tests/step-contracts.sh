@@ -197,12 +197,12 @@ PUBLISHED = {
     "claim@1": ("claim-story", "CLAIM: WON=continue | RENEWED=continue | TOOK OVER=continue | HELD=end:held | NOT CONFIGURED=skipped | DEGRADED=skipped", "none", [], None, None),
     "start@1": ("story-lifecycle", "START: MOVED=continue | UNCHANGED=continue | FAILED=stop", "none", [], "Mark In Progress", None),
     "branch@1": ("branch-feature", "BRANCH: CREATED=continue | EXISTS=continue | REFUSED=stop", "none", [], "Branch", None),
-    "build@1": ("ultracode-build", "BUILD: READY=continue | NEEDS DECISION=ask | BLOCKED=stop", "none", ["branch@1"], "Build", "building"),
+    "build@1": ("ultracode-build", "BUILD: READY=continue | NEEDS DECISION=ask | BLOCKED=stop | NO CHANGE=continue", "none", ["branch@1"], "Build", "building"),
     "risk-check@1": ("risk-check", "RISK CHECK: CLEAR=continue | FIXED=continue | NEEDS DECISION=ask | BLOCKED=stop", "story", ["build@1"], "STORY RISK CHECK", None),
     "local-checks@1": ("local-checks", "LOCAL CHECKS: PASS=continue | NOT CONFIGURED=continue | FAIL=stop", "tree", ["risk-check@1"], "Verify", "verifying"),
     "review@1": ("review-story", "REVIEW: SETTLED=continue | COVERED=continue | BLOCKED=stop", "patch", ["risk-check@1", "local-checks@1"], "Review", "reviewing"),
     "merge@1": ("merge-story", "MERGE: LANDED=continue | REFRESHED=redo:self | HELD=end:held | BLOCKED=stop", "none", ["review@1", "local-checks@1", "risk-check@1"], "Merge", "landing"),
-    "complete@1": ("story-lifecycle", "COMPLETE: DONE=continue | LANDED=continue | FAILED=stop", "none", ["merge@1"], "Completion ritual", None),
+    "complete@1": ("story-lifecycle", "COMPLETE: DONE=continue | LANDED=continue | NO CHANGE=continue | FAILED=stop", "none", ["merge@1"], "Completion ritual", None),
     "capture@1": ("capture-findings", "FINDINGS: FILED=continue | NONE=continue", "none", ["complete@1"], None, None),
     "sync@1": ("sync-base", "SYNC: CLEAN=continue | DIRTY=stop", "none", ["complete@1"], None, None),
     "custom@1": (None, "STEP: PASS=continue | FAIL=stop | HOLD=end:held", "none", [], None, None),
@@ -586,9 +586,19 @@ for bad in ("merged", "completed", "Landed"):
     edited["contracts"]["complete@1"]["verdict"]["values"][1]["recordsOutcome"] = bad
     check("a recorded outcome outside the list fails the catalog: %s" % bad,
           any(f.startswith("records-outcome: complete@1: ") for f in runner.check_catalog(edited)), runner.check_catalog(edited))
+NO_CHANGE = ["%s %s" % (name, v["value"]) for name, entry in all_contracts.items() for v in entry["verdict"]["values"] if v.get("noChange")]
+check("the one no-change ending is the build's NO CHANGE", NO_CHANGE == ["build@1 NO CHANGE"], NO_CHANGE)
+for mark, value in (("ask", "NEEDS DECISION"), ("records", "NO CHANGE"), ("not true", "NO CHANGE")):
+    edited = copy.deepcopy(catalog)
+    found = [v for v in edited["contracts"]["build@1"]["verdict"]["values"] if v["value"] == value][0]
+    found["noChange"] = "yes" if mark == "not true" else True
+    if mark == "records":
+        found["recordsOutcome"] = "shipped"
+    check("a no-change mark on a %s verdict fails the catalog" % ("non-continue" if mark == "ask" else "recording" if mark == "records" else "non-true"),
+          any(f.startswith("no-change: build@1: ") for f in runner.check_catalog(edited)), runner.check_catalog(edited))
 needs = dict((name, [v["value"] for v in entry["verdict"]["values"] if v["detail"] == "required"]) for name, entry in contracts.items())
-check("the values that must carry a detail: a held claim's holder and the two questions",
-      dict((k, v) for k, v in needs.items() if v and contracts[k]["builtinSkill"] not in ("hotfix-steps", "release-steps") and k not in ("approval@1", "checkpoint@1")) == {"claim@1": ["HELD"], "build@1": ["NEEDS DECISION"], "risk-check@1": ["NEEDS DECISION"]}, needs)
+check("the values that must carry a detail: a held claim's holder, the two questions and the no-change conclusion",
+      dict((k, v) for k, v in needs.items() if v and contracts[k]["builtinSkill"] not in ("hotfix-steps", "release-steps") and k not in ("approval@1", "checkpoint@1")) == {"claim@1": ["HELD"], "build@1": ["NEEDS DECISION", "NO CHANGE"], "risk-check@1": ["NEEDS DECISION"]}, needs)
 check("a gate that cannot be requested names why", needs["approval@1"] == ["UNAVAILABLE"], needs["approval@1"])
 check("a checkpoint that cannot be requested names why", needs["checkpoint@1"] == ["UNAVAILABLE"], needs["checkpoint@1"])
 # Every value's detail, as the step skills a later release writes must repeat it: <name> must, [<name>] may.
@@ -596,12 +606,12 @@ LINES = {
     "claim@1": "CLAIM: WON | RENEWED | TOOK OVER | HELD <holder> | NOT CONFIGURED | DEGRADED [<reason>]",
     "start@1": "START: MOVED [<status>] | UNCHANGED | FAILED [<reason>]",
     "branch@1": "BRANCH: CREATED [<branch>] | EXISTS [<branch>] | REFUSED [<reason>]",
-    "build@1": "BUILD: READY | NEEDS DECISION <question> | BLOCKED [<reason>]",
+    "build@1": "BUILD: READY | NEEDS DECISION <question> | BLOCKED [<reason>] | NO CHANGE <conclusion>",
     "risk-check@1": "RISK CHECK: CLEAR | FIXED [<count>] | NEEDS DECISION <question> | BLOCKED [<reason>]",
     "local-checks@1": "LOCAL CHECKS: PASS [<count>] | NOT CONFIGURED | FAIL [<checks>]",
     "review@1": "REVIEW: SETTLED | COVERED [<reason>] | BLOCKED [<reason>]",
     "merge@1": "MERGE: LANDED [<target>] | REFRESHED | HELD [<reason>] | BLOCKED [<reason>]",
-    "complete@1": "COMPLETE: DONE | LANDED | FAILED [<reason>]",
+    "complete@1": "COMPLETE: DONE | LANDED | NO CHANGE | FAILED [<reason>]",
     "capture@1": "FINDINGS: FILED [<items>] | NONE",
     "sync@1": "SYNC: CLEAN | DIRTY [<paths>]",
     "custom@1": "STEP: PASS | FAIL | HOLD",
@@ -627,7 +637,8 @@ RESULTS = {
     "start@1": (["statusBefore", "statusAfter", "boardPlaced"], {"statusBefore": "string", "statusAfter": "string", "boardPlaced": "boolean"}),
     "branch@1": (["branch", "base", "created"], {"branch": "string", "base": "string", "created": "boolean"}),
     "build@1": (["deferrals", "deviations", "untrackedDeferrals", "dismissed", "scopeLine", "head"],
-                {"deferrals": "array", "deviations": "array", "untrackedDeferrals": "array", "dismissed": "array", "scopeLine": "string", "head": "string"}),
+                {"deferrals": "array", "deviations": "array", "untrackedDeferrals": "array", "dismissed": "array", "scopeLine": "string", "head": "string",
+                 "conclusion": "string|null", "evidence": "array", "checks": "array"}),
     "risk-check@1": (["ledger", "report", "counts", "untrackedDeferrals", "dismissed"],
                      {"ledger": "string", "report": "string", "counts": "object", "untrackedDeferrals": "array", "dismissed": "array",
                       "deferrals": "array", "deviations": "array", "resolved": "array"}),
@@ -940,7 +951,7 @@ def write(name, body, described="Step: do the thing and print one verdict."):
         out.write('---\nname: %s\ndescription: "%s"\n---\n\n%s\n\n%s' % (name, described, POINTER, body))
 
 grouped = [contracts["start@1"], contracts["complete@1"]]
-lines = "`START: MOVED [<status>] | UNCHANGED | FAILED [<reason>]` and `COMPLETE: DONE | LANDED | FAILED [<reason>]`"
+lines = "`START: MOVED [<status>] | UNCHANGED | FAILED [<reason>]` and `COMPLETE: DONE | LANDED | NO CHANGE | FAILED [<reason>]`"
 write("good", "## Verdict\n\n%s\n\n## Steps\n\nDo it.\n" % lines)
 write("stale", "## Verdict\n\n`START: MOVED | STAYED`\n")
 write("silent", "Do it.\n")

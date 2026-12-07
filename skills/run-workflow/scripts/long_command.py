@@ -28,7 +28,8 @@ The first line of the answer is the verdict, and the exit code differs for each:
   STOPPED     exit 1   a `stop` ended it, or nobody waited on it for twenty minutes
 
 Only a command the repository's config names as a check is run: a `verify.*` value or a
-`preShipChecks[].command`. The command's liveness is a lock its supervisor holds, never a search of
+`preShipChecks[].command`. With a machine budget set (build-item's machine_budget.py), the
+supervisor runs it through that budget's `run`, so it waits for a heavy-check slot. The command's liveness is a lock its supervisor holds, never a search of
 the process list: a lock ends with its process, and cannot be fooled by a reused process id or by
 another process whose command line holds the same text.
 """
@@ -48,6 +49,7 @@ sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
 PLUGIN_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
 HELPERS = os.path.join(os.path.dirname(os.path.dirname(HERE)), "build-item/scripts")
+MACHINE_BUDGET = os.path.join(HELPERS, "machine_budget.py")
 CONFIG_PATH = os.path.join(".claude", "ds-config.json")
 DEFAULT_DEADLINE, MAX_DEADLINE = 10800, 21600
 DEFAULT_WAIT, MAX_WAIT = 100, 540
@@ -281,6 +283,18 @@ def shell_line(command):
     return [found, "-c", command] if found else portable().shell(command)
 
 
+def budgeted(top):
+    """True when this machine or the checkout sets a machine budget; a budget that cannot be read holds
+    nothing back."""
+    try:
+        spec = importlib.util.spec_from_file_location("devstride_machine_budget", MACHINE_BUDGET)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module.budget(top) is not None
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def supervise(key):
     """The detached runner: hold the liveness lock, run the command, record how it ended. It finds
     the state folder itself and runs nothing the checkout's config does not name: a record placed
@@ -300,7 +314,10 @@ def supervise(key):
         return 2
     try:
         log = open(record.path("log"), "ab")
-        child = subprocess.Popen(shell_line(request["command"]), cwd=top, stdin=subprocess.DEVNULL,
+        argv = shell_line(request["command"])
+        if budgeted(top):  # the budget's own run checks the command again and waits for a slot
+            argv = [sys.executable, "-B", MACHINE_BUDGET, "run", "--label", "long command", "--", request["command"]]
+        child = subprocess.Popen(argv, cwd=top, stdin=subprocess.DEVNULL,
                                  stdout=log, stderr=subprocess.STDOUT, **portable().group())
     except Exception as error:  # noqa: BLE001 — a command that cannot start is a result, not a crash
         record.write("exit", {"state": "exited", "status": 127, "seconds": 0, "note": str(error)}, once=True)

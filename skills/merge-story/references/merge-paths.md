@@ -39,15 +39,25 @@ and the `receipt` for this tree).
    the hold applies at the epic's release): a hold on the item or an ancestor
    (`${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/release-holds.md`) → no merge; the story
    branch waits, said: `MERGE: HELD <reason>`. The item stays in progress and the run ends held.
-3. **Never production.** A working base equal to `release.productionBranch` → `MERGE: BLOCKED`:
+3. **Built ahead** (`${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/build-ahead.md`), on both
+   paths: first, `build-ahead.py status --branch <branch> --base <workingBase>` after `git fetch
+   origin`. `NONE` or `LANDED` → on. `WAITING <item>` → say "waiting for <item> to land" and run
+   `build-ahead.py wait` with the same arguments and `--minutes 9` (a 10-minute shell timeout),
+   again while that item's story claim is live (`list_claims` kind `story`, key the item); its
+   claim gone and still `WAITING` → `MERGE: HELD <item> stopped without landing`. Never land
+   before it, by either merge.
+4. **Never production.** A working base equal to `release.productionBranch` → `MERGE: BLOCKED`:
    production merges are the owner's, through `/devstride:release`.
-4. **Exactly this commit.** `git rev-parse HEAD` on the story branch is not `commit` → the branch
+5. **Exactly this commit.** `git rev-parse HEAD` on the story branch is not `commit` → the branch
    moved on after its checks: `MERGE: REFRESHED`, nothing merged.
-5. **Deploy configuration and migrations never ride the train** (`route` `train`): check the real
+6. **Deploy configuration and migrations never ride the train** (`route` `train`): check the real
    diff again (`git diff --name-only --no-renames origin/<train>...<commit>` into `routing.py
    excluded`). A match → `MERGE: BLOCKED excluded paths: <paths>`: the one-off ships to `baseBranch`
    by its own pull request, which the loop starts (`skills/build-item/SKILL.md`, The run).
-6. **Consequence notices** just before the merge command, on the head that merges, every profile,
+7. **Published data**, with `publishedData` set: a change touching a declared path lands only
+   with its test passed on `commit` and its owner's notice recorded, on both paths:
+   `${CLAUDE_PLUGIN_ROOT}/skills/merge-story/references/published-data.md`.
+8. **Consequence notices** just before the merge command, on the head that merges, every profile,
    never a gate: `${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/consequence-notices.md`.
 
 ## Fast merge (review path `fast-local`)
@@ -78,7 +88,8 @@ and the `receipt` for this tree).
   is `merge: <itemNumber> <short scope> into <train>`: the item number always leads, whatever
   `epicMergeFormat` says, because `release` reads it later. The BODY carries the review's
   `mergeBody` (each dismissed finding from the risk check and the review, with its rationale, and
-  the landing gate's lines) and the commands and counts of the verification receipt for this tree.
+  the landing gate's lines), the published-data gate's lines when it ran, and the commands and counts of the
+  verification receipt for this tree.
 - `git push origin HEAD:refs/heads/<workingBase>`. **Only once that push SUCCEEDS** delete the story
   branch locally AND remotely; HEAD stays detached on the merge just pushed. A refused push →
   `git checkout <branch>`, which leaves the detached merge behind (nothing to reset); then `git
