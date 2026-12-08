@@ -8,6 +8,100 @@ for what each version component means here and how a release is cut.
 
 ## [Unreleased]
 
+## [7.4.0] — 2026-12-08
+
+### Added
+
+- **Every agent on the Fleet shows what it is doing.** While your organization keeps agent
+  conversations (the Agent conversations setting under Settings → AI & Agents → Agents, on by
+  default), each status
+  report a session sends now carries what the session did since the last one: each tool call that
+  finished, each message its person sent and each turn that ended, with its time. Before, only a
+  session inside a workflow run showed any activity, so most agents opened to empty tabs. A tool
+  call is sent as its tool's name and at most 160 characters built by fixed rules: for a shell
+  command the description the agent gave it, never the command; for a file read or edited its path
+  inside the checkout, or its name alone outside it; a skill's name; a helper agent's description; a
+  fetched address's host; and for every other tool the name alone. A prompt, a reply, a command
+  line, a tool's output and a file's content are never sent, and credentials and e-mail addresses
+  are withheld on the machine and again by DevStride (a description too long to send whole has
+  them withheld before it is cut), and a path a description names outside the checkout is noted
+  as the file's name alone. Nothing is noted or sent until DevStride answers that the
+  organization keeps it, so an organization whose setting is off, and a DevStride from before this,
+  receive nothing. Switching the setting off later takes effect at each running session's next
+  status report: DevStride discards what that report carries, stores nothing more and shows none of
+  what it stored before (which goes when the days it was kept for run out), and the plugin deletes
+  the session's notes file and notes nothing more. The notes wait in an owner-only file on the
+  machine, add no network call to any hook, go only to the organization that said it keeps them (a
+  session that moves to another organization's checkout has them deleted unsent) and are deleted
+  when the session ends. Nothing is noted while a session works in a place where reporting is
+  switched off, though the session still shows under the place it came from, and a session that
+  moves to another repository (or, outside one, to another directory) leaves its notes behind:
+  noting starts again when DevStride next answers that it keeps them. A tool call that finishes
+  in a process the session was resumed away from is not noted, and nothing is noted in a place
+  that reports to another organization than the one that keeps the notes. A repository that
+  reports sessions with its own command is unchanged: its sessions note nothing.
+
+### Changed
+
+- **Messages name where the controls now are in DevStride.** A computer is removed on
+  **Agents → Fleet**, where each computer is now listed with its agents, and the Parallel building
+  limit is under Settings → AI & Agents → Agents. The enrollment messages, the machine skill, the
+  doctor's hint and the message a build shows when a plan is at its limit said Agents → Machines
+  and Agents → Fleet for these before. The message shown when a computer is enrolled and the doctor's
+  hint for a computer that reports as someone else name `/devstride:machine unenroll`, for a
+  member who cannot open the Agents pages.
+
+### Cost
+
+<!-- scripts/measure-cost.sh --table --since f577c524f4 @ 1da510cdba, method: tokens = ceil(utf8_bytes / 3); bytes as `wc -c` -->
+| File | bytes@f577c524f4 | tokens@f577c524f4 | bytes now | tokens now | Δ tokens | budget |
+|---|---:|---:|---:|---:|---:|---:|
+| skills/setup/SKILL.md | 32,098 | 10,700 | 32,098 | 10,700 | +0 | 10,700 |
+| skills/review/SKILL.md | 23,992 | 7,998 | 23,992 | 7,998 | +0 | 7,999 |
+| skills/build-item/SKILL.md | 23,979 | 7,993 | 23,979 | 7,993 | +0 | 8,000 |
+| skills/doctor/SKILL.md | 23,947 | 7,983 | 23,947 | 7,983 | +0 | 8,000 |
+| skills/rationalize-gantt/SKILL.md | 12,332 | 4,111 | 12,332 | 4,111 | +0 | 4,200 |
+| skills/release/SKILL.md | 11,970 | 3,990 | 11,970 | 3,990 | +0 | 4,000 |
+| skills/pr/SKILL.md | 11,547 | 3,849 | 11,547 | 3,849 | +0 | 3,853 |
+| skills/ultracode-build/SKILL.md | 10,997 | 3,666 | 10,997 | 3,666 | +0 | 3,668 |
+| skills/rebalance/SKILL.md | 8,617 | 2,873 | 8,617 | 2,873 | +0 | 2,873 |
+| skills/plan/SKILL.md | 8,464 | 2,822 | 8,464 | 2,822 | +0 | 2,822 |
+| skills/ci-audit/SKILL.md | 7,570 | 2,524 | 7,570 | 2,524 | +0 | 2,600 |
+| skills/create-defect/SKILL.md | 6,612 | 2,204 | 6,612 | 2,204 | +0 | 2,500 |
+| skills/create-story/SKILL.md | 6,283 | 2,095 | 6,283 | 2,095 | +0 | 2,108 |
+| skills/comprehend-plan/SKILL.md | 6,073 | 2,025 | 6,073 | 2,025 | +0 | 2,100 |
+| skills/insert-defect/SKILL.md | 5,565 | 1,855 | 5,565 | 1,855 | +0 | 1,869 |
+| skills/insert-story/SKILL.md | 4,891 | 1,631 | 4,891 | 1,631 | +0 | 1,643 |
+| skills/branch-hotfix/SKILL.md | 4,882 | 1,628 | 4,882 | 1,628 | +0 | 1,636 |
+| skills/branch-feature/SKILL.md | 4,413 | 1,471 | 4,413 | 1,471 | +0 | 1,471 |
+| skills/machine/SKILL.md | 4,214 | 1,405 | 4,208 | 1,403 | -2 | 1,405 |
+| skills/update/SKILL.md | 4,011 | 1,337 | 4,011 | 1,337 | +0 | 1,400 |
+| skills/local-checks/SKILL.md | 3,597 | 1,199 | 3,597 | 1,199 | +0 | 1,200 |
+| skills/pre-ship/SKILL.md | 3,594 | 1,198 | 3,594 | 1,198 | +0 | 1,200 |
+| skills/risk-check/SKILL.md | 3,590 | 1,197 | 3,590 | 1,197 | +0 | 1,200 |
+| skills/run-workflow/SKILL.md | 3,591 | 1,197 | 3,591 | 1,197 | +0 | 1,200 |
+| skills/hotfix-steps/SKILL.md | 3,585 | 1,195 | 3,585 | 1,195 | +0 | 1,200 |
+| skills/plan-steps/SKILL.md | 3,578 | 1,193 | 3,578 | 1,193 | +0 | 1,200 |
+| skills/merge-story/SKILL.md | 3,376 | 1,126 | 3,376 | 1,126 | +0 | 1,126 |
+| skills/release-steps/SKILL.md | 3,288 | 1,096 | 3,288 | 1,096 | +0 | 1,200 |
+| skills/capture-findings/SKILL.md | 3,236 | 1,079 | 3,236 | 1,079 | +0 | 1,100 |
+| skills/claim-story/SKILL.md | 3,157 | 1,053 | 3,157 | 1,053 | +0 | 1,053 |
+| skills/push/SKILL.md | 3,005 | 1,002 | 3,005 | 1,002 | +0 | 1,100 |
+| skills/review-story/SKILL.md | 3,006 | 1,002 | 3,006 | 1,002 | +0 | 1,007 |
+| skills/story-lifecycle/SKILL.md | 2,867 | 956 | 2,867 | 956 | +0 | 956 |
+| skills/update-docs/SKILL.md | 2,614 | 872 | 2,614 | 872 | +0 | 900 |
+| skills/sync-knowledge-base/SKILL.md | 2,425 | 809 | 2,425 | 809 | +0 | 900 |
+| skills/lease-checkout/SKILL.md | 2,208 | 736 | 2,208 | 736 | +0 | 736 |
+| skills/post-deploy/SKILL.md | 2,203 | 735 | 2,203 | 735 | +0 | 735 |
+| skills/local-environment/SKILL.md | 2,083 | 695 | 2,083 | 695 | +0 | 700 |
+| skills/return-checkout/SKILL.md | 1,837 | 613 | 1,837 | 613 | +0 | 613 |
+| skills/sync-base/SKILL.md | 1,652 | 551 | 1,652 | 551 | +0 | 551 |
+| skills/pre-merge-check/SKILL.md | 1,589 | 530 | 1,589 | 530 | +0 | 600 |
+| skills/write-release-notes/SKILL.md | 1,563 | 521 | 1,563 | 521 | +0 | 600 |
+| skills/classify-release/SKILL.md | 1,423 | 475 | 1,423 | 475 | +0 | 500 |
+| alwaysOn.context (skill listing) | 6,560 | 2,187 | 6,560 | 2,187 | +0 | 2,200 |
+| **total (bodies)** | 285,524 | 95,190 | 285,518 | 95,188 | -2 | |
+
 ## [7.3.0] — 2026-12-08
 
 ### Changed
@@ -10284,7 +10378,8 @@ holes found while fixing them.
 - Initial scaffold: plugin manifest, marketplace entry, MIT license, and repository conventions.
   Installed an empty plugin — no skills yet.
 
-[unreleased]: https://github.com/devstride/claude-plugin/compare/devstride--v7.3.0...HEAD
+[unreleased]: https://github.com/devstride/claude-plugin/compare/devstride--v7.4.0...HEAD
+[7.4.0]: https://github.com/devstride/claude-plugin/compare/devstride--v7.3.0...devstride--v7.4.0
 [7.3.0]: https://github.com/devstride/claude-plugin/compare/devstride--v7.2.0...devstride--v7.3.0
 [7.2.0]: https://github.com/devstride/claude-plugin/compare/devstride--v7.1.0...devstride--v7.2.0
 [7.1.0]: https://github.com/devstride/claude-plugin/compare/devstride--v7.0.0...devstride--v7.1.0

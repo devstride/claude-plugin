@@ -9,7 +9,7 @@ allowed-tools: Read(/${CLAUDE_PLUGIN_ROOT}/**)
 **Human output.** Read `${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/plain-language-output.md` once per top-level run; composed skills reuse it. Apply it to every message.
 
 Enrolled once per organization, a computer's sessions show as one machine under its person
-(removable on Agents → Machines). The contract is in
+(removable on Agents → Fleet). The contract is in
 `${CLAUDE_PLUGIN_ROOT}/skills/setup/references/session-presence.md` ("The one key", its paragraph on an enrolled machine).
 
 - `enroll`: the plugin's own hook has already started it the moment the line was typed (or, with words after it, refused it). It made
@@ -32,7 +32,7 @@ Enrolled once per organization, a computer's sessions show as one machine under 
   `--check` also asks DevStride once per organization whether it still knows this computer.
 - `supervisor install` / `supervisor remove`: the hook has already started it; the outcome shows at
   the next prompt. Install keeps this computer connected to DevStride whenever it is on (macOS and
-  Linux; not Windows yet), so Agents → Machines shows Connected, Checking in or Offline; a live
+  Linux; not Windows yet), so Agents → Fleet shows Connected, Checking in or Offline; a live
   connection only where the organization switched machine commands on. A Mac nobody is logged in to
   shows Offline; on Linux the person runs `loginctl enable-linger <user>` to stay connected logged out.
 - `supervisor status`: run `machine.py supervisor status` (the path below) and show its lines in

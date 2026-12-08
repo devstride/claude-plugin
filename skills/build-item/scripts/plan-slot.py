@@ -206,9 +206,9 @@ def full(request):
     agents = "1 agent" if count == 1 else "%d agents" % count
     return {"message": (
         "This plan (%s) already has %s building, which is the most your organization allows. Nothing was "
-        "started. Building now: %s. To allow more, raise Parallel building under Agents, Fleet in DevStride "
-        "(it needs the permission to manage organization settings), or run this again when one of them "
-        "finishes." % (root, agents, names))}
+        "started. Building now: %s. To allow more, raise Parallel building under Settings, AI & Agents, "
+        "Agents in DevStride (it needs the permission to manage organization settings), or run this again when "
+        "one of them finishes." % (root, agents, names))}
 
 
 def room(request):

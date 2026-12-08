@@ -73,7 +73,7 @@ import reporter_credential as store  # noqa: E402  the machine's own files
 
 COLLECT = "/v1/agent-machines/enrollments/collect"
 ENROLL_PAGE = "/oauth/enroll-machine"
-REMOVE_HINT = "Remove it any time on Agents → Machines."
+REMOVE_HINT = "Remove it any time on Agents → Fleet, or with /devstride:machine unenroll."
 try:
     POLL = max(0.05, float(os.environ.get("DEVSTRIDE_ENROLL_POLL") or 5))  # tests shorten it
 except ValueError:
@@ -365,7 +365,7 @@ def unenroll_line(slug, environ):
     store.write_private(enroll_declined_path(environ), {"unenrolledAt": int(time.time())})
     if refused:
         return ("DevStride: %s no longer accepts this machine's key, so it is removed from this computer. If "
-                "Agents \u2192 Machines still lists it, remove it there." % chosen["organizationSlug"]), 0
+                "Agents \u2192 Fleet still lists it, remove it there." % chosen["organizationSlug"]), 0
     return "DevStride: this machine is no longer enrolled in %s." % chosen["organizationSlug"], 0
 
 

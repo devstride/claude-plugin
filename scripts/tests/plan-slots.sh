@@ -93,7 +93,7 @@ _, f = run("full", {"root": root, "limit": 3, "rows": store.listing("plan-slot",
 m = f["message"]
 check("(3) the full message names the plan, the limit, each agent and machine, a local time with its zone, and the setting",
       "This plan (I20100) already has 3 agents building" in m and "alpha on mac-one since 9:14 AM CST" in m and "beta on mac-two" in m
-      and "gamma on mac-one" in m and "Nothing was started" in m and "Parallel building under Agents, Fleet" in m, m)
+      and "gamma on mac-one" in m and "Nothing was started" in m and "Parallel building under Settings, AI & Agents, Agents in DevStride" in m, m)
 
 store.release("plan-slot", root + "#2")
 got, d = take(store, root, 3, holders["delta"], "mac-two", "delta", T0 + timedelta(minutes=1))

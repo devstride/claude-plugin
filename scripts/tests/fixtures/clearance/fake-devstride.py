@@ -11,7 +11,10 @@ that is not a whole number, an `unattended` that is not true or false) and appen
 with `_keyDigest`, the digest of the API key header it arrived with (never the key). It answers
 {outcome: recorded}, or `ended` for an end, or the word in the control file `presence-outcome`; a
 recorded answer also carries `rename`, the JSON object in the control file `presence-rename`, as
-the real server does, until a report sends that object's `at` back as `renameApplied`.
+the real server does, until a report sends that object's `at` back as `renameApplied`, and
+`recordActivity`, true or false as the control file `record-activity` says (without that file the
+answer has no such key, as a server from before it). A report's `activity` is checked as the real
+operation checks it: at most 60 entries of {at, kind, tool?, text?, count?} and nothing else.
 
 `get_workflow_for_item` appends its arguments to <state dir>/workflow-for-item.jsonl and answers
 the JSON object in the control file `workflow-for-item`, else {match: null}.
@@ -153,7 +156,8 @@ PRESENCE_TEXT = {"machine": 200, "label": 200, "branch": 500, "checkout": 500, "
                  "renameApplied": 64}
 PRESENCE_STAMPS = ("reportedAt", "activeAt", "busySince")
 PRESENCE_KEYS = set(PRESENCE_TEXT) | set(PRESENCE_STAMPS) | {"event", "sessionId", "state", "intervalMinutes", "machineUid",
-                                                              "machineId", "unattended", "pluginSource"}
+                                                              "machineId", "unattended", "pluginSource", "activity"}
+ACTIVITY_KEYS = {"at", "kind", "tool", "text", "count"}
 PLUGIN_SOURCES = ("github", "devstride", "other")  # the server that ships with the reported source knows these
 UID_RULE = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
 SECRET_RULE = re.compile(r"^[0-9a-f]{64}$")
@@ -221,7 +225,24 @@ def presence_problem(a):
     for name in PRESENCE_STAMPS:
         if name in a and (not whole(a[name]) or not 0 < a[name] < 10 ** 16):
             return name
+    if "activity" in a and (not isinstance(a["activity"], list) or len(a["activity"]) > 60
+                            or any(activity_problem(entry) for entry in a["activity"])):
+        return "activity"
     return None
+
+
+def activity_problem(e):
+    """Whether the real operation would refuse this activity entry."""
+    if not isinstance(e, dict) or set(e) - ACTIVITY_KEYS or e.get("kind") not in ("tool", "prompt", "turn-end"):
+        return True
+    if not whole(e.get("at")) or e["at"] < 0:
+        return True
+    if "tool" in e and (not isinstance(e["tool"], str) or not re.match(r"^[A-Za-z0-9_.:-]{1,128}$", e["tool"])):
+        return True
+    if "text" in e and (not isinstance(e["text"], str) or not e["text"] or re.search(r"[\x00-\x1f\x7f]", e["text"])
+                        or len(e["text"].encode("utf-16-le")) // 2 > 160):
+        return True
+    return "count" in e and (not whole(e["count"]) or not 1 <= e["count"] <= 100000)
 
 
 def open_stop():
@@ -515,6 +536,8 @@ class Handler(BaseHTTPRequestHandler):
                     answer["rename"] = asked
             if outcome == "recorded" and open_stop():
                 answer["stop"] = open_stop()
+            if outcome == "recorded" and control("record-activity") in ("true", "false"):
+                answer["recordActivity"] = control("record-activity") == "true"
             return self.text(json.dumps({"data": answer}))
         if tool == "sync_session_stop":
             problem = stop_problem(args)

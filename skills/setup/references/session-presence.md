@@ -72,7 +72,7 @@ service file of the person's own, never again after the person's own `unenroll` 
 (the reminder stays), for another person's enrollment, with reporting off, while the machine is
 enrolled and the session's organization is not yet known, or while a machine file cannot be read
 safely; only a person's typed line, never the agent or an unattended session.
-`status` says where it is enrolled; `unenroll`, or Agents → Machines, removes it. Files, 0600
+`status` says where it is enrolled; `unenroll`, or Agents → Fleet, removes it. Files, 0600
 in 0700 folders, in `$XDG_CONFIG_HOME/devstride-plugin/` (else `~/.config/…`, `%APPDATA%\…` on
 Windows): `machine.json`, `machines/<organization id>.json`, `enroll.pending.json` while one waits;
 an older `session-reporter.json` is copied once and removed at the next enroll or unenroll.
@@ -118,8 +118,9 @@ only with a machine credential), `label` (the session's own name), `branch`, `ch
 `pluginSource` (`github`, `devstride` or `other`),
 `intervalMinutes`, `reportedAt`, `activeAt`, `busySince`, `renameApplied` and, on an end, `endReason`:
 the values of the variables below, cleaned (control characters become spaces; cut to 500 characters for the
-branch and checkout, 200 for the machine and label, 64 for the item, version and end reason). **Never session text, a
-prompt, a file's content, a path or the machine's address.** Reports go to the organization the key
+branch and checkout, 200 for the machine and label, 64 for the item, version and end reason), and `activity`
+(below). **Never a prompt, a reply, a command line, a tool's output, a file's content, a path outside the
+checkout or the machine's address.** Reports go to the organization the key
 belongs to. Any member's agent reports its own sessions; who may read the fleet view is the
 organization's to grant, so a member's sessions are visible to its administrators.
 
@@ -131,6 +132,19 @@ with no such tool, or one that refuses the key (HTTP 401 or 403), quiets the ses
 a machine credential aside, for 2 minutes, so a session shows again soon after the machine is
 enrolled again; the next good answer clears it. An end that falls inside a quiet window
 is not sent: the row lapses by silence.
+
+**What the session did.** A `recorded` answer carries `recordActivity: true` only while the organization
+keeps agent conversations. The reporter switches noting on: the presence hook
+appends a line to `${XDG_CACHE_HOME:-~/.cache}/devstride-plugin/session-activity/<session>.jsonl`
+(owner-only, no network call) for each tool call that finished, each message the person sent and each
+turn that ended, and the next report carries the newest 60 as `activity`. An entry is `at`, `kind`
+(`tool`, `prompt`, `turn-end`) and, for a tool, its name and at most 160 characters of `text`: Bash,
+Agent and Task give the call's own `description` (never the command or prompt); Read, Edit, Write and
+NotebookEdit the file's path inside the checkout, its name alone outside it; Skill the skill's name;
+WebFetch the address's host; every other tool none. Identical entries in a row become one with a
+`count`. Credentials and e-mail addresses are withheld before sending and again by DevStride. Notes go
+once a report is recorded; an answer without `recordActivity: true`, a `not-owner` answer, another
+organization's key and an end switch noting off and remove them. A repository's own command sends none.
 
 **A rename asked for on the Agent Fleet** comes back on a `recorded` answer as `rename`. The
 reporter keeps it (`<session>.request.json` beside the title hook's records, owner-only) and

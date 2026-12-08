@@ -112,7 +112,7 @@ GOT="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["sec
 until_there "$CACHE/machine-notice.json"  # left after the supervisor's install the approval also runs
 N1="$(fire SessionStart s4 | field system)"; N2="$(fire SessionStart s4b | field system)"
 if [ "$GOT" = "True mk-${FP:0:12} acme alice machine-${FP:0:8} False" ] && [ "$(mode "$CRED")" = 0o600 ] \
-   && [ "$(mode "$CONF/machines")" = 0o700 ] && case "$N1" in "DevStride: this machine is now enrolled in Acme (acme) as test-box, for alice. Remove it any time on Agents → Machines. DevStride: the supervisor is installed"*) true ;; *) false ;; esac \
+   && [ "$(mode "$CONF/machines")" = 0o700 ] && case "$N1" in "DevStride: this machine is now enrolled in Acme (acme) as test-box, for alice. Remove it any time on Agents → Fleet, or with /devstride:machine unenroll. DevStride: the supervisor is installed"*) true ;; *) false ;; esac \
    && [ -z "$N2" ] && [ -z "$(waiter)" ] && [ ! -e "$CRED.refusing" ]; then
   ok "(4) approved: the credential is kept owner-only with the machine's own secret (an older key's refusals forgotten); the next start says so once; the waiting process ended"
 else bad "(4) got=$GOT cred=$(mode "$CRED") n1=$N1 n2=$N2 waiter=$(waiter)"; fi
@@ -299,8 +299,8 @@ line, code = m.unenroll_line(None, {})
 print("%s|%s|%s" % (code, ",".join(gone), line))
 PY
 )"
-if [ "$UREF" = "0|org-r|DevStride: refco no longer accepts this machine's key, so it is removed from this computer. If Agents → Machines still lists it, remove it there." ]; then
-  ok "(12b) a refused unenroll removes the key here and says to check Agents → Machines, never that the machine is gone there"
+if [ "$UREF" = "0|org-r|DevStride: refco no longer accepts this machine's key, so it is removed from this computer. If Agents → Fleet still lists it, remove it there." ]; then
+  ok "(12b) a refused unenroll removes the key here and says to check Agents → Fleet, never that the machine is gone there"
 else bad "(12b) got $UREF"; fi
 
 # (13) the organization rule and the addresses, as functions

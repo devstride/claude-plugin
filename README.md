@@ -179,7 +179,7 @@ what makes a machine **ready for agents**.
 4. **Enroll this computer and keep it connected.** Type `/devstride:setup` (or
    `/devstride:machine enroll`). It does two things: it **registers the computer with the Fleet**
    (a link and a six-character check code; approve it in your browser within 10 minutes, and the
-   computer shows on **Agents → Machines** under you), and, once you approve, it **installs the
+   computer shows on **Agents → Fleet** under you), and, once you approve, it **installs the
    supervisor**, a small background service that calls home to DevStride every minute so the
    computer shows as connected even with no session open (macOS, and Linux where systemd runs it; not on Windows yet).
    Until both are done, every prompt you type, and the status line, names the one command that
@@ -274,8 +274,26 @@ the session runs a DevStride skill.
   it made for itself (and its machine record, when it is enrolled), the
   branch, the checkout folder's base name, an item number the branch names, the plugin version,
   the event (start, beat or end) with its state, the report interval, timestamps, and why a
-  session ended. **Never** session text, a prompt, a file's content, a path or the
-  machine's address.
+  session ended. **Never** a prompt, a reply, a command line, a tool's output, a file's content, a
+  path outside the checkout or the machine's address.
+- **What a session did** is sent too, while your organization keeps agent conversations (the
+  **Agent conversations** setting under Settings → AI & Agents → Agents, on by default; the same
+  setting says for how many days). Each report then carries what the session did since the last
+  one, so an agent on the
+  Fleet shows its activity whether or not it runs a workflow: each tool call that finished, each
+  message its person sent (the fact and the time, never the message) and each turn that ended. A
+  tool call is its tool's name and at most 160 characters built by fixed rules: for a shell command
+  the description the agent gave it, never the command; for a file read or edited its path inside
+  the checkout, or its name alone outside it; a skill's name; a helper agent's description; a
+  fetched address's host; and for every other tool, an MCP server's included, the name alone.
+  Credentials and e-mail addresses are withheld on the machine and again by DevStride. While the
+  setting is off, DevStride stores nothing a session reports and shows none of what it stored
+  before; that is not deleted at once, it goes when the days it was kept for run out. A running
+  session learns of the switch at its next status report: until then it still notes what it does
+  on its machine, and that one report still carries those notes, which DevStride discards. The
+  plugin then deletes the session's notes file and notes nothing more. Notes go only to the
+  organization that said it keeps them: a session that moves to another organization's checkout
+  has them deleted unsent.
 - **Who sees it.** Any member's sessions are reported; the Fleet is readable by the people your
   organization lets read it (its Owner and Admins by default), so a member's sessions are visible
   to their administrators.
@@ -300,7 +318,7 @@ the session runs a DevStride skill.
   supervisor, which keeps the machine connected with no session open. The agent never sees a
   secret. Removing either yourself is respected (nothing puts it back by itself), but the reminder
   stays until you switch reporting off. `/devstride:machine status` says where it is enrolled; remove it any time on
-  **Agents → Machines**, or with `/devstride:machine unenroll`. A machine enrolled in several
+  **Agents → Fleet**, or with `/devstride:machine unenroll`. A machine enrolled in several
   organizations reports each session to the one the session works in.
 
 The contract is `skills/setup/references/session-presence.md`.
@@ -790,7 +808,7 @@ jq -n --slurpfile c .claude/ds-config.json '{config: $c[0], heads: ["develop"], 
 under a committed token budget, with rationale moved to per-skill references loaded only at
 the step that needs them; the full before/after table is in the CHANGELOG.
 
-Current version: **7.3.0** — see [CHANGELOG.md](CHANGELOG.md) for what changed, and
+Current version: **7.4.0** — see [CHANGELOG.md](CHANGELOG.md) for what changed, and
 [RELEASING.md](RELEASING.md) for how releases are cut.
 
 The public repository, `devstride/claude-plugin`, is a published copy written only by the release

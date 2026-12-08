@@ -6,7 +6,7 @@ load: contract
 **Goal:** a person starts the build command on one plan in a second terminal, in a second checkout,
 and that agent takes the next story nobody is building whose prerequisites have landed. How many
 agents may build one plan at once is an organization setting stored in DevStride (Parallel building,
-under Agents, Fleet; 3 unless changed, 1 for one at a time). Claims decide everything here; a
+in Settings; 3 unless changed, 1 for one at a time). Claims decide everything here; a
 speed bump, not a lock: a person or an older plugin that never claims is not counted.
 
 Every decision is `python3 ${CLAUDE_PLUGIN_ROOT}/skills/build-item/scripts/plan-slot.py

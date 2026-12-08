@@ -501,7 +501,7 @@ if [ "$CHECK1" = "AGENT CONNECTION: READY (enrolled machine, acme, owner jane)" 
   ok "(11c) check names the enrolled machine's organization and owner; identity names the key's member (stored for a machine, one whoami for a full key); a report goes with the machine's credential and names its record"
 else bad "(11c) check=$CHECK1 identity=$IDENT_REP full=$IDENT_FULL rc=$RC"; fi
 
-# (11d) a machine credential DevStride no longer knows (the machine removed on Agents → Machines) is set
+# (11d) a machine credential DevStride no longer knows (the machine removed on Agents → Fleet) is set
 #       aside, so the machine reads as not enrolled there and the session-start line says so: at once on a
 #       401, and on the gateway's bare refusal (which a passing outage gives too) once it has lasted; a
 #       403, a refusal that names its reason or an outage keeps it; check sends nothing

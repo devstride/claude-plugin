@@ -208,6 +208,17 @@ The contract: skills/setup/references/session-presence.md.
            CLAUDE_CODE_SESSION_ID and CLAUDE_PID so the repository can resolve the session's name.
            The keeper also starts machine.py refresh, detached, at its first wake and every hour after,
            when an enrollment's stored answer is a day old.
+           What the session did: once DevStride has answered that it keeps this session's activity
+           (the built-in reporter switches it on, only while the organization keeps agent
+           conversations), PostToolUse and PostToolUseFailure note the tool that finished,
+           UserPromptSubmit that its person sent a message (never the message) and Stop and
+           StopFailure that a turn ended, each as one line appended to a file on this machine
+           (skills/build-item/scripts/session_activity.py: what a line may hold, and never a prompt,
+           a reply, a command line, a tool's output or a file's content). No network call, and
+           nothing at all for a session whose activity is not kept. The built-in reporter sends the
+           notes with the session's next report. `send` removes the notes and switches noting off
+           after an `end`, whether or not its report ran, and after any report a repository's own
+           command made.
 
 DEVSTRIDE_PRESENCE_MINUTE (seconds in a keeper minute, default 60) exists for the tests only.
 Records: ${XDG_CACHE_HOME:-~/.cache}/devstride-plugin/presence/<session>.json (and the session's
@@ -240,6 +251,7 @@ import plugin_source  # noqa: E402  the one classifier of where this machine's p
 import presence_settings  # noqa: E402  the one decision: off, the repository's command, or the built-in reporter
 import session_stop  # noqa: E402  the stop a person asked for, kept by the built-in reporter's stop check
 import session_item  # noqa: E402  the item a session leased a checkout or claimed a story for, before its branch names one
+import session_activity  # noqa: E402  what a session did, noted for its next report while DevStride keeps it
 
 REPORTER = os.path.join(os.path.dirname(SCRIPT), "presence-report.py")
 QUIET_REFUSED = 1800     # seconds the built-in reporter stays quiet after a definite refusal
@@ -1268,6 +1280,13 @@ def send(event, state, sid, incarnation, sequence, at):
             if not record or record.get("id") != incarnation or sequence <= int(record.get("done") or 0):
                 return  # the record was replaced, or a newer report for this session already ran
         code, mode = run_command(sid, record, event, state, at)
+        if event == "end" or mode == "command":
+            # an ended session's notes go whether or not its last report ran (a quiet window, no key),
+            # and a session a repository's own command reports notes nothing
+            try:
+                session_activity.forget(sid)
+            except Exception:
+                pass
         with state_lock(sid):
             latest = load(sid)
             if latest and latest.get("id") == incarnation:  # never recreate a record removed meanwhile
@@ -1305,6 +1324,33 @@ def hook():
         report_hook(event, sid, payload)
     finally:
         flush(event)
+
+
+def place_holder(top, place):
+    """What names the organization this place reports to, as the reporter names it for a session's
+    noting; None when the place has no key to report with."""
+    try:
+        import devstride_connection
+        creds = devstride_connection.credentials(os.environ, devstride_connection.config_file(os.environ),
+                                                 devstride_connection.project_places(top, place), reporter=True,
+                                                 session=_SESSION[0] if _SESSION else None)
+        return session_activity.holder_of(creds.get("DEVSTRIDE_ORG_ID"))
+    except Exception:
+        return None
+
+
+def note_activity(event, sid, payload, top, place):
+    """Note what this event says the session did (a tool call that finished, a message its person
+    sent, a turn that ended) for the next report to carry: a local append, never a network call, and
+    nothing at all unless DevStride answered that it keeps this session's activity
+    (skills/build-item/scripts/session_activity.py), and only in a place that reports to the
+    organization whose answer that was. Never raises."""
+    try:
+        if event in session_activity.KINDS and session_activity.recording(sid) \
+                and session_activity.granted_by(sid) == place_holder(top, place):
+            session_activity.note(sid, event, payload, top)
+    except Exception:
+        pass  # what the Fleet shows the session did is a convenience; its status stands without it
 
 
 def report_hook(event, sid, payload):
@@ -1362,10 +1408,12 @@ def report_hook(event, sid, payload):
             return
         if held and here:
             return
-        if not here or (here["mode"] == "builtin" and was and was["mode"] == "command"):
-            # moved to a place where reporting is off, or away from a repository whose own command
+        noting = bool(here)  # where reporting is off the session still shows under the place it came
+        if not here or (here["mode"] == "builtin" and was and was["mode"] == "command"):  # from, but
+            # what it does here is never noted for that place's organization.
+            # Moved to a place where reporting is off, or away from a repository whose own command
             # reports this session to a place that names none: keep reporting under the one it came from
-            top, place = record.get("top"), record.get("dir") or record.get("top")
+            top, place, noting = record.get("top"), record.get("dir") or record.get("top"), False
         fresh = record is None
         previous = None if fresh else record.get("state")
         if event in LATER:
@@ -1378,6 +1426,16 @@ def report_hook(event, sid, payload):
         if not record.get("id"):
             record["id"] = secrets.token_hex(6)  # this record's incarnation: sends are bound to it
         moved = not fresh and record.get("top") != top
+        if moved or (not fresh and not top and record.get("dir") != place):
+            # what was noted belongs to the place the session left (outside a repository, the directory:
+            # each may be connected to another organization), so none of it goes with a report from
+            # this one, and nothing is noted here until DevStride answers for this place
+            try:
+                session_activity.forget(sid)
+            except Exception:
+                pass
+        if noting:  # only now: an event of a process this session has left behind was turned away above
+            note_activity(event, sid, payload, top, place)
         state, active = transition(event, payload, record, int(now * 1000))
         sent, state = record.get("sent") or 0, state or previous or ("working" if fresh else None)
         if fresh and opens and isinstance(payload.get("transcript_path"), str) \
@@ -1419,8 +1477,9 @@ def report_hook(event, sid, payload):
         prune(sid, now)
         try:
             session_item.prune(keep=sid, now=now)
+            session_activity.prune(keep=sid, now=now)
         except Exception:
-            pass  # another session's old item record is harmless
+            pass  # another session's old item record or activity notes are harmless
     if event == "SessionStart" and session_stop.read(sid) is not None:
         # started again with a stop still kept: no keeper ran while the session was ended to hear a
         # person let it continue, so ask now, before its first prompt reaches the stop gate; a slower

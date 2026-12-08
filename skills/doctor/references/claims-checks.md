@@ -31,8 +31,8 @@ status` (no network, never a value) and report its lines: `MACHINE:`, then `ENRO
 - **Whose key it is.** With a key, run `python3 "${CLAUDE_PLUGIN_ROOT}/hooks/presence-report.py"
   identity` (`KEY USER: <username>`) and call `whoami` over your own DevStride connection. Different
   members → FAIL: "this machine reports its sessions as <key user>, but you are signed in as <you>".
-  Fix: replace the key with your own (`/devstride:setup connect`), or remove the machine on
-  Agents → Machines and type `/devstride:machine enroll` yourself. `KEY USER: unknown (…)` → WARN, as it reads.
+  Fix: replace the key with your own (`/devstride:setup connect`), or type
+  `/devstride:machine unenroll`, then `/devstride:machine enroll` yourself. `KEY USER: unknown (…)` → WARN, as it reads.
 - **`AGENT CONNECTION: NOT READY (this machine is not enrolled …)`** → WARN: "this machine is not
   enrolled, so its sessions are not on the Fleet". Fix: type `/devstride:machine enroll` yourself (a
   narrow key that can only report this member's sessions, hear their stops and read its own record).

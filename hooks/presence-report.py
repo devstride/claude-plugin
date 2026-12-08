@@ -48,8 +48,25 @@ intervalMinutes, reportedAt, activeAt, busySince, unattended (true on a start or
 is at, else absent), endReason, renameApplied, waiting (what the session waits for under this machine's
 budget, skills/build-item/scripts/machine_budget.py, while it waits) and machineBudget (that budget's
 limits, its running and waiting heavy checks and expectedWaitSeconds, when the machine has one; neither
-on an end). Never session text, a prompt, a file's
-content, a path or the machine's address.
+on an end), and `activity`: what the session did since its last report, only once DevStride has answered
+that it keeps this session's activity (below). Never a prompt, a reply, a command line, a tool's output,
+a file's content, a path outside the checkout or the machine's address.
+
+What the session did: a recorded answer carries `recordActivity: true` only while the organization keeps
+agent conversations. The reporter then switches noting on for the session
+(skills/build-item/scripts/session_activity.py: the presence hook notes each tool call that finished,
+each message the person sent and each turn that ended, by that file's fixed rules), and each later
+report carries at most 60 of the notes as `activity`, the newest, with credentials and e-mail addresses
+withheld from each text by the rule a kept conversation goes through
+(skills/run-workflow/scripts/workflow.py); a text that rule could not be loaded for is not sent.
+Noting is switched on for the organization whose answer said so, and its notes go to no other: a
+report made with another organization's key (the session moved to a checkout of another one) removes
+them unsent and carries none, until that organization answers for itself. Notes
+are removed once DevStride answers the report was recorded, so a report that did not arrive sends them
+again; a report DevStride answered with an error drops the notes it carried, so one bad note never keeps
+the session off the Fleet. A recorded answer without `recordActivity: true` (an organization that keeps
+none, or a server from before this), an answer that the session is another member's, and an end each
+switch noting off and remove what was noted. None of this changes the exit code.
 
 A rename someone asked for on the Agent Fleet comes back on a recorded answer as `rename` (the name
 and when it was asked for). The reporter keeps it on this machine
@@ -84,6 +101,7 @@ try:
     import session_rename  # noqa: E402  the rename asked for on the Agent Fleet, kept for the title hook
     import session_stop  # noqa: E402  the stop asked for on the Agent Fleet, kept for the gate and the step runner
     import session_item  # noqa: E402  the item the session leased a checkout or claimed a story for, and its title
+    import session_activity  # noqa: E402  what the session did, noted by the presence hook for the next report
     UNLOADED = None
 except Exception as error:  # a helper this system cannot run: main() says so in its own words
     UNLOADED = type(error).__name__
@@ -272,15 +290,17 @@ def refusal_ended(creds, environ):
         reporter_credential.refusal_cleared(creds["DEVSTRIDE_ORG_ID"], environ)
 
 
-def deliver(body, creds, environ=None):
+def deliver(body, creds, environ=None, problem=None):
     """Send one report; (the exit code the hook reads, the server's answer or None). A machine
     credential DevStride no longer knows, or one it says belongs to another computer, is set aside,
     so the session-start line tells the person the machine is not enrolled there instead of the
-    machine staying off the Fleet with no word."""
+    machine staying off the Fleet with no word. A list given as `problem` receives the failure."""
     environ = os.environ if environ is None else environ
     try:
         answer = connection.call_tool(TOOL, body, creds, timeout=TIMEOUT, attempts=1)
     except connection.Problem as error:
+        if problem is not None:
+            problem.append(error)
         # a credential set aside is not a refusal to wait out: a key of the connection may report next,
         # and a 30-minute quiet would keep running sessions off the Fleet after the machine is enrolled again
         if drop_refused_reporter(creds, error, environ):
@@ -376,6 +396,77 @@ def keep_item(body, answer, creds):
         pass  # a convenience for the session's name; the report stands without it
 
 
+def utf16_cut(text, limit):
+    """`text` cut to `limit` UTF-16 units, as the server counts them, with no half of a pair left."""
+    out, used = [], 0
+    for character in text:
+        size = 2 if ord(character) > 0xFFFF else 1
+        if used + size > limit:
+            break
+        out.append(character)
+        used += size
+    return "".join(out)
+
+
+def activity_holder(creds):
+    """What names the organization this report goes to, for the session's noting to be bound to: a
+    digest of its id, never the id (no file of the notes holds one)."""
+    return session_activity.holder_of(creds.get("DEVSTRIDE_ORG_ID"))
+
+
+def with_activity(body, creds):
+    """(the body carrying `activity`, what the session did since its last recorded report; how many
+    noted lines that stands for). The body unchanged and 0 when noting is off for the session or
+    nothing was noted, and when another organization's answer switched it on: what was noted is
+    then removed unsent. Each text is scrubbed here; one that cannot be is left out. Never raises."""
+    try:
+        sid = body["sessionId"]
+        if session_activity.recording(sid) and session_activity.granted_by(sid) != activity_holder(creds):
+            session_activity.forget(sid)  # this organization has not said it keeps the session's activity
+            return body, 0
+        entries, lines = session_activity.take(sid)
+        if not entries:
+            return body, lines
+        scrub = session_activity.scrubber() if any("text" in entry for entry in entries) else None
+        out = []
+        for entry in entries:
+            entry = dict(entry)
+            text = entry.pop("text", None)
+            if text and scrub:
+                text = clean(utf16_cut(scrub(text, session_activity.TEXT_MAX), session_activity.TEXT_MAX),
+                             session_activity.TEXT_MAX)
+                if text:
+                    entry["text"] = text
+            out.append(entry)
+        return dict(body, activity=out), lines
+    except Exception:
+        return body, 0  # the report stands without it
+
+
+def keep_activity(body, answer, lines, problem, creds):
+    """After a report: switch the session's noting on or off as the answer says, and remove the
+    notes the report carried once they are recorded. Never raises and never changes the exit code."""
+    try:
+        sid = body["sessionId"]
+        outcome = answer.get("outcome") if isinstance(answer, dict) else None
+        if body["event"] == "end" or outcome == "not-owner":
+            session_activity.forget(sid)  # an ended session, or another member's, notes nothing more
+        elif outcome == "recorded":
+            if answer.get("recordActivity") is True:
+                session_activity.switch_on(sid, activity_holder(creds))
+                session_activity.sent(sid, lines)
+            else:  # the organization keeps none, or a server from before this: nothing is noted or sent
+                session_activity.forget(sid)
+        elif answer is None and lines and any(
+                isinstance(error, connection.Unavailable) and not error.unreachable and error.detail is not None
+                for error in problem):
+            # DevStride answered this report with an error: the same notes are never sent again, so
+            # one it will not take cannot keep the session off the Fleet
+            session_activity.sent(sid, lines)
+    except Exception:
+        pass  # what the Fleet shows the session did; the report stands without it
+
+
 def report(environ):
     body = body_from(environ)
     if body is None:
@@ -387,7 +478,10 @@ def report(environ):
     except connection.Problem:
         return EXIT_TRANSIENT  # no key just now (a file being rewritten): the keeper leaves if it stays so
     body = machine_ids(with_rename_applied(body), creds, environ)
-    code, answer = deliver(body, creds, environ)
+    body, noted = with_activity(body, creds)
+    problem = []
+    code, answer = deliver(body, creds, environ, problem)
+    keep_activity(body, answer, noted, problem, creds)
     if code == 0 or body["event"] == "end":  # an ended session waits on no rename, whatever the answer
         keep_rename(body, answer)
     if code == 0:
