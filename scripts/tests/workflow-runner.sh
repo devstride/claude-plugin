@@ -659,7 +659,7 @@ def section_lifecycle():
     check("the ship-intent request is one the ship-intent helper takes as it is",
           declared.returncode == 0 and json.loads(declared.stdout)["payload"]["stage"] == "building" and json.loads(declared.stdout)["key"] == "I123", declared.stderr)
     check("a payload reads the context and earlier results",
-          seen["risk-check"]["payload"]["build"]["untrackedDeferrals"] == ["tidy the export menu"] and seen["risk-check"]["payload"]["profile"] == "standard"
+          seen["risk-check"]["payload"]["build"]["newWork"] == ["tidy the export menu"] and seen["risk-check"]["payload"]["profile"] == "standard"
           and seen["local-checks"]["payload"]["branch"] == "feature" and seen["local-checks"]["payload"]["previousProof"] is None
           and seen["build"]["payload"]["answer"] is None and seen["complete"]["payload"]["releaseUnit"] == "I120"
           and seen["merge"]["payload"]["review"]["path"] == "fast-local", seen["risk-check"]["payload"])

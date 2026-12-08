@@ -577,8 +577,7 @@
       "calledBy": [
         "doctor 4",
         "setup E3",
-        "hotfix-steps hotfix-stage",
-        "release-steps owner-go-ahead"
+        "hotfix-steps hotfix-stage"
       ],
       "unset": "no per-environment infrastructure: no stage renders and doctor reports N/A",
       "contract": "skills/setup/references/config-defaults.md",
@@ -988,7 +987,7 @@
     {
       "key": "defects",
       "type": "object",
-      "description": "deferred-work placement",
+      "description": "where work a person postpones is parked",
       "since": "pre-registry"
     },
     {
@@ -1009,18 +1008,23 @@
     },
     {
       "key": "defects.rollingFollowUp",
-      "type": "boolean",
-      "default": true,
-      "description": "collect an epic's filed findings that block nothing (neither a P1 nor a security finding) in that epic's one follow-up item instead of an item each; contract: skills/capture-findings/SKILL.md",
-      "since": "6.12.0"
+      "type": "any",
+      "description": "the retired switch for one follow-up item per epic",
+      "since": "6.12.0",
+      "deprecated": {
+        "severity": "warn",
+        "message": "ignored: a finding is never filed for later any more, it is fixed, noted on the planned item that fixes it, built next as a one-off or dismissed; remove it"
+      }
     },
     {
       "key": "defects.followUpPlacement",
-      "type": "string",
-      "enum": ["deferred", "epic"],
-      "default": "deferred",
-      "description": "where an epic's follow-up items go: the plan's deferred container, or under the epic itself marked as not blocking its release; contract: skills/build-item/references/deferred-container.md",
-      "since": "6.12.0"
+      "type": "any",
+      "description": "the retired choice of where an epic's follow-up item went",
+      "since": "6.12.0",
+      "deprecated": {
+        "severity": "warn",
+        "message": "ignored: there are no follow-up items any more, a finding is fixed, noted on the planned item that fixes it, built next as a one-off or dismissed; remove it"
+      }
     },
     {
       "key": "commitConventions",

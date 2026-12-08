@@ -74,28 +74,26 @@ at-most-once-per-cycle rule exists precisely to stop a re-matched finding inflat
 invocation carries into the resumed one's report rather than being recomputed, for the same
 reason.
 
-## Why a deferral must leave a trace, and where it goes
+## Why an unfixed finding must leave a trace, and where it goes
 
 An unfixed finding that vanishes without a posted rationale is indistinguishable from a finding
 nobody ever looked at: the next reviewer re-raises it, or nobody does. A posted dismissal is that
-trace; only a finding worth filing (step 4: a P1, a security finding, or one both likely and
-material) also becomes an item, as filing minor ones parks work nobody builds. Discovered scope
-is always captured — missing scope has no likelihood to weigh. The same applies to an
-out-of-scope capture — left as PR prose it is invisible to the loop forever, because nothing
+trace; only a finding worth fixing (step 4: a P1, a security finding, or one both likely and
+material) also becomes work, because a finding is either worth fixing or not worth tracking.
+Discovered scope is always captured — missing scope has no likelihood to weigh. The same applies
+to an out-of-scope capture — left as PR prose it is invisible to the loop forever, because nothing
 downstream reads a PR comment looking for work.
 
-The route differs by what the finding IS. A bug goes to `create-defect` in DEFERRED placement,
-any other postponed follow-up to `create-story` in DEFERRED placement; both park it in the plan
-root's ONE container (`${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/deferred-container.md`)
-and record a related-to edge back to the item whose review produced it — no `blocked_by`, no
-execution-order number, so no build agent ever picks it up and no release unit is held away from
-zero remaining leaves by work that was explicitly deferred. Discovered SCOPE is the exception: a story the plan actually
-needs belongs in the dependency chain, so it splices in through `insert-story`. Driven runs
-hand both kinds back on the untracked-deferral list instead of filing them inline, because
-`capture-findings` is the single place that files them — one writer, one shape.
+The route differs by what the finding IS. One the work of an already-planned item fixes is a
+comment on that item. Discovered SCOPE the plan actually needs belongs in the dependency chain, so
+it splices in through `insert-story`. Anything else worth fixing becomes a one-off the loop builds
+next, related to the item whose review produced it. Nothing is parked as deferred work: a parked
+finding is one nobody builds and almost nobody reads again. Driven runs hand them back on the
+new-work list instead of filing them inline, because `capture-findings` is the single place that
+files them — one writer, one shape.
 
 ## Cited by
 
 - `skills/review/SKILL.md` — the pointer after the roster announcement ("Read … when a roster
-  resolves to fewer engines than the config declares, or before changing a mode definition or a
-  deferral route").
+  resolves to fewer engines than the config declares, or before changing a mode definition or
+  where an unfixed finding goes").

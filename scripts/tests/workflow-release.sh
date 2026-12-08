@@ -271,7 +271,7 @@ MOVED = {  # how the old sentence began: [(the new words carrying its rule, thei
     "**Re-validate the head IMMEDIATELY before the flip**": [("**Re-validate the head immediately before the flip or the hand-back.**", R + "release-review.md"), ("recomputes the delta and restarts the review on the new head", R + "release-review.md")],
     "Record the SHA that finally settles": [("the SHA that finally settled is `<reviewedHead>`", R + "release-review.md")],
     "Any return to step 2 voids any owner yes given.": [("Any return to this step voids any owner yes already given.", R + "release-review.md")],
-    "Only genuinely ambiguous/risky findings stall": [("Only a genuinely ambiguous or risky finding stalls", R + "release-review.md"), ("item when a plan root exists, else it is noted for the owner; never spliced.", R + "release-review.md")],
+    "Only genuinely ambiguous/risky findings stall": [("Only a genuinely ambiguous or risky finding stalls", R + "release-review.md"), ("named in the recap as the next item to build; never parked as deferred work, never spliced.", R + "release-review.md")],
     "**Do NOT merge here**": [("never spliced. Do NOT merge here.", R + "release-review.md")],
     "Step 4 reports the class.": [("the release class, the pre-ship result, the pre-merge verdict", R + "owner-go-ahead.md")],
     "FAIL` is a STOP**": [("`FAIL` naming EVERY failed entry**", PS)],

@@ -30,7 +30,7 @@ sizing narrows how wide the Claude pass looks, never who reviews or whether the 
    `{base, cycles, engines: [{engine, result, reason?}], findings: [{id, severity, disposition,
    note?}]}` into
    `python3 ${CLAUDE_PLUGIN_ROOT}/skills/build-item/scripts/review-gate.py record`. Use `fixed`,
-   `dismissed`, `refuted`, `deferred` or `captured`; each note is one line in your own words, never
+   `dismissed`, `refuted` or `captured`; each note is one line in your own words, never
    an engine's text. Each engine's `result` is its latest across the review (the last cycle it ran; a Claude-only
    follow-up keeps the CLI engine's earlier result): `findings`, `no-findings` or
    `failed` with a one-line `reason` (an `engine` answer of `returned` is read first, then mapped); `claude` and, with `review.localCommand` set, another engine
@@ -43,7 +43,7 @@ sizing narrows how wide the Claude pass looks, never who reviews or whether the 
    merge commit count (`train_receipts.py`); the line alone is text anyone with push access could
    write. `NOT POSTED` → say it once and land anyway: the train's pull request then reviews this
    one-off itself.
-4. **Return:** the triaged findings, the untracked-deferral list, the lessons tally, the cycle
+4. **Return:** the triaged findings, the new-work list, the lessons tally, the cycle
    count, the reviewed head, and the gate's `mergeBody`.
 
 **A later change to the patch** (a fix, or a merged train that changed it) is a new head. Run

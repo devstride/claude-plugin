@@ -40,7 +40,7 @@ MUST = [
      "a separate clone with no remote base answers CLEAR"),
     ("skills/risk-check/references/story-risk-check.md", "Name in `resolved` the ids of earlier entries the delta fixed or overtook",
      "a finding a later fix resolved is still filed and reported"),
-    ("skills/risk-check/references/story-risk-check.md", "Every deferral, dismissal and deviation carries an `id`",
+    ("skills/risk-check/references/story-risk-check.md", "Every deferral, new-work entry, dismissal and deviation carries an `id`",
      "a later screen has nothing to name what it resolved by"),
     (RS, "Keep the lease (`checkout-pool-commands.md`: a STOP this session will resume keeps it)",
      "a resumable stop hands the checkout back"),

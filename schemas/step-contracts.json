@@ -211,7 +211,7 @@
         "required": [
           "deferrals",
           "deviations",
-          "untrackedDeferrals",
+          "newWork",
           "dismissed",
           "scopeLine",
           "head"
@@ -219,7 +219,7 @@
         "types": {
           "deferrals": "array",
           "deviations": "array",
-          "untrackedDeferrals": "array",
+          "newWork": "array",
           "dismissed": "array",
           "scopeLine": "string",
           "head": "string",
@@ -289,14 +289,14 @@
           "ledger",
           "report",
           "counts",
-          "untrackedDeferrals",
+          "newWork",
           "dismissed"
         ],
         "types": {
           "ledger": "string",
           "report": "string",
           "counts": "object",
-          "untrackedDeferrals": "array",
+          "newWork": "array",
           "dismissed": "array",
           "deferrals": "array",
           "deviations": "array",
@@ -457,7 +457,7 @@
         "required": [
           "path",
           "cycles",
-          "untrackedDeferrals",
+          "newWork",
           "dismissed",
           "pullRequest",
           "mergeBody"
@@ -465,7 +465,7 @@
         "types": {
           "path": "string",
           "cycles": "count",
-          "untrackedDeferrals": "array",
+          "newWork": "array",
           "dismissed": "array",
           "pullRequest": "number|null",
           "mergeBody": "string|null",
@@ -661,7 +661,7 @@
       "shipIntentStage": null
     },
     "capture@1": {
-      "summary": "File the follow-up work the build, the risk check and the review left untracked.",
+      "summary": "Turn each finding the build, the risk check and the review handed on into planned work: a note on the item that fixes it, scope spliced into the plan, or a one-off built next.",
       "builtinSkill": "capture-findings",
       "payload": {
         "item": "context.item",
@@ -694,7 +694,8 @@
         ],
         "types": {
           "filed": "array",
-          "inserted": "array"
+          "inserted": "array",
+          "oneOffs": "array"
         }
       },
       "proof": {
@@ -967,12 +968,12 @@
         ]
       },
       "result": {
-        "required": ["commit", "deferrals", "deviations", "untrackedDeferrals", "dismissed", "scopeLine", "head"],
+        "required": ["commit", "deferrals", "deviations", "newWork", "dismissed", "scopeLine", "head"],
         "types": {
           "commit": "string",
           "deferrals": "array",
           "deviations": "array",
-          "untrackedDeferrals": "array",
+          "newWork": "array",
           "dismissed": "array",
           "scopeLine": "string",
           "head": "string"

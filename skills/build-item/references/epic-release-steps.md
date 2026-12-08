@@ -47,11 +47,8 @@ With `claims` set, the release is declared as
   `line` `judge` gives (`not-reported`: no run was recorded; `incomplete`: the steps named).
   **A warning for the reviewer, never a block**: the release goes on, and the full review covers
   those stories like any other. No tracker tool, or reporting off → one line saying so.
-- **Open follow-ups**: every open item `deferred-container.py members` names `nonBlocking` under
-  the unit (nodes read with their descriptions) goes in the body under `Open follow-ups (not
-  blocking this release)`, number and title each; none → the section is left out. They never hold
-  the release (`deferred-container.md`, Follow-ups). The review's one list of findings is posted
-  on the pull request (`skills/review/references/review-bar.md`).
+- **The review's one list of findings** is posted on the pull request
+  (`skills/review/references/review-bar.md`).
 - **Migrations first**: before the cut, always, run the check in
   `${CLAUDE_PLUGIN_ROOT}/skills/release/references/migration-approval.md` on the unit's head; an
   unapproved migration is asked about now, never after the cut.
@@ -90,7 +87,8 @@ With `claims` set, the release is declared as
   validation/review/CI, docs, whether live, the remaining production action, and the unit's and
   its leaves' consequence notices (`consequence-notices.md`). Surface, never
   perform, the owner-cut promotion (`/devstride:release`). New findings → invoke `capture-findings`
-  with the release unit.
+  with the release unit, then build each of its `oneOffs` by number (`build-item` step 0) before
+  selecting again.
 - **Last, after the recap:** merged onto the train with `release.autoStart.enabled` → its trigger
   (`${CLAUDE_PLUGIN_ROOT}/skills/release/references/auto-start.md`), after docs staged `live: false`.
   The checkout lease is KEPT through it: `return-checkout` waits until the trigger answers SKIP or ERROR, loses the claim, or the release it starts stops, and that release runs in this same leased checkout.

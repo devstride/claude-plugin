@@ -6,7 +6,7 @@ load: contract
 Every reviewer the loop runs (Claude's finders, a local CLI engine such as Codex, a cloud
 reviewer, a person's thread) and every round of a review answers to ONE bar. A fix round, or a
 held release, happens only for a finding at or above it. The owner reads one plain list per story
-and per release of what was fixed, dismissed and followed up, and why. A team may also set a
+and per release of what was fixed, dismissed and handed on, and why. A team may also set a
 budget: once it is spent with a serious problem still open, the loop stops and asks the owner
 rather than opening cycle after cycle. This file is the authority; `review`, `risk-check` and
 `review-story` cite it, and `python3 ${CLAUDE_PLUGIN_ROOT}/skills/review/scripts/review-bar.py`
@@ -20,8 +20,8 @@ is the code every decision runs through.
 |---|---|---|
 | `blocker` | a P1, or a finding both likely and material (a serious P2; a security finding is material) | fixed under every profile; holds the release while open; the only thing that opens a cycle past the target |
 | `floor` | at or above the profile's `fixFloor` but not a blocker (`p1-security`: any security finding; `all-confirmed`: any real finding; `likely-important`: none beyond the blockers) | fixed now; holds while open; never opens a cycle past the target |
-| `below` | everything else real and in scope (under `likely-important`, an unlikely security finding too) | dismissed with its one-line reason, unless worth filing (`capture-findings` step 1 says which, and where each goes); never a round, never a hold |
-| `out-of-scope` | real, but not this change's | captured when worth filing, else dismissed; never a round |
+| `below` | everything else real and in scope (under `likely-important`, an unlikely security finding too) | dismissed with its one-line reason, unless worth fixing (`capture-findings` step 1 says which, and where each goes); never a round, never a hold |
+| `out-of-scope` | real, but not this change's | captured when worth fixing, else dismissed; never a round |
 | `refuted` | checked and not real | dropped |
 
 **Every engine's findings reach the triage.** `triage` is given `engines`, one `{engine, result}`
@@ -31,7 +31,7 @@ into one id with every source kept, the list of engines that raised it, each cou
 an `imported: true` finding (a caller's hand-off, such as the fast path's risk-check findings)
 keeps its engine, which need not have run this cycle. It refuses when an engine that
 returned findings has none in the request, a finding names an engine that did not run, a finding
-has no disposition, or a finding at the bar is dismissed, captured or deferred instead of fixed
+has no disposition, or a finding at the bar is dismissed or captured instead of fixed
 (below-bar treatment of a finding at the bar is a silent waiver). The one exception is
 `accepted`: the owner, after a budget stop, accepted the finding by name as a tracked item; it
 names that `item` and the owner's `reason`, and the list shows it as accepted by the owner. A refusal is the review's to

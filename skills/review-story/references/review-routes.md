@@ -29,13 +29,13 @@ request, which would spend a CI run.
 ## Fast path
 
 - **`review` in LOCAL-ONLY mode** with the base (`origin/<workingBase>`), profile and caller ledger
-  (the risk check's ledger and findings, the verification receipt, the dismissed and untracked
+  (the risk check's ledger and findings, the verification receipt, the dismissed and new-work
   lists): no second engine, but it owns triage, fixes and lessons. On the release train see "The
   train's landing review": a small fix may skip it, any other runs LOCAL-FULL instead.
 - **Fix every fix-in-story finding it returns** (its `fixFloor` triage; a reasoned deferral is not
   re-imposed) per `commitConventions.reviewFixFormat` (fallback
-  `fix(<scope>): <summary> [<itemNumber> review]`); an unfixed finding worth filing (`review` step
-  4) → its owning item, else the untracked-deferral list; any other → dismissed, with its rationale
+  `fix(<scope>): <summary> [<itemNumber> review]`); an unfixed finding worth fixing (`review` step
+  4) → its owning item, else the new-work list; any other → dismissed, with its rationale
   in `mergeBody` (with the risk check's dismissed findings), which the fast merge puts in its
   merge-commit body.
 - **The one list on the item**: once settled, post `review-bar.py triage`'s `html` as one comment

@@ -83,7 +83,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROUTING = os.path.join(HERE, "routing.py")
-CLOSED = ("fixed", "dismissed", "refuted", "deferred", "captured")
+CLOSED = ("fixed", "dismissed", "refuted", "captured")
 RESULTS = ("findings", "no-findings", "failed")
 SCHEMA = 2
 SHA = re.compile(r"^[0-9a-f]{40}([0-9a-f]{24})?$")

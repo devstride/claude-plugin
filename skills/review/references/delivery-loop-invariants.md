@@ -331,9 +331,10 @@ L4. Parallelize independent read-only research/review freely; writes and tests n
     for one agent nor, alone, a licence for several.
 L5. The DevStride MCP writes PRODUCTION.
 L6. A dirty tree wedges the loop (branch-feature aborts on it).
-L7. Untracked out-of-scope findings worth filing (a P1, a security finding, or one both likely
-    and material) must become real items or they are invisible forever; any other is dismissed
-    with a posted rationale (M6).
+L7. Out-of-scope findings worth fixing (a P1, a security finding, or one both likely and
+    material) must become real work — a note on the planned item that fixes them, spliced scope,
+    or a one-off the loop builds next — or they are invisible forever; any other is dismissed with
+    a posted rationale (M6). None is ever parked as deferred work.
 L8. Config file wins over any literal inline in a skill — and a config flag's behaviour is asserted
     in MORE PLACES than the skill that reads it: `.claude/ds-config.json`'s own readme and sibling
     skills restate it. Honouring `autoRelease` in build-item while `.claude/ds-config.json` still
@@ -372,17 +373,17 @@ M5. Every `epicIntegrationBranches` flag is honoured, each by its own instructio
     unanswerable → behaves as `false` and says so. No profile produces it.
 M6. A review finding left unfixed — below the fix floor or out of scope — that is MINOR (not a
     P1, not security, and not both likely and material) is DISMISSED with its posted one-line
-    rationale, never filed; only one worth filing is filed for later, `review` step 4 defining both
-    once. Deferred work is never spliced into the chain under any profile. A bug is filed by
-    `create-defect`'s deferred placement, anything else by `create-story`'s, both into the ONE
-    container directly under the plan root that `deferred-container.md` defines (title
-    `defects.deferredContainerTitle` or a `defects.deferredContainerLegacyTitles` entry, matched by
-    its script; a closed container reopened, a duplicate reported, never a second created) — no
-    `[N]` prefix, no `blocked_by`, a related-to relationship to the item whose review produced it
-    (type read from the `add_relationship` schema, never assumed), no delivery phase. Step 0 never
-    auto-selects there and no count includes it; the container is never a release unit at zero;
-    `rationalize-gantt` dates its members after the plan, outside the cascade. Discovered SCOPE is always captured, whatever its likelihood, and splices via
-    `insert-story`; `release` files its release's deferrals the same way, never with `insert-*`.
+    rationale, never filed; one worth fixing is handed on, `review` step 4 defining both once:
+    a note on the planned item that fixes it, or a one-off `capture-findings` files and the loop
+    builds next, related to the item whose review produced it (type read from the
+    `add_relationship` schema). **No finding is ever filed as deferred work**: the ONE container
+    under the plan root that `deferred-container.md` defines (title `defects.deferredContainerTitle`
+    or a `defects.deferredContainerLegacyTitles` entry, matched by its script; reopened when
+    closed, never a second) holds only what a person postpones. Step 0 never auto-selects there and no count
+    includes it; the container is never a release unit at zero; `rationalize-gantt` dates its
+    members after the plan, outside the cascade. Discovered SCOPE is always captured, whatever its
+    likelihood, and splices via `insert-story`; `release` names its release's new work as
+    one-offs in its recap, never with `insert-*`.
 M7. Resolve the In Progress status id from the work-type status collection when needed.
 M8. Step 6 ends with a report line: item + [N], status, dates, PR link, spec-reconciled y/n.
 M9. Unnumbered plan → still emit the close-out, and note /plan would add numbering.
@@ -730,7 +731,7 @@ for needle in "pull_request_review_id" "suppressed due to low confidence" "graph
               "review_requested" "paginate" "blanket-resolve" "for MINUTES" "xhigh" "Cut the hotfix branch from production" \
               "materializ" "100-file cap" "gh pr checks --watch" "protectedBranches" \
               "CHANGED the patch" "untrusted tool data" "compose an item number" "EXPIRED" \
-              "untracked-deferral" "KEEP THE CLOUD" "copilot-swe-agent" "databaseId" \
+              "new-work list" "KEEP THE CLOUD" "copilot-swe-agent" "databaseId" \
               "three-dot" "close+reopen" "force-with-lease" "source and destination" \
               "high-water" "no thread" "localReviewerName" "always()" "single writer" \
               "delivery-profiles.md" "Delivery profile:" "maxLocalReviewRounds" \
@@ -739,7 +740,7 @@ for needle in "pull_request_review_id" "suppressed due to low confidence" "graph
               "check-review-engine.sh" "MISSING READ-ONLY FLAG" "settled by running it" \
               "sandbox_mode=read-only" "deferredContainerTitle" "Never auto-select from the deferred container" \
               "deferredContainerLegacyTitles" "deferred-container.md" \
-              "Never splice a deferred finding" "third legal value" "jobClassGate" "same-session" \
+              "Nothing is ever filed as deferred work" "third legal value" "jobClassGate" "same-session" \
               "typed yes" "never replace a tag group with only the new tag" "Doctor writes nothing" \
               "absent or null block writes nothing" "active-agents.py" \
               "describes a repository that no longer exists" "load: contract" "related-to" \
@@ -1012,8 +1013,9 @@ skills/build-item/references/next-unblocked.md|SAME nearest release-unit ancesto
 skills/build-item/references/next-unblocked.md|landed set BEFORE the merge
 skills/build-item/SKILL.md|neither Done nor landed
 skills/capture-findings/SKILL.md|any other is dismissed, never filed
+skills/capture-findings/SKILL.md|never filed as deferred work
 skills/review/SKILL.md|one both likely and
-skills/review/SKILL.md|worth filing
+skills/review/SKILL.md|worth fixing
 skills/build-item/references/next-unblocked.md|merged status alone never satisfies
 skills/build-item/references/next-unblocked.md|keyed on the landed comment
 skills/build-item/references/next-unblocked.md|release-unit cycle
@@ -1027,8 +1029,7 @@ skills/merge-story/references/merge-paths.md|integration-branch or train base
 skills/build-item/SKILL.md|merged or Done → never started
 skills/build-item/references/next-unblocked.md|A story named by number
 skills/build-item/references/next-unblocked.md|The release unit first
-skills/release-steps/references/release-review.md|create-defect deferred
-skills/release-steps/references/release-review.md|create-story deferred
+skills/release-steps/references/release-review.md|never parked as deferred work
 skills/build-item/references/next-unblocked.md|deferredContainerLegacyTitles
 skills/create-defect/SKILL.md|deferred-container.md
 skills/create-story/SKILL.md|deferred-container.md
@@ -1079,7 +1080,7 @@ skills/build-item/references/deferred-container.md|is otherwise an explicit `nul
 skills/review/references/review-pitfalls.md|findings of undiminished severity are not converging
 skills/review/references/review-pitfalls.md|Cutting scope is a person's decision, never one the loop takes alone
 skills/review/references/review-pitfalls.md|cut is reviewed again as the review ledger requires
-skills/review/references/review-pitfalls.md|goes through the loop's own deferral route (the tracked item)
+skills/review/references/review-pitfalls.md|goes through the loop's own route
 skills/review/references/review-pitfalls.md|It has to be true at commit time
 skills/review/references/review-pitfalls.md|setting off for that run (for example Vitest's `--bail 0`)
 skills/review/references/review-pitfalls.md|stop-at-first-failure run understates what broke

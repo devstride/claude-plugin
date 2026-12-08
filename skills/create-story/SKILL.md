@@ -1,6 +1,6 @@
 ---
 name: create-story
-description: Create a one-off Story (inbound request / ad-hoc work not in a sequenced plan), place it on a board, assign it to the current user, then deliver it once through the build-item loop; `deferred <item#>` parks a follow-up in the plan root's deferred container instead, never built
+description: Create a one-off Story (inbound request / ad-hoc work not in a sequenced plan), place it on a board, assign it to the current user, then deliver it once through the build-item loop; `deferred <item#>` parks work a person postpones in the plan root's deferred container instead, never built
 ---
 
 **Human output.** Read `${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/plain-language-output.md` once per top-level run; composed skills reuse it. Apply it to every message.
@@ -8,7 +8,7 @@ description: Create a one-off Story (inbound request / ad-hoc work not in a sequ
 **Goal.** Create a NEW Story (the one-day leaf role — this org's Story type) outside any sequenced `/devstride:plan` roadmap, in one of two PLACEMENT modes — decide the mode FIRST:
 
 - **ONE-OFF** (default, steps 0–2): an inbound request or ad-hoc work — file it in the map, put it on a board, assign it, then deliver it with the SAME build loop `/devstride:build-item` runs, exactly ONCE.
-- **DEFERRED** (section D, replacing steps 0–2 entirely): park a postponed follow-up that is not a bug (tech debt, a clean-up, hardening, a dated after-deploy step) under the plan root, relate it back, and STOP — never built. A bug goes to `/devstride:create-defect deferred <item#>`. Its callers (`review` step 4, `capture-findings`) dismiss a finding not worth filing; a person's explicit `deferred` request is filed as asked.
+- **DEFERRED** (section D, replacing steps 0–2 entirely): park work a person chooses to postpone that is not a bug (an idea, a proposal, tech debt, a dated after-deploy step) under the plan root, relate it back, and STOP — never built. A bug goes to `/devstride:create-defect deferred <item#>`. Only a person's explicit `deferred` request enters it: a build, risk-check or review finding is never parked (`capture-findings`).
 
 Use **`/devstride:insert-story`** instead when the work belongs in a sequenced plan — it splices into the dependency chain, numbers it, and lets the loop pick it up in order.
 
@@ -34,12 +34,11 @@ Argument — free text describing the story, optionally with a parent item or wo
 1. **Create** with workType = the org's story-flavored leaf type via `get_work_type_hierarchy` (this org: `Story`), description = an honest one-paragraph spec (the create mechanics of `${CLAUDE_PLUGIN_ROOT}/skills/plan/references/splice-mechanics.md` step 3, minus its priority rule (priority is step 0's)). No `[N]` prefix, no edges — the missing splice is what separates this skill from `insert-story`. A `--ticket` is verified before this create and linked after it, as an `originating_ticket` relationship only — never another type (that contract).
 2. **Deliver** via `/devstride:build-item <item#>` in its auto-detected one-off mode; follow-ups become their own `create-story` / `create-defect` items.
 
-## D. DEFERRED placement — park a follow-up, never build it now
+## D. DEFERRED placement — park work a person postpones, never build it now
 
-Enter this mode INSTEAD of steps 0–2 when `capture-findings` invokes this skill in DEFERRED
-placement, or when `$ARGUMENTS` says `deferred` together with the item number the follow-up came
-from (e.g. `deferred I20431 retire the legacy webhook adapter`). It applies under EVERY delivery
-profile.
+Enter this mode INSTEAD of steps 0–2 only when `$ARGUMENTS` says `deferred` together with the item
+number the postponed work came from (e.g. `deferred I20431 retire the legacy webhook adapter`).
+It applies under EVERY delivery profile.
 
 - **Follow `${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/deferred-container.md`** in full:
   resolve the plan root, find, reopen or create the ONE container, create the item in it with the

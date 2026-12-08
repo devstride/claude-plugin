@@ -59,19 +59,4 @@ for bad_input in '{"containers":[],"nodes":[]}' '{"root":{"number":"I1","done":"
   if [ "$rc" = 2 ]; then ok "malformed settle input exits 2 ($bad_input)"; else bad "malformed settle $bad_input -> rc=$rc $out"; fi
 done
 
-MARK='<p><strong>Blocks release:</strong> no</p>'
-expect "members: a follow-up marked not blocking under its epic counts as deferred work" members "{\"containers\":[],\"nodes\":[{\"number\":\"I2\",\"parentNumber\":\"I1\"},{\"number\":\"I3\",\"parentNumber\":\"I2\",\"description\":\"$MARK<p>notes</p>\"},{\"number\":\"I4\",\"parentNumber\":\"I2\",\"description\":\"<p>Blocks release: no</p>\"}]}" '[d["members"],d["nonBlocking"]]' '[["I3"], ["I3"]]'
-expect "members: marks and the container together, no duplicates" members "{\"containers\":[\"I9\"],\"nodes\":[{\"number\":\"I9\",\"parentNumber\":\"I1\"},{\"number\":\"I10\",\"parentNumber\":\"I9\",\"description\":\"$MARK\"},{\"number\":\"I3\",\"parentNumber\":\"I2\",\"description\":\"$MARK\"}]}" 'd["members"]' '["I3", "I9", "I10"]'
-expect "settle: an open marked follow-up under an epic is deferred work, not value work" settle "{\"root\":{\"number\":\"I1\",\"done\":false},\"containers\":[],\"nodes\":[{\"number\":\"I2\",\"parentNumber\":\"I1\",\"leaf\":false,\"done\":false},{\"number\":\"I3\",\"parentNumber\":\"I2\",\"leaf\":true,\"done\":true},{\"number\":\"I4\",\"parentNumber\":\"I2\",\"leaf\":true,\"done\":false,\"description\":\"$MARK\"}]}" '[d["openDeferred"],d["openValue"],d["root"]]' '[["I4"], [], "keep-open"]'
-expect "follow-up: finds the epic's one item, lowest number, title normalised" follow-up '{"epic":{"number":"I5","title":" User  feedback "},"placement":"deferred","children":[{"number":"I9","title":"follow-ups: user feedback"},{"number":"I7","title":"Follow-ups: User feedback"},{"number":"I6","title":"Deferred"}]}' '[d["title"],d["item"],d["create"],d["parent"],d["mark"]]' '["Follow-ups: User feedback", "I7", false, "container", null]'
-expect "follow-up: none yet under the epic: create it with the not-blocking mark" follow-up '{"epic":{"number":"I5","title":"User feedback"},"placement":"epic","children":[{"number":"I8","title":"Follow-ups: Other epic"}]}' '[d["item"],d["create"],d["parent"],d["mark"]]' "[null, true, \"epic\", \"$MARK\"]"
-for bad_input in '{"placement":"deferred","children":[]}' '{"epic":{"number":"I5","title":""},"children":[]}' '{"epic":{"number":"I5","title":"E"},"placement":"board","children":[]}' '{"epic":{"number":"I5","title":"E"},"children":"x"}'; do
-  out="$(run follow-up "$bad_input")"; rc=$?
-  if [ "$rc" = 2 ]; then ok "malformed follow-up input exits 2 ($bad_input)"; else bad "malformed follow-up $bad_input -> rc=$rc $out"; fi
-done
-expect "members and settle: a description as search_items returns it ({html}) is read" members "{\"containers\":[],\"nodes\":[{\"number\":\"I3\",\"parentNumber\":\"I2\",\"description\":{\"html\":\"$MARK\"}},{\"number\":\"I4\",\"parentNumber\":\"I2\",\"description\":{\"html\":\"\"}}]}" 'd["nonBlocking"]' '["I3"]'
-expect "settle: a marked follow-up read as {html} is deferred work" settle "{\"root\":{\"number\":\"I1\",\"done\":false},\"containers\":[],\"nodes\":[{\"number\":\"I2\",\"parentNumber\":\"I1\",\"leaf\":false,\"done\":false},{\"number\":\"I4\",\"parentNumber\":\"I2\",\"leaf\":true,\"done\":false,\"description\":{\"html\":\"$MARK\"}}]}" '[d["openDeferred"],d["openValue"]]' '[["I4"], []]'
-out="$(run members '{"containers":[],"nodes":[{"number":"I2","parentNumber":"I1","description":5}]}')"; rc=$?
-if [ "$rc" = 2 ]; then ok "a description that is not text exits 2"; else bad "description 5 -> rc=$rc $out"; fi
-
 [ "$FAIL" -eq 0 ]

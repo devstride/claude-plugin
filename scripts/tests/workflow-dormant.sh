@@ -138,7 +138,7 @@ HOTFIX = {
     "hotfix-stage@1": lambda head: told("HOTFIX STAGE: NAMED local", {"stage": "local", "production": False}),
     "hotfix-environment@1": lambda head: told("HOTFIX ENVIRONMENT: RECREATED", {"case": 1, "mode": "inPlace", "why": "recreate is set", "restartDevServer": True}),
     "hotfix-report@1": lambda head: told("HOTFIX CUT: DONE feature", {"branch": "feature", "case": "1"}),
-    "hotfix-fix@1": lambda head: told("HOTFIX FIX: COMMITTED " + head, {"commit": head, "deferrals": [], "deviations": [], "untrackedDeferrals": [], "dismissed": [], "scopeLine": "Fixes the login crash.", "head": head}),
+    "hotfix-fix@1": lambda head: told("HOTFIX FIX: COMMITTED " + head, {"commit": head, "deferrals": [], "deviations": [], "newWork": [], "dismissed": [], "scopeLine": "Fixes the login crash.", "head": head}),
     "hotfix-merge@1": lambda head: told("HOTFIX MERGE: MERGED abc1234", {"sha": "abc1234", "pullRequest": 7}),
     "deploy-approval@1": lambda head: told("DEPLOY APPROVAL: APPROVED", {"mergeSha": "abc1234", "approved": True}),
     "deploy-confirm@1": lambda head: told("DEPLOY: CONFIRMED abc1234", {"mergeCommit": "abc1234", "confirmedAt": "2026-11-21T19:00:00Z"}),
@@ -355,6 +355,26 @@ ADDED = {"recordedOutcome": (None, "landed", "shipped"), "continuedPastFailures"
 # The refusals whose code changed, by walk: the release step skill was missing, and is now not
 # switched on; a gate or a checkpoint was a step 4.8.1 had no contract for, and is now not switched on.
 RENAMED_REFUSALS = {"a gate and a checkpoint handed to start": {"unknown-contract": "skill-dormant"}}
+# A result key renamed since 4.8.1: its answers carry the old name, read here as the new one, as a
+# key and inside the payload a run answer also hands over as one JSON string, compared on both sides
+# with its keys in order (the findings a build, risk check or review hands on as new work, once
+# listed as untracked deferrals).
+RENAMED_KEYS = {"untrackedDeferrals": "newWork"}
+
+
+def renamed(value, names=RENAMED_KEYS):
+    if isinstance(value, dict):
+        return dict((names.get(key, key), renamed(inner, names)) for key, inner in value.items())
+    if isinstance(value, list):
+        return [renamed(inner, names) for inner in value]
+    if isinstance(value, str) and value.startswith("{"):
+        try:
+            return json.dumps(renamed(json.loads(value), names), sort_keys=True, separators=(",", ":"))
+        except ValueError:
+            return value
+    return value
+
+
 # A stop that asks a person no longer ends the run: 4.8.1 told the tracker it ended `interrupted`,
 # and the run now stays open so the answer carries it on. Only that ending is set aside, and only on
 # such a stop; the answer must then carry no ending at all.
@@ -442,6 +462,7 @@ for name in sorted(before):
                     value = new["answer"].pop(key)
                     if value not in allowed:
                         extra.append("%s call %d: %s is %r" % (name, at + 1, key, value))
+        old, new = renamed(old), renamed(new, {})
         old = opened_stop(old, new)
         old, new = told_tracker(old, new, said_once, issued)
         if old.get("refused") in RENAMED_REFUSALS.get(name, {}):

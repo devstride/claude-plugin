@@ -2001,8 +2001,8 @@ def proof_fault(contract, entry, proof, value=None, result=None):
     return None
 
 
-ACCUMULATED = ("untrackedDeferrals", "dismissed", "deferrals", "deviations")
-COUNTED = {"untrackedDeferrals": "deferred", "deferrals": "deferred", "dismissed": "dismissed"}
+ACCUMULATED = ("newWork", "dismissed", "deferrals", "deviations")
+COUNTED = {"newWork": "deferred", "deferrals": "deferred", "dismissed": "dismissed"}
 
 
 def entry_id(entry):

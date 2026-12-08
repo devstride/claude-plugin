@@ -80,8 +80,8 @@ verifier: separate those ids before sending the ordinary remainder to the groupi
 verdict per id. Retry one malformed group response once inside the current cycle, then record that
 reviewer as degraded; never recurse on malformed output.
 
-Act by `fixFloor`. Record every non-fixed actionable finding as deferred (with its owning item or
-untracked tag) or dismissed with rationale; drop REFUTED findings. A behavioral verdict names the
+Act by `fixFloor`. Record every non-fixed actionable finding as left to its owning item, as new
+work, or dismissed with rationale; drop REFUTED findings. A behavioral verdict names the
 path exercised and meaningful untried paths, never merely "verified".
 
 ## Cumulative ledger, target and safety continuation

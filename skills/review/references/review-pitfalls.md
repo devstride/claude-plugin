@@ -17,8 +17,8 @@ ledger's human gate and raise re-scoping there, naming the part that generates m
 Cutting scope is a person's decision, never one the loop takes alone, and whatever remains after a
 cut is reviewed again as the review ledger requires.
 
-A deferral is only honest if it goes through the loop's own deferral route (the tracked item), and
-into the operator's docs when the change affects operators. It has to be true at commit time, not
+Cut work is only honest if it goes through the loop's own route (a planned item or new work),
+and into the operator's docs when the change affects operators. It has to be true at commit time, not
 intended.
 
 ## Judging what a test proves

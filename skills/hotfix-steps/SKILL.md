@@ -45,6 +45,6 @@ and never carried over to a newer merge.
 
 ## Result
 
-After the verdict and its evidence, one fenced `json` block. hotfix-preflight: `branch`, `base`, `prefix`, `date`, `dateFormat`, `configSource`. hotfix-branch: `branch`, `base`, `baseSha`, `pushed`, `shipIntent`. hotfix-stage: `stage`, `production`. hotfix-environment: `case`, `mode`, `why`, `restartDevServer`. hotfix-report: `branch`, `case`. hotfix-fix: `commit`, `deferrals`, `deviations`, `untrackedDeferrals`, `dismissed`, `scopeLine`, `head`. hotfix-merge: `sha`, `pullRequest`. deploy-approval: `mergeSha`, `approved`. deploy-confirm: `mergeCommit`, `confirmedAt`. hotfix-close: `mergeSha`, `openRelease`.
+After the verdict and its evidence, one fenced `json` block. hotfix-preflight: `branch`, `base`, `prefix`, `date`, `dateFormat`, `configSource`. hotfix-branch: `branch`, `base`, `baseSha`, `pushed`, `shipIntent`. hotfix-stage: `stage`, `production`. hotfix-environment: `case`, `mode`, `why`, `restartDevServer`. hotfix-report: `branch`, `case`. hotfix-fix: `commit`, `deferrals`, `deviations`, `newWork`, `dismissed`, `scopeLine`, `head`. hotfix-merge: `sha`, `pullRequest`. deploy-approval: `mergeSha`, `approved`. deploy-confirm: `mergeCommit`, `confirmedAt`. hotfix-close: `mergeSha`, `openRelease`.
 
 **Step rules.** Each call: verdict first; safe to re-run; config wins; it never starts a subagent and never decides what runs next.

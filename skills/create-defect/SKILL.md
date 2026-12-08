@@ -1,6 +1,6 @@
 ---
 name: create-defect
-description: Create a Defect (inbound bug report / ad-hoc fix not in a sequenced plan), place it on a board, assign it to the current user, then deliver it once through the build-item loop; `deferred <item#>` parks a bug finding in the plan root's deferred container instead, never built
+description: Create a Defect (inbound bug report / ad-hoc fix not in a sequenced plan), place it on a board, assign it to the current user, then deliver it once through the build-item loop; `deferred <item#>` parks a bug a person postpones in the plan root's deferred container instead, never built
 ---
 
 **Human output.** Read `${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/plain-language-output.md` once per top-level run; composed skills reuse it. Apply it to every message.
@@ -8,7 +8,7 @@ description: Create a Defect (inbound bug report / ad-hoc fix not in a sequenced
 **Goal.** Create a NEW Defect (the one-day leaf role — this org's Defect type) outside any sequenced `/devstride:plan` roadmap, in one of two PLACEMENT modes — decide the mode FIRST:
 
 - **ONE-OFF** (default, steps 0–2): an inbound bug report or ad-hoc fix — file it in the map, put it on a board, assign it, then deliver it with the SAME build loop `/devstride:build-item` runs, exactly ONCE.
-- **DEFERRED** (section D, replacing steps 0–2 entirely): park a postponed finding that is a bug under the plan root, relate it back, and STOP — never built. Its callers (`review` step 4, `capture-findings`) dismiss a finding not worth filing (not a P1, not security, not both likely and material); a person's explicit `deferred` request is filed as asked.
+- **DEFERRED** (section D, replacing steps 0–2 entirely): park a bug a person chooses to postpone under the plan root, relate it back, and STOP — never built. Only a person's explicit `deferred` request enters it: a build, risk-check or review finding is never parked (`capture-findings`).
 
 Use **`/devstride:insert-defect`** instead when the fix belongs in a sequenced plan — it splices into the dependency chain, numbers it, and lets the loop pick it up in order.
 
@@ -35,13 +35,12 @@ Argument — free text describing the defect, optionally with a parent item or w
 1. **Create** with workType = the org's defect-flavored leaf type via `get_work_type_hierarchy` (this org: `Defect`), description = an honest one-paragraph repro/root-cause spec with expected-vs-actual (the create mechanics of `${CLAUDE_PLUGIN_ROOT}/skills/plan/references/splice-mechanics.md` step 3, minus its priority rule (priority is step 0's)) — capture repro steps if the user supplied enough, otherwise ask. Set `isBug: true`. No `[N]` prefix, no edges — the missing splice is what separates this skill from `insert-defect`. A `--ticket` is verified before this create and linked after it, as an `originating_ticket` relationship only — never another type (that contract).
 2. **Deliver** via `/devstride:build-item <item#>` in its auto-detected one-off mode; follow-ups become their own `create-defect` / `create-story` items.
 
-## D. DEFERRED placement — park a finding that is a bug, never build it now
+## D. DEFERRED placement — park a bug a person postpones, never build it now
 
-Enter this mode INSTEAD of steps 0–2 when `capture-findings` invokes this skill in DEFERRED
-placement, or when `$ARGUMENTS` says `deferred` together with the item number the finding was
-found against (e.g. `deferred I20431 retry loop double-counts on 429`). It applies under EVERY
-delivery profile. A finding that is not a bug is filed by `/devstride:create-story deferred
-<item#>` instead.
+Enter this mode INSTEAD of steps 0–2 only when `$ARGUMENTS` says `deferred` together with the item
+number the bug was found against (e.g. `deferred I20431 retry loop double-counts on 429`). It
+applies under EVERY delivery profile. Postponed work that is not a bug is filed by
+`/devstride:create-story deferred <item#>` instead.
 
 - **Follow `${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/deferred-container.md`** in full:
   resolve the plan root, find, reopen or create the ONE container, create the item in it with the

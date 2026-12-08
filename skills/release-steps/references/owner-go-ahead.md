@@ -13,9 +13,9 @@ the standing yes and the unattended stop are
 answered in the session; it is never an approval gate somewhere else.
 
 1. **Config wins.** Load `.claude/ds-config.json`: `release.autoDeployOnMerge` (quoted back,
-   never assumed), `stage.resolve`, `release.clearance`, `release.lightRelease.standingYes`,
-   `release.fullRelease.standingYes`, `release.devDeployVerification`, `release.deployApproval`,
-   `needsYou.label`.
+   never assumed), `stage.productionStages`, `release.clearance`,
+   `release.lightRelease.standingYes`, `release.fullRelease.standingYes`,
+   `release.devDeployVerification`, `release.deployApproval`, `needsYou.label`.
 2. **Shape** (`${CLAUDE_PLUGIN_ROOT}/skills/release-steps/references/resume-rules.md`): `MERGED`
    → `YES (already merged)`, naming the pull request. Nothing is asked and nothing is merged: the
    merge already happened on a yes given then. On a release branch (none without
@@ -43,8 +43,8 @@ answered in the session; it is never an approval gate somewhere else.
    lists: each change in plain English, the class, the pre-merge verdict, each pre-ship entry as
    passed at the train, at the checks, skipped by path or waived (never "covered by CI"), the
    documentation plan, the release-notes decision, the consequence notices, what merging triggers
-   quoted from `release.autoDeployOnMerge`, "this merge deploys to `<stage>`" when `stage.resolve`
-   answers, the provider's `status`, every approved migration the release carries
+   quoted from `release.autoDeployOnMerge`, its deploy stage (never `stage.resolve`), the
+   provider's `status`, every approved migration the release carries
    (`${CLAUDE_PLUGIN_ROOT}/skills/release/references/migration-approval.md`), and under
    `merge-and-deploy` the checks stamp and the release it was prepared on top of.
 6. **The standing yes.** Run `python3

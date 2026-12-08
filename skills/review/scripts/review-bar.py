@@ -12,8 +12,7 @@ git, no network, no clock (the caller passes `now`).
                  "findings": [{"id", "engine": <name> | [<name>...], "summary", "verdict": "confirmed"|"plausible"|"refuted",
                                "severity": "P1"|"P2"|"P3", "likely": bool, "material": bool,
                                "security"?: bool, "inScope"?: bool (default true), "imported"?: bool,
-                               "disposition": "fixed"|"dismissed"|"captured"|"deferred"|"follow-up"|
-                                              "accepted"|"refuted"|"open",
+                               "disposition": "fixed"|"dismissed"|"captured"|"accepted"|"refuted"|"open",
                                "reason"?, "item"?, "fixedIn"?}...],
                  "final"?: bool}
           stdout {"findings": [{"id", "engine", "bar"}...], "holds": [ids], "opensCycle": [ids],
@@ -27,7 +26,7 @@ git, no network, no clock (the caller passes `now`).
 
 The bar of one finding (whoever raised it, in whichever round):
   refuted       verdict `refuted`: dropped, never fixed, never held for.
-  out-of-scope  `inScope` false: never opens a fix round; captured when worth filing, else dismissed.
+  out-of-scope  `inScope` false: never opens a fix round; captured when worth fixing, else dismissed.
   blocker       P1, or likely AND material (a serious P2; a security finding is material): fixed
                 under every profile, holds the release while open, and is the only thing that
                 opens a cycle past the target.
@@ -35,7 +34,7 @@ The bar of one finding (whoever raised it, in whichever round):
                 finding; `all-confirmed`: any confirmed or plausible finding; `likely-important`:
                 nothing more, so an unlikely security finding is below it): fixed now, holds while
                 open, never opens a cycle past the target.
-  below         anything else: dismissed with its reason, or filed when worth filing (capture-findings); never
+  below         anything else: dismissed with its reason, or captured when worth fixing (capture-findings); never
                 opens a round and never holds a release, whichever engine raised it.
 
 A finding two engines raised is ONE finding, its `engine` a list naming each: every engine named
@@ -48,8 +47,8 @@ must have run, each counts it in `byEngine`, and each has its findings reach the
     unless it is `imported` (a caller's hand-off, such as a risk check's findings on the fast
     path, raised before this cycle by an engine this cycle need not run);
   - a finding with no disposition, or one outside the list;
-  - a blocker or floor finding in scope that is dismissed, captured, deferred or put on a
-    follow-up: below-bar treatment of a finding at the bar is a silent waiver; only `accepted`
+  - a blocker or floor finding in scope that is dismissed or captured: below-bar treatment of a
+    finding at the bar is a silent waiver; only `accepted`
     (the owner accepted it by name after a budget stop) leaves one unfixed, and it names the
     tracked `item` that holds it and the owner's `reason`;
   - `accepted` on anything but a blocker (a budget stop names only blockers);
@@ -72,10 +71,10 @@ import sys
 FLOORS = ("p1-security", "likely-important", "all-confirmed")
 VERDICTS = ("confirmed", "plausible", "refuted")
 SEVERITIES = ("P1", "P2", "P3")
-DISPOSITIONS = ("fixed", "dismissed", "captured", "deferred", "follow-up", "accepted", "refuted", "open")
+DISPOSITIONS = ("fixed", "dismissed", "captured", "accepted", "refuted", "open")
 RESULTS = ("findings", "no-findings", "failed")
-WAIVED = ("dismissed", "captured", "deferred", "follow-up")
-FOLLOW = ("captured", "deferred", "follow-up")
+WAIVED = ("dismissed", "captured")
+FOLLOW = ("captured",)
 
 
 class Refuse(Exception):

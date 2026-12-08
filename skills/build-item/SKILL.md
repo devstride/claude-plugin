@@ -1,6 +1,6 @@
 ---
 name: build-item
-description: "Orchestrate one DevStride work item end-to-end: select, branch, build, review, merge, and completion ritual — epic stories batch onto the epic's integration branch in fast develop mode (local engines, no per-story PR) and the fully-reviewed epic release PR carries them to develop; one-off items ship to develop with the full per-story PR ritual, or batch on a configured release train"
+description: "Orchestrate one DevStride work item end-to-end: select, branch, build, review, merge, and completion ritual — epic stories batch onto the epic's integration branch (no per-story PR) and the fully-reviewed epic release PR carries them to develop; one-off items ship to develop by their own PR, or batch on a configured release train"
 ---
 
 **Human output.** Read `${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/plain-language-output.md` once per top-level run; composed skills reuse it. Apply it to every message.
@@ -9,8 +9,7 @@ description: "Orchestrate one DevStride work item end-to-end: select, branch, bu
 
 **Goal:** ONE DevStride one-day leaf item delivered end-to-end, then the next. This ORCHESTRATOR
 owns ONLY the loop: selection, the run of one item's Build workflow, and what follows it. Each
-step of that run is a skill the step runner names — **invoke them by name; never re-spell what
-they do.**
+step of that run is a skill the step runner names — **invoke them by name; never re-spell them.**
 
 Argument — an item number, or `next`/empty for the next unblocked item; `next under I20100`, or
 **`I20100` alone, means "the next unblocked item under this root"** — a bare plan root (any grouping
@@ -20,11 +19,9 @@ An item outside a sequenced plan is auto-detected as a one-off: $ARGUMENTS
 
 ## Hard floors — no profile, override or shortcut removes these
 
-- **The DevStride MCP targets PRODUCTION.** Status moves, comments and the ritual write live items
-  immediately; the MCP cannot exercise branch code.
+- **The DevStride MCP targets PRODUCTION.** Status moves, comments and the ritual write live items immediately; the MCP cannot exercise branch code.
 - **`.claude/ds-config.json` wins over every literal here**; re-read it EVERY iteration. Commands
-  (verify/test/lint, regen, local-environment, any pool or secrets CLI a repo documents) come from
-  config or `conventionsDoc`, never from memory.
+  (verify/test/lint, regen, local-environment, any pool or secrets CLI a repo documents) come from config or `conventionsDoc`, never from memory.
 - **Skill freshness.** Skill text remembered from an earlier iteration or across a compaction is
   EXPIRED; re-invoke each composed skill when needed (cost: `references/progress-table.md`).
 - **Name the fields you read.** Default projections and `search_items` OMIT `relationships` and
@@ -59,13 +56,10 @@ An item outside a sequenced plan is auto-detected as a one-off: $ARGUMENTS
   every terminal exit releases the plan slot (`references/parallel-building.md`);
   `localEnvironment` never makes one loop concurrent.
 - **Full-auto through merge.** PAUSE only at a genuine fork: a user's human/infra decision, an
-  ambiguous or unverifiable finding, a destructive or outward-facing action. Record every deferral;
-  never skip silently.
-- **The plan is a HYPOTHESIS.** Validate the spec against the ACTUAL code and correct the item's
-  description as the work firms up.
+  ambiguous or unverifiable finding, a destructive or outward-facing action. Record every deferral; never skip silently.
+- **The plan is a HYPOTHESIS.** Validate the spec against the ACTUAL code and correct the item's description as the work firms up.
 - **Develop only receives a COMPLETE release unit** (refreshed, fully reviewed, every applicable
-  gate green) or a one-off that settled the same gates. Out-of-scope findings:
-  `capture-findings`.
+  gate green) or a one-off that settled the same gates. Out-of-scope findings: `capture-findings`.
 - **Required steps are the runner's, not memory's.** The step runner issues each step in order and
   never issues the merge without a current risk check (of the story as it now stands: any later
   commit that changes it, a gate or review fix included, is screened again first), current green
@@ -83,8 +77,7 @@ in `risk-check` and `review`).
   config `profile` → `extended`; an unknown word → `standard`, said so). The marker walks the
   story's ancestors (`get_item` with `view: 'full'` each) and takes the NEAREST. A one-off skips
   only the marker step. Never carried over from the last story.
-- **Announce it WITH ITS SOURCE** in the
-  `Profile` row and handoff memory; pass it **by name**, `profile: <name>`: to every step through
+- **Announce it WITH ITS SOURCE** in the `Profile` row and handoff memory; pass it **by name**, `profile: <name>`: to every step through
   the run's context, and to `pr` at step 8. None of them re-resolves it.
 - **Branch on EFFECTIVE knobs, never the name**: profile default → `profileOverrides` → a PRESENT
   dedicated key, resolved before any decision reads them. A present
@@ -135,9 +128,8 @@ per-story pull request) when `fastStoryMerges.enabled` is `true`, or ABSENT unde
 present `false` wins, gives `pr-boundary` and is reported); the train → `release-deferred` only if
 `releaseTrain.fastMerges` is true; `baseBranch` → `pr-boundary` (the full pull-request review),
 every profile. `route` is `epic-release` on an integration branch, `train` on the release train,
-`develop-pr` on `baseBranch`.
-**Read `references/release-train.md` when
-`releaseTrain.branch` is set** (legacy too).
+`develop-pr` on `baseBranch`. **Read `references/release-train.md` when `releaseTrain.branch` is
+set** (legacy too).
 
 ## One-off / no-plan single-shot mode
 
@@ -150,8 +142,7 @@ ask. **The same workflow runs, with `oneOff` true.** Deltas:
   base is the release train when configured (precedence 3), else `baseBranch`**. The merged-or-Done guard, gating, scope and spec checks
   still run; the profile skips only the marker. **`pr-boundary` under every profile** — except
   `release-deferred` on a train with `releaseTrain.fastMerges` true. **Read
-  `references/epic-release.md` before changing the one-off
-  classification or its step-0 delta.**
+  `references/epic-release.md` before changing the one-off classification or its step-0 delta.**
 - **Step 7** — no loop, no persisted root: sync, clean tree, close out, TERMINATE; no release
   countdown.
 
@@ -193,8 +184,7 @@ ask. **The same workflow runs, with `oneOff` true.** Deltas:
   is already merged or Done without this run's merge: then `resume` with `"close": true`, tell a
   person what finished it and that it was never checked or reviewed here, then the next rule.
 - A given story number IS the story; merged or Done → never started, no run; start-held too
-  (`next-unblocked.md`).
-  Otherwise apply `references/next-unblocked.md` in full
+  (`next-unblocked.md`). Otherwise apply `references/next-unblocked.md` in full
   (projection warning too), minus other agents' claims (`parallel-building.md`). **Never auto-select from the deferred container.** Surface the
   whole ready-set.
 - **DRY-CHAIN / TERMINAL:** no selectable candidate → exit cleanly, never re-ask, saying which:
@@ -244,8 +234,7 @@ command, and again after a compaction**: the commands, the answers, the stops an
    `done` with `stepId`, `attempt` and the skill's WHOLE answer as `output`. Its answer is the next
    action. A step that already acted (a merge that landed) is reported with `done`, never run again.
 4. **History.** The runner sends it itself: forward nothing; say an answer's `say` once
-   (`references/workflow-reports.md`). History never gates,
-   delays or stops a step.
+   (`references/workflow-reports.md`). History never gates, delays or stops a step.
 5. **`stopped`**: say the reason plainly and what can be done about it. A question
    (`needs-person`), attended → ask it, then `resume` with the reply as `answer`; unattended with `needsYou.label` set → `references/needs-you.md`. A red local
    check (`LOCAL CHECKS: FAIL`) is the build's to fix: fix it on the story branch as the build
@@ -262,7 +251,8 @@ command, and again after a compaction**: the commands, the answers, the stops an
    **`return-checkout`**). A claim held → name the holder (nothing was built: the claim comes
    first). A release hold → the item stays in progress; push the story branch (`git push origin
    <branch>`), then report "held: <reason>" and what lifts it (`release-holds.md`).
-7. **`finished`, outcome `completed`** → step 7 (`launcher` set → its `after`).
+7. **`finished`, outcome `completed`** → its `after` (`launcher` set); then its `capture@1`
+   `oneOffs`, each built next by number (step 0); then step 7.
 
 ## 7. Sync and proceed
 - **Terminal exit or hand-over only: `return-checkout`, after its own check**: `git

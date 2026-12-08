@@ -56,8 +56,8 @@ partial release. So the parking place is ONE plain container directly under the 
 loop can cut has to reach zero, and a bucket that fills as fast as it drains never will. The
 same reasoning rules out the edge type. A `blocked_by` edge would splice parked work back into
 the dependency chain — giving it an execution position, an `[N]` number and eventually a build
-agent — which is the opposite of deferring it; a related-to edge records WHICH item's review
-produced the finding without scheduling anything. That is also why the container's children are
+agent — which is the opposite of deferring it; a related-to edge records WHICH item it came
+from without scheduling anything. That is also why the container's children are
 never auto-selected: `build-item` walks the chain, and they are not on it.
 
 Discovered SCOPE is the deliberate exception. A new story that the plan genuinely needs is not

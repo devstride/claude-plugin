@@ -50,8 +50,8 @@ script's header. `pr` and `review` own the draft hold, the engines and the one r
    (`${CLAUDE_PLUGIN_ROOT}/skills/release-steps/references/resume-rules.md` "Heartbeats").
 8. **Answer.** Reviewed, ready and CI settled → `SETTLED`, with the settled head: the merge step
    pins it. A verified P1 or serious P2 that is not fixed, a required engine that cannot run, a
-   refused absorb or red CI that cannot be settled → `BLOCKED`, saying which. The untracked
-   deferrals `pr` returns are listed in the evidence for the release's own review; never spliced.
+   refused absorb or red CI that cannot be settled → `BLOCKED`, saying which. The new work
+   `pr` returns is listed in the evidence for the release's own review; never spliced.
 
 ## Verdict
 

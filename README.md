@@ -498,22 +498,24 @@ continue anyway, add `--same-session` to the command; to turn the gate off for a
 `"session": {"jobClassGate": false}` in `.claude/ds-config.json`. The hook fails open — it never
 blocks by accident.
 
-## Deferred work
+## Review findings and deferred work
 
-A review finding left unfixed never vanishes. A minor one — not a P1, not a security finding, and
-not both likely to happen and material — is dismissed with a one-line reason in the pull request
-or merge commit, and nothing is filed for it. Any other, deliberately postponed, goes into ONE
-container titled **Deferred** (configurable as `defects.deferredContainerTitle`) directly under the
-plan root: a bug as a Defect (`/devstride:create-defect deferred <item>`), anything else — tech
-debt, a clean-up, a dated after-deploy step — as a Story (`/devstride:create-story deferred
-<item>`), each related to the item whose review produced it. A container created under the old
-default title, **Deferred defects**, is still found, as is any title listed in
-`defects.deferredContainerLegacyTitles`; a closed container is reopened rather than duplicated.
-Its items are never spliced into the plan's execution order and never selected or auto-released
-by the loop; `rationalize-gantt` dates them after the plan's last story, and when a plan finishes
-its closing report lists what is **Still open in Deferred**. Build one deliberately by naming it:
-`/devstride:build-item <number>`. Missing scope a review uncovers is never dismissed: it becomes a
-story spliced into the plan.
+A finding from a build, a risk check or a review is either worth fixing or not worth tracking, so
+it ends one of five ways: fixed now; noted on an already-planned item whose own work fixes it;
+spliced into the plan as discovered scope; filed as a one-off the loop builds next, when it is
+worth fixing but outside the change's area; or dismissed with a one-line reason in the pull request
+or merge commit. A finding is never parked for later.
+
+Work a person deliberately postpones goes into ONE container titled **Deferred** (configurable as
+`defects.deferredContainerTitle`) directly under the plan root: a bug as a Defect
+(`/devstride:create-defect deferred <item>`), anything else — an idea, tech debt, a dated
+after-deploy step — as a Story (`/devstride:create-story deferred <item>`), each related to the
+item it came from. A container created under the old default title, **Deferred defects**, is still
+found, as is any title listed in `defects.deferredContainerLegacyTitles`; a closed container is
+reopened rather than duplicated. Its items are never spliced into the plan's execution order and
+never selected or auto-released by the loop; `rationalize-gantt` dates them after the plan's last
+story, and when a plan finishes its closing report lists what is **Still open in Deferred**. Build
+one deliberately by naming it: `/devstride:build-item <number>`.
 
 ## Active Agents board
 
@@ -619,7 +621,7 @@ Skills are namespaced by the plugin, so they invoke as `/devstride:<name>`.
 | `push` | Stages, commits, type-checks, and pushes following the repo's commit conventions |
 | `branch-feature` | Cuts a working branch from the working base (`base: <branch>`) |
 | `branch-hotfix` | Runs the Hotfix workflow (`workflows/hotfix.json`) through the step runner: cuts the hotfix branch from the production branch, resets the local environment, then fixes, reviews, merges and confirms the deploy on your yes; never waits for a release |
-| `create-story` / `create-defect` | Creates a one-off item outside any plan and delivers it end to end; `create-story deferred <item>` / `create-defect deferred <item>` instead parks a follow-up or a bug in the plan's deferred container |
+| `create-story` / `create-defect` | Creates a one-off item outside any plan and delivers it end to end; `create-story deferred <item>` / `create-defect deferred <item>` instead parks work or a bug a person postpones in the plan's deferred container |
 | `release` | Promotes the release branch to production with a full gated review, run as the Release workflow through the step runner one step at a time; with `release.clearance` set, claims one-release-at-a-time clearance first and hands it back last; updates docs through your local docs skill by default, and writes release notes only on `--release-notes`, after the deploy is confirmed |
 | `setup` | Inspects your repo, maps your work types onto the loop's roles, writes `.claude/ds-config.json`, then proves it by running it — including that the configured local review engine actually runs read-only; `setup agents` sets up the Active Agents board, tag and view after a typed yes; `setup drills` checks the sign-in token for a repository's throwaway drill sessions and tells you the one command that makes it |
 | `doctor` | Checks git, `gh`, the plugin, DevStride, config, CI gates, docs, the Active Agents board and personal status-line settings; after the shared replacement is committed and verified, it can separately remove only the personal `statusLine` key you approve while preserving every other setting and script |
@@ -658,7 +660,7 @@ after a fix.
 | `local-checks` | The profile's complete local gate, once, on the final tree, with its receipt |
 | `review-story` | The fast local review or the full pull-request review, whichever the route needs |
 | `merge-story` | Lands exactly the commit that was checked and reviewed onto the working base, never production |
-| `capture-findings` | Files deferred findings as tracked items and splices discovered scope into the plan |
+| `capture-findings` | Hands on the findings a change did not fix: a note on the planned item that fixes each, scope spliced into the plan, or a one-off the loop builds next |
 | `sync-base` | Returns the checkout to the working base and proves the tree clean |
 
 **Hotfix steps** — `hotfix-steps` runs every step of the Hotfix workflow (`workflows/hotfix.json`),
@@ -775,7 +777,7 @@ jq -n --slurpfile c .claude/ds-config.json '{config: $c[0], heads: ["develop"], 
 under a committed token budget, with rationale moved to per-skill references loaded only at
 the step that needs them; the full before/after table is in the CHANGELOG.
 
-Current version: **6.13.0** — see [CHANGELOG.md](CHANGELOG.md) for what changed, and
+Current version: **7.0.0** — see [CHANGELOG.md](CHANGELOG.md) for what changed, and
 [RELEASING.md](RELEASING.md) for how releases are cut.
 
 The public repository, `devstride/claude-plugin`, is a published copy written only by the release

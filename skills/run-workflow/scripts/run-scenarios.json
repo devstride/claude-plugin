@@ -21,7 +21,7 @@
   "hotfix-catch-up@1": "HOTFIX CATCH-UP: NONE\n```json\n{\n \"state\": \"x\"\n}\n```\n",
   "hotfix-close@1": "HOTFIX CLOSED: CLOSED x\n```json\n{\n \"mergeSha\": \"x\",\n \"openRelease\": \"x\"\n}\n```\n",
   "hotfix-environment@1": "HOTFIX ENVIRONMENT: RECREATED\n```json\n{\n \"case\": 0,\n \"mode\": \"x\",\n \"why\": \"x\",\n \"restartDevServer\": false\n}\n```\n",
-  "hotfix-fix@1": "HOTFIX FIX: COMMITTED x\n```json\n{\n \"commit\": \"x\",\n \"deferrals\": [],\n \"deviations\": [],\n \"untrackedDeferrals\": [],\n \"dismissed\": [],\n \"scopeLine\": \"x\",\n \"head\": \"x\"\n}\n```\n",
+  "hotfix-fix@1": "HOTFIX FIX: COMMITTED x\n```json\n{\n \"commit\": \"x\",\n \"deferrals\": [],\n \"deviations\": [],\n \"newWork\": [],\n \"dismissed\": [],\n \"scopeLine\": \"x\",\n \"head\": \"x\"\n}\n```\n",
   "hotfix-merge@1": "HOTFIX MERGE: MERGED x\n```json\n{\n \"sha\": \"x\",\n \"pullRequest\": 0\n}\n```\n",
   "hotfix-preflight@1": "HOTFIX PREFLIGHT: READY x\n```json\n{\n \"branch\": \"x\",\n \"base\": \"x\",\n \"prefix\": \"x\",\n \"date\": \"x\",\n \"dateFormat\": \"x\",\n \"configSource\": \"x\"\n}\n```\n",
   "hotfix-report@1": "HOTFIX CUT: DONE x\n```json\n{\n \"branch\": \"x\",\n \"case\": \"x\"\n}\n```\n",
@@ -1236,7 +1236,7 @@
     {
      "command": "done",
      "step": "risk-check",
-     "output": "RISK CHECK: CLEAR\n```json\n{\n \"ledger\": \"ledger text\",\n \"report\": \"risk check: clear\",\n \"counts\": {\n  \"raised\": 0,\n  \"fixed\": 0,\n  \"deferred\": 0,\n  \"dismissed\": 0\n },\n \"untrackedDeferrals\": [],\n \"dismissed\": [],\n \"proof\": {\n  \"base\": \"origin/main\",\n  \"head\": \"{head}\",\n  \"triggers\": [\n   \"auth\"\n  ],\n  \"verifiers\": 0,\n  \"lenses\": []\n }\n}\n```\n",
+     "output": "RISK CHECK: CLEAR\n```json\n{\n \"ledger\": \"ledger text\",\n \"report\": \"risk check: clear\",\n \"counts\": {\n  \"raised\": 0,\n  \"fixed\": 0,\n  \"deferred\": 0,\n  \"dismissed\": 0\n },\n \"newWork\": [],\n \"dismissed\": [],\n \"proof\": {\n  \"base\": \"origin/main\",\n  \"head\": \"{head}\",\n  \"triggers\": [\n   \"auth\"\n  ],\n  \"verifiers\": 0,\n  \"lenses\": []\n }\n}\n```\n",
      "expect": "stopped"
     }
    ]
@@ -1292,7 +1292,7 @@
     {
      "command": "done",
      "step": "review",
-     "output": "REVIEW: SETTLED\n```json\n{\n \"path\": \"pull-request\",\n \"cycles\": 1,\n \"untrackedDeferrals\": [],\n \"dismissed\": [],\n \"pullRequest\": null,\n \"mergeBody\": null,\n \"proof\": {\n  \"path\": \"fast-local\",\n  \"head\": \"{head}\",\n  \"base\": \"main\",\n  \"patchId\": \"{patchId}\"\n }\n}\n```\n",
+     "output": "REVIEW: SETTLED\n```json\n{\n \"path\": \"pull-request\",\n \"cycles\": 1,\n \"newWork\": [],\n \"dismissed\": [],\n \"pullRequest\": null,\n \"mergeBody\": null,\n \"proof\": {\n  \"path\": \"fast-local\",\n  \"head\": \"{head}\",\n  \"base\": \"main\",\n  \"patchId\": \"{patchId}\"\n }\n}\n```\n",
      "expect": "stopped"
     }
    ]
@@ -3579,7 +3579,7 @@
     {
      "command": "done",
      "step": "build",
-     "output": "BUILD: NO CHANGE the export already lists archived items\nthe export query has no archived filter\n```json\n{\n \"deferrals\": [],\n \"deviations\": [],\n \"untrackedDeferrals\": [],\n \"dismissed\": [],\n \"scopeLine\": \"investigated only: nothing to build\",\n \"head\": \"{head}\",\n \"conclusion\": \"the export already lists archived items\",\n \"evidence\": [\n  \"the export query has no archived filter\"\n ],\n \"checks\": [\n  \"the export tests pass\"\n ]\n}\n```\n",
+     "output": "BUILD: NO CHANGE the export already lists archived items\nthe export query has no archived filter\n```json\n{\n \"deferrals\": [],\n \"deviations\": [],\n \"newWork\": [],\n \"dismissed\": [],\n \"scopeLine\": \"investigated only: nothing to build\",\n \"head\": \"{head}\",\n \"conclusion\": \"the export already lists archived items\",\n \"evidence\": [\n  \"the export query has no archived filter\"\n ],\n \"checks\": [\n  \"the export tests pass\"\n ]\n}\n```\n",
      "before": [
       {
        "git": [
@@ -3646,7 +3646,7 @@
     {
      "command": "done",
      "step": "build",
-     "output": "BUILD: NO CHANGE the export already lists archived items\nthe export query has no archived filter\n```json\n{\n \"deferrals\": [],\n \"deviations\": [],\n \"untrackedDeferrals\": [],\n \"dismissed\": [],\n \"scopeLine\": \"investigated only: nothing to build\",\n \"head\": \"{head}\",\n \"conclusion\": \"the export already lists archived items\",\n \"evidence\": [\n  \"the export query has no archived filter\"\n ],\n \"checks\": [\n  \"the export tests pass\"\n ]\n}\n```\n",
+     "output": "BUILD: NO CHANGE the export already lists archived items\nthe export query has no archived filter\n```json\n{\n \"deferrals\": [],\n \"deviations\": [],\n \"newWork\": [],\n \"dismissed\": [],\n \"scopeLine\": \"investigated only: nothing to build\",\n \"head\": \"{head}\",\n \"conclusion\": \"the export already lists archived items\",\n \"evidence\": [\n  \"the export query has no archived filter\"\n ],\n \"checks\": [\n  \"the export tests pass\"\n ]\n}\n```\n",
      "expect": "stopped"
     }
    ]
@@ -3732,7 +3732,7 @@
     {
      "command": "done",
      "step": "build",
-     "output": "BUILD: NO CHANGE the export already lists archived items\nthe export query has no archived filter\n```json\n{\n \"deferrals\": [],\n \"deviations\": [],\n \"untrackedDeferrals\": [],\n \"dismissed\": [],\n \"scopeLine\": \"investigated only: nothing to build\",\n \"head\": \"{head}\",\n \"conclusion\": \"the export already lists archived items\",\n \"evidence\": [\n  \"the export query has no archived filter\"\n ],\n \"checks\": [\n  \"the export tests pass\"\n ]\n}\n```\n",
+     "output": "BUILD: NO CHANGE the export already lists archived items\nthe export query has no archived filter\n```json\n{\n \"deferrals\": [],\n \"deviations\": [],\n \"newWork\": [],\n \"dismissed\": [],\n \"scopeLine\": \"investigated only: nothing to build\",\n \"head\": \"{head}\",\n \"conclusion\": \"the export already lists archived items\",\n \"evidence\": [\n  \"the export query has no archived filter\"\n ],\n \"checks\": [\n  \"the export tests pass\"\n ]\n}\n```\n",
      "before": [
       {
        "git": [

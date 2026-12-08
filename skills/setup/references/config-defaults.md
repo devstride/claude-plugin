@@ -173,10 +173,11 @@ nothing reads it. Its slug follows `epicIntegrationBranches.slugRule`.
 ```
 
 - **`deferredContainerTitle`** is the title of the ONE container directly under the plan root that
-  holds deliberately postponed work worth filing — a bug through `create-defect deferred <item#>`,
-  any other follow-up through `create-story deferred <item#>`; a finding below the bar (not a P1,
-  not security, not both likely and material) is dismissed with its reason, never filed. It is a
-  parking lot beside the plan, not a stage of it. Finding, reopening and creating it, and every
+  holds work a person deliberately postpones — a bug through `create-defect deferred <item#>`,
+  anything else through `create-story deferred <item#>`, or what `plan` and `rebalance` park. A
+  build, risk-check or review finding never goes there: it is fixed, noted on the planned item that
+  fixes it, built next as a one-off, or dismissed. It is a parking lot beside the plan, not a stage
+  of it. Finding, reopening and creating it, and every
   rule below: `${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/deferred-container.md`.
 - **`deferredContainerLegacyTitles`** lists earlier titles that still identify the container. The
   built-in `Deferred defects` is always matched, so a configured list only ADDS to it. Matching is
@@ -187,8 +188,7 @@ nothing reads it. Its slug follows `epicIntegrationBranches.slugRule`.
   **never treated as a release unit** — reaching zero there cuts no release. An item there that a
   user names explicitly by number is still built, as a one-off. `rationalize-gantt` dates them
   after the plan's last value leaf.
-- Each deferred item carries a **related-to relationship to the item whose review produced it**
-  (the story or defect under build, or the release unit for an epic-release review); read the
+- Each deferred item carries a **related-to relationship to the item it came from**; read the
   relationship type from the `add_relationship` schema rather than assuming a spelling.
 - A repository may rename the title; the new title applies to containers created AFTERWARDS, so
   put the previous title in `deferredContainerLegacyTitles` and the existing container is still
@@ -728,8 +728,8 @@ print nothing) when there is no stage; every consumer treats empty as "no stage"
 error. Keep it cheap — it runs on a timer, not once.
 
 **`productionStages` lists the stage names that are production**; no name is universal (`prod`,
-`live`, the company name). Consumers use it only to make the dangerous answer impossible to miss, so
-listing a stage here claims that deploying to it affects real users.
+`live`, the company name). It flags the dangerous answer and names where a production merge
+deploys, so listing a stage here claims that deploying to it affects real users.
 
 **Do not confuse the stage with `localEnvironment`.** They are different axes and the failure is
 quiet, because both produce a per-checkout name:

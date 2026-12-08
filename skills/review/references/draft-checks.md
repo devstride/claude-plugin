@@ -38,7 +38,7 @@ GitHub Actions run; a commit status's description and link otherwise).
 - **A static security scan**: a security finding; verify it, then fix, capture or dismiss it with
   a posted rationale by step 4's bar: security is material, so a likely one is fixed in this
   cycle; an unlikely one is fixed where the profile's `fixFloor` reaches it, else captured as
-  worth filing.
+  worth fixing.
 - **Any other check that runs on drafts**: a finding like a red CI run: a flaky or infrastructure
   failure is rerun as invariant I4 bounds it, a real one is reproduced and fixed.
 

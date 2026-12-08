@@ -164,7 +164,7 @@ Five named rules, a closed list:
 - `risk-check-accumulates`: a risk check accepted after an earlier accepted one reports only the
   delta, and its result is added to the earlier. An entry's identity is its `id` when it is an
   object carrying a non-empty string one, else the whole entry as canonical JSON; the two never
-  match each other, and only an `id` can be named in `resolved`. Each of `untrackedDeferrals`,
+  match each other, and only an `id` can be named in `resolved`. Each of `newWork`,
   `dismissed`, `deferrals` and `deviations` keeps every earlier entry the new result does not name
   in `resolved` (the ids a later screen fixed or overtook) and gains the new ones whose identity it
   lacks; the `counts` are summed, less one `deferred` (or `dismissed`) per earlier

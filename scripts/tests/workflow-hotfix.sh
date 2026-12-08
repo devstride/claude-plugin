@@ -106,7 +106,7 @@ HOTFIX_OUTPUTS = {
     "hotfix-stage@1": lambda f: answer_text("HOTFIX STAGE: NAMED local", {"stage": "local", "production": False}),
     "hotfix-environment@1": lambda f: answer_text("HOTFIX ENVIRONMENT: RECREATED", {"case": 1, "mode": "inPlace", "why": "recreate is set", "restartDevServer": True}),
     "hotfix-report@1": lambda f: answer_text("HOTFIX CUT: DONE " + BRANCH, {"branch": BRANCH, "case": "1"}),
-    "hotfix-fix@1": lambda f: answer_text("HOTFIX FIX: COMMITTED " + f["head"], {"commit": f["head"], "deferrals": [], "deviations": [], "untrackedDeferrals": [], "dismissed": [], "scopeLine": "Fixes the login crash.", "head": f["head"]}),
+    "hotfix-fix@1": lambda f: answer_text("HOTFIX FIX: COMMITTED " + f["head"], {"commit": f["head"], "deferrals": [], "deviations": [], "newWork": [], "dismissed": [], "scopeLine": "Fixes the login crash.", "head": f["head"]}),
     "hotfix-merge@1": lambda f: answer_text("HOTFIX MERGE: MERGED abc1234", {"sha": "abc1234", "pullRequest": 7}),
     "deploy-approval@1": lambda f: answer_text("DEPLOY APPROVAL: APPROVED", {"mergeSha": "abc1234", "approved": True}),
     "deploy-confirm@1": lambda f: answer_text("DEPLOY: CONFIRMED abc1234", {"mergeCommit": "abc1234", "confirmedAt": "2026-11-21T19:00:00Z"}),
@@ -433,7 +433,7 @@ check("... and a resume that names its own workflow carries it on", code == 0 an
 # The fix step can be abandoned, which ends the run cleanly.
 run = Run()
 run.until("fix")
-run.done(answer_text("HOTFIX FIX: ABANDONED", {"commit": "", "deferrals": [], "deviations": [], "untrackedDeferrals": [], "dismissed": [], "scopeLine": "", "head": ""}))
+run.done(answer_text("HOTFIX FIX: ABANDONED", {"commit": "", "deferrals": [], "deviations": [], "newWork": [], "dismissed": [], "scopeLine": "", "head": ""}))
 check("ABANDONED ends the run with outcome abandoned", run.answer.get("action") == "finished" and run.answer.get("outcome") == "abandoned", run.answer)
 
 # A rejected push stops at the cut, naming the branch the checkout is on.

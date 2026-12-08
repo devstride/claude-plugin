@@ -129,7 +129,7 @@ Invoke **`review`** on the PR, saying driven or standalone and **passing the res
 (with its source), the reviewer hand-off from step 1, any caller ledger or receipt, and any caller
 declaration (`merge-only`, `release-branch`, `late-arrivals`; its `LATE-ARRIVAL` returns to the caller at once, skipping 2b–2c). It owns the engine: registration proof concurrent with
 local review, every configured pass, triage, fixes, reply-then-resolve and — when CI is held — the
-ready-flip and settlement. Driven, carry its untracked-deferral list back to the caller.
+ready-flip and settlement. Driven, carry its new-work list back to the caller.
 
 ## 2b. Pre-ship checks — the repo's local suites against the final diff
 

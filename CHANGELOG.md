@@ -8,6 +8,93 @@ for what each version component means here and how a release is cut.
 
 ## [Unreleased]
 
+## [7.0.0] — 2026-12-07
+
+### Changed
+
+- **A finding is fixed or dismissed, never parked for later.** Every finding a build, a risk check,
+  a story review or an epic release review raises now ends one of five ways: it is fixed now; it is
+  noted on an already-planned item whose own work fixes it; it is spliced into the plan as
+  discovered scope; it becomes a one-off that the loop builds straight after the current item, when
+  it is worth fixing but outside the change's area; or it is dismissed with a one-line reason.
+  Before, a finding judged worth tracking but not fixed was filed into the plan's Deferred
+  container, where nothing built it and it was rarely read again. The Deferred container stays for
+  what a person deliberately postpones: an idea, a proposal, or a story they park while planning or
+  with `create-story deferred` / `create-defect deferred`, which nothing in the loop calls any more.
+  A one-off is created and placed without asking, so an unattended release or build never stalls
+  on it, and once it has merged to the release train it no longer holds its epic's release or gets
+  picked as one of the epic's stories again.
+- **A build, risk check and review hand on `newWork`, not `untrackedDeferrals`.** The result of the
+  build, risk-check, review and hotfix-fix steps names the findings worth fixing that nothing planned
+  covers as `newWork`; the capture step turns each into spliced scope or a one-off and lists the
+  one-offs it filed as `oneOffs`, which the build loop builds next. A team's own step that stands in
+  for one of these steps now returns `newWork` in place of `untrackedDeferrals`.
+- **No more follow-up item per epic.** Findings no longer collect in a `Follow-ups: <epic>` item,
+  and the epic's release pull request no longer lists open follow-ups. `defects.rollingFollowUp`
+  and `defects.followUpPlacement` are ignored with a warning from doctor; remove them. A follow-up
+  item already marked as not blocking its epic's release counts as ordinary work again.
+
+### Fixed
+
+- **A release's go-ahead names production as where the merge deploys.** The summary shown before
+  a release merges into the production branch now says "this merge deploys to" the production
+  stage the repository lists as production, and names no stage when it lists none (or several and
+  the deploy sentence does not name exactly one of them), or when the repository says a merge does
+  not deploy by itself. Before, it named the stage the current checkout deploys
+  to, which in a repository where each machine has its own development stage was that machine's
+  stage, a place the merge never touches.
+
+### Cost
+
+<!-- scripts/measure-cost.sh --table --since 859123fd60 @ 5d57083223, method: tokens = ceil(utf8_bytes / 3); bytes as `wc -c` -->
+| File | bytes@859123fd60 | tokens@859123fd60 | bytes now | tokens now | Δ tokens | budget |
+|---|---:|---:|---:|---:|---:|---:|
+| skills/setup/SKILL.md | 32,099 | 10,700 | 32,099 | 10,700 | +0 | 10,700 |
+| skills/doctor/SKILL.md | 23,997 | 7,999 | 23,997 | 7,999 | +0 | 8,000 |
+| skills/review/SKILL.md | 23,997 | 7,999 | 23,992 | 7,998 | -1 | 7,999 |
+| skills/build-item/SKILL.md | 23,987 | 7,996 | 23,979 | 7,993 | -3 | 8,000 |
+| skills/rationalize-gantt/SKILL.md | 12,332 | 4,111 | 12,332 | 4,111 | +0 | 4,200 |
+| skills/release/SKILL.md | 11,970 | 3,990 | 11,970 | 3,990 | +0 | 4,000 |
+| skills/pr/SKILL.md | 11,557 | 3,853 | 11,547 | 3,849 | -4 | 3,853 |
+| skills/ultracode-build/SKILL.md | 11,004 | 3,668 | 10,997 | 3,666 | -2 | 3,668 |
+| skills/rebalance/SKILL.md | 8,617 | 2,873 | 8,617 | 2,873 | +0 | 2,873 |
+| skills/plan/SKILL.md | 8,464 | 2,822 | 8,464 | 2,822 | +0 | 2,822 |
+| skills/ci-audit/SKILL.md | 7,570 | 2,524 | 7,570 | 2,524 | +0 | 2,600 |
+| skills/create-defect/SKILL.md | 6,730 | 2,244 | 6,612 | 2,204 | -40 | 2,500 |
+| skills/create-story/SKILL.md | 6,321 | 2,107 | 6,283 | 2,095 | -12 | 2,108 |
+| skills/comprehend-plan/SKILL.md | 6,073 | 2,025 | 6,073 | 2,025 | +0 | 2,100 |
+| skills/insert-defect/SKILL.md | 5,605 | 1,869 | 5,565 | 1,855 | -14 | 1,869 |
+| skills/insert-story/SKILL.md | 4,928 | 1,643 | 4,891 | 1,631 | -12 | 1,643 |
+| skills/branch-hotfix/SKILL.md | 4,882 | 1,628 | 4,882 | 1,628 | +0 | 1,636 |
+| skills/branch-feature/SKILL.md | 4,413 | 1,471 | 4,413 | 1,471 | +0 | 1,471 |
+| skills/update/SKILL.md | 3,964 | 1,322 | 3,964 | 1,322 | +0 | 1,400 |
+| skills/machine/SKILL.md | 3,672 | 1,224 | 3,672 | 1,224 | +0 | 1,300 |
+| skills/local-checks/SKILL.md | 3,597 | 1,199 | 3,597 | 1,199 | +0 | 1,200 |
+| skills/pre-ship/SKILL.md | 3,595 | 1,199 | 3,595 | 1,199 | +0 | 1,200 |
+| skills/risk-check/SKILL.md | 3,597 | 1,199 | 3,590 | 1,197 | -2 | 1,200 |
+| skills/run-workflow/SKILL.md | 3,591 | 1,197 | 3,591 | 1,197 | +0 | 1,200 |
+| skills/hotfix-steps/SKILL.md | 3,596 | 1,199 | 3,585 | 1,195 | -4 | 1,200 |
+| skills/plan-steps/SKILL.md | 3,578 | 1,193 | 3,578 | 1,193 | +0 | 1,200 |
+| skills/merge-story/SKILL.md | 3,376 | 1,126 | 3,376 | 1,126 | +0 | 1,126 |
+| skills/release-steps/SKILL.md | 3,288 | 1,096 | 3,288 | 1,096 | +0 | 1,200 |
+| skills/capture-findings/SKILL.md | 2,961 | 987 | 3,236 | 1,079 | +92 | 1,100 |
+| skills/claim-story/SKILL.md | 3,157 | 1,053 | 3,157 | 1,053 | +0 | 1,053 |
+| skills/push/SKILL.md | 3,005 | 1,002 | 3,005 | 1,002 | +0 | 1,100 |
+| skills/review-story/SKILL.md | 3,020 | 1,007 | 3,006 | 1,002 | -5 | 1,007 |
+| skills/story-lifecycle/SKILL.md | 2,867 | 956 | 2,867 | 956 | +0 | 956 |
+| skills/update-docs/SKILL.md | 2,614 | 872 | 2,614 | 872 | +0 | 900 |
+| skills/sync-knowledge-base/SKILL.md | 2,425 | 809 | 2,425 | 809 | +0 | 900 |
+| skills/lease-checkout/SKILL.md | 2,208 | 736 | 2,208 | 736 | +0 | 736 |
+| skills/post-deploy/SKILL.md | 2,203 | 735 | 2,203 | 735 | +0 | 735 |
+| skills/local-environment/SKILL.md | 2,083 | 695 | 2,083 | 695 | +0 | 700 |
+| skills/return-checkout/SKILL.md | 1,837 | 613 | 1,837 | 613 | +0 | 613 |
+| skills/sync-base/SKILL.md | 1,652 | 551 | 1,652 | 551 | +0 | 551 |
+| skills/pre-merge-check/SKILL.md | 1,589 | 530 | 1,589 | 530 | +0 | 600 |
+| skills/write-release-notes/SKILL.md | 1,563 | 521 | 1,563 | 521 | +0 | 600 |
+| skills/classify-release/SKILL.md | 1,423 | 475 | 1,423 | 475 | +0 | 500 |
+| alwaysOn.context (skill listing) | 6,573 | 2,191 | 6,560 | 2,187 | -4 | 2,200 |
+| **total (bodies)** | 285,007 | 95,018 | 284,987 | 95,011 | -7 | |
+
 ## [6.13.0] — 2026-12-07
 
 ### Changed
@@ -9958,7 +10045,8 @@ holes found while fixing them.
 - Initial scaffold: plugin manifest, marketplace entry, MIT license, and repository conventions.
   Installed an empty plugin — no skills yet.
 
-[unreleased]: https://github.com/devstride/claude-plugin/compare/devstride--v6.13.0...HEAD
+[unreleased]: https://github.com/devstride/claude-plugin/compare/devstride--v7.0.0...HEAD
+[7.0.0]: https://github.com/devstride/claude-plugin/compare/devstride--v6.13.0...devstride--v7.0.0
 [6.13.0]: https://github.com/devstride/claude-plugin/compare/devstride--v6.12.0...devstride--v6.13.0
 [6.12.0]: https://github.com/devstride/claude-plugin/compare/devstride--v6.11.0...devstride--v6.12.0
 [6.11.0]: https://github.com/devstride/claude-plugin/compare/devstride--v6.10.0...devstride--v6.11.0

@@ -369,7 +369,7 @@ rc, rout = run(root, "record"); regenerate(root)
 after = load(root)
 check("(8a) record appends a row for the bumped definition and a revision for the changed contract, and nothing else",
       rc == 0 and len(after["workflows"]["hotfix"]) == 2 and after["workflows"]["hotfix"][0] == before["workflows"]["hotfix"][0]
-      and after["workflows"]["hotfix"][1]["pluginVersion"] == "unreleased" and len(after["contracts"]["hotfix-fix"]) == 2
+      and after["workflows"]["hotfix"][1]["pluginVersion"] == "unreleased" and len(after["contracts"]["hotfix-fix"]) == len(before["contracts"]["hotfix-fix"]) + 1
       and sum(len(r) for r in after["workflows"].values()) == sum(len(r) for r in before["workflows"].values()) + 1, rout)
 rc, out = run(root, "check", "--base", "main")
 check("(8b) the appended rows pass the check before the release names them", rc == 0, out)
@@ -387,11 +387,11 @@ stamped = load(root)
 row = stamped["workflows"]["hotfix"][1]
 check("(8d) stamp names the version and the date in every unreleased row", rc == 0 and "REGISTRY STAMP: 2 row(s) set to 9.9.9" in out
       and row["pluginVersion"] == "9.9.9" and row["releasedAt"] == "2026-11-22" and row["minPluginVersion"] == "9.9.9"
-      and stamped["contracts"]["hotfix-fix"][1]["pluginVersion"] == "9.9.9", (out, row))
+      and stamped["contracts"]["hotfix-fix"][-1]["pluginVersion"] == "9.9.9", (out, row))
 check("(8e) ... the empty note is filled from the version's CHANGELOG entry that names the workflow, without its item number",
       row["note"] == "The Hotfix workflow gains a step.", row["note"])
 check("(8f) ... a contract no entry names gets a neutral note, never an unrelated entry's headline",
-      stamped["contracts"]["hotfix-fix"][1]["note"] == "Revised in 9.9.9.", stamped["contracts"]["hotfix-fix"][1]["note"])
+      stamped["contracts"]["hotfix-fix"][-1]["note"] == "Revised in 9.9.9.", stamped["contracts"]["hotfix-fix"][-1]["note"])
 rc, out = run(root, "verify-stamp", "9.9.9")
 check("(8g) verify-stamp then passes and the page was rewritten", rc == 0 and "REGISTRY STAMP: verified 9.9.9" in out, out)
 rc, out = run(root, "check", "--base", "main")

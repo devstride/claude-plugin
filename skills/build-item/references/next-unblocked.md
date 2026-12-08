@@ -40,8 +40,7 @@ leaves; else the earlier-dated) wait on the other.
 work, every match of it (duplicates included) and its `members`, found by
 `${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/deferred-container.md` ("Finding it": the
 title `defects.deferredContainerTitle` or a `defects.deferredContainerLegacyTitles` entry,
-membership by its script, never by eye, each node read with its `description` so a follow-up
-marked not blocking under its epic is excluded too: "Follow-ups"). Those items are tracked, not queued: they are never auto-selected, they never count
+membership by its script, never by eye). Those items are tracked, not queued: they are never auto-selected, they never count
 toward a remaining-leaf total, and the container is never a release unit. An item there that the
 USER names explicitly by number is still built, as a one-off.
 
@@ -49,7 +48,8 @@ USER names explicitly by number is still built, as a one-off.
 
 A leaf merged onto its release unit's integration branch (`merge-story`'s fast merge, or a
 pull-request merge into that branch) has not reached its release target: it is **landed**, not Done. It is never a
-candidate and never counts as remaining (`build-item` steps 0 and 7). A caller that reads
+candidate and never counts as remaining (`build-item` steps 0 and 7); the same holds for a leaf
+carrying the release-train comment (below), which ships with the next release on its own. A caller that reads
 DevStride but never git (`comprehend-plan`, `splice-mechanics.md`, `rationalize-gantt`,
 `rebalance`) has no landed set: it counts a leaf as landed when it sits in the merged status or
 carries the landed comment.

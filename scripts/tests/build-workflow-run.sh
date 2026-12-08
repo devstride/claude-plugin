@@ -492,7 +492,7 @@ check("... and after that attempt's proof is refused, still that accepted screen
 for cause in ("gate fix", "review fix"):
     run = Run()
     run.until("risk-check")
-    run.done(canned("risk-check@1", run.repo, **{"ledger": "screen one", "untrackedDeferrals": ["first-screen finding"],
+    run.done(canned("risk-check@1", run.repo, **{"ledger": "screen one", "newWork": ["first-screen finding"],
                                                     "deviations": ["kept the old export format"], "dismissed": [{"id": "F1", "why": "test only"}],
                                                     "counts": {"raised": 2, "fixed": 0, "deferred": 1, "dismissed": 1}}))
     if cause == "gate fix":
@@ -505,7 +505,7 @@ for cause in ("gate fix", "review fix"):
         commit(run.repo, "export.txt", "export\nreview fix\n", "a review fix")
         answer = run.done()
     check("(after a %s the risk check is screened again, handed the first screen's result)" % cause,
-          is_run(answer, "risk-check", 2) and answer["payload"]["previousResult"]["untrackedDeferrals"] == ["first-screen finding"], answer)
+          is_run(answer, "risk-check", 2) and answer["payload"]["previousResult"]["newWork"] == ["first-screen finding"], answer)
     run.done(canned("risk-check@1", run.repo, **{"ledger": "screen two", "deviations": ["a second deviation"],
                                                     "counts": {"raised": 1, "fixed": 1, "deferred": 0, "dismissed": 0}}))
     handed = {}
@@ -514,15 +514,15 @@ for cause in ("gate fix", "review fix"):
         run.done()
     for step_id in ("capture", "complete"):
         risk = handed.get(step_id, {}).get("riskCheck") or {}
-        check("after a %s, %s still gets the first screen's untracked deferral and deviation, with the second's" % (cause, step_id),
-              risk.get("untrackedDeferrals") == ["first-screen finding"] and risk.get("deviations") == ["kept the old export format", "a second deviation"]
+        check("after a %s, %s still gets the first screen's new work and deviation, with the second's" % (cause, step_id),
+              risk.get("newWork") == ["first-screen finding"] and risk.get("deviations") == ["kept the old export format", "a second deviation"]
               and risk.get("dismissed") == [{"id": "F1", "why": "test only"}] and risk.get("counts", {}).get("raised") == 3
               and risk.get("ledger", "").startswith("screen one") and "screen two" in risk.get("ledger", ""), risk)
 
 # --- a later screen resolves earlier entries by id: later steps get only what is still open ----
 run = Run()
 run.until("risk-check")
-run.done(**{"ledger": "screen one", "untrackedDeferrals": [{"id": "F1", "finding": "the export ignores the time zone"}],
+run.done(**{"ledger": "screen one", "newWork": [{"id": "F1", "finding": "the export ignores the time zone"}],
             "deviations": [{"id": "D1", "deviation": "the export is CSV only"}], "dismissed": [],
             "counts": {"raised": 1, "fixed": 0, "deferred": 1, "dismissed": 0}})
 run.until("local-checks")
@@ -530,8 +530,8 @@ run.done("LOCAL CHECKS: FAIL unit\n")
 commit(run.repo, "export.txt", "export\ntime zone and JSON\n", "fix the red check, which also settles F1 and D1")
 answer = run.resume()
 check("(the fix is screened again, handed the open F1 and D1)",
-      is_run(answer, "risk-check", 2) and [e["id"] for e in answer["payload"]["previousResult"]["untrackedDeferrals"]] == ["F1"], answer)
-run.done(verdict="RISK CHECK: FIXED 1", **{"ledger": "screen two: F1 fixed, D1 overtaken", "untrackedDeferrals": [], "dismissed": [],
+      is_run(answer, "risk-check", 2) and [e["id"] for e in answer["payload"]["previousResult"]["newWork"]] == ["F1"], answer)
+run.done(verdict="RISK CHECK: FIXED 1", **{"ledger": "screen two: F1 fixed, D1 overtaken", "newWork": [], "dismissed": [],
                                            "resolved": ["F1", "D1"], "counts": {"raised": 0, "fixed": 1, "deferred": 0, "dismissed": 0}})
 handed = {}
 while run.answer and run.answer["action"] == "run":
@@ -540,7 +540,7 @@ while run.answer and run.answer["action"] == "run":
 for step_id in ("capture", "complete"):
     risk = handed.get(step_id, {}).get("riskCheck") or {}
     check("a deferral and a deviation a later screen resolved by id never reach %s" % step_id,
-          risk.get("untrackedDeferrals") == [] and risk.get("deviations") == [], risk)
+          risk.get("newWork") == [] and risk.get("deviations") == [], risk)
     check("... whose counts stay consistent (one raised, one fixed, none deferred) and whose ledger keeps the history (%s)" % step_id,
           risk.get("counts") == {"raised": 1, "fixed": 1, "deferred": 0, "dismissed": 0} and risk.get("resolved") == ["F1", "D1"]
           and "screen one" in risk.get("ledger", "") and "screen two" in risk.get("ledger", ""), risk)
@@ -549,13 +549,13 @@ for step_id in ("capture", "complete"):
 run = Run()
 plain = {"what": "an entry with no id"}
 run.until("risk-check")
-run.done(**{"untrackedDeferrals": [{"id": "F1", "finding": "a"}, plain], "dismissed": [],
+run.done(**{"newWork": [{"id": "F1", "finding": "a"}, plain], "dismissed": [],
             "counts": {"raised": 2, "fixed": 0, "deferred": 2, "dismissed": 0}})
 run.until("local-checks")
 run.done("LOCAL CHECKS: FAIL unit\n")
 commit(run.repo, "fix.txt", "fix\n", "fix the red check")
 run.resume()
-run.done(**{"untrackedDeferrals": [], "dismissed": [], "resolved": ["F1", "F1", json.dumps(plain, sort_keys=True)],
+run.done(**{"newWork": [], "dismissed": [], "resolved": ["F1", "F1", json.dumps(plain, sort_keys=True)],
             "counts": {"raised": 0, "fixed": 1, "deferred": 0, "dismissed": 0}})
 handed = {}
 while run.answer and run.answer["action"] == "run":
@@ -563,7 +563,7 @@ while run.answer and run.answer["action"] == "run":
     run.done()
 risk = handed.get("capture", {}).get("riskCheck") or {}
 check("an id resolves only the entry carrying it; a string shaped like an entry's JSON resolves nothing",
-      risk.get("untrackedDeferrals") == [plain] and risk.get("counts", {}).get("deferred") == 1, risk)
+      risk.get("newWork") == [plain] and risk.get("counts", {}).get("deferred") == 1, risk)
 check("... and an id named twice in one screen is kept once in the history",
       risk.get("resolved") == ["F1", json.dumps(plain, sort_keys=True)], risk.get("resolved"))
 
@@ -622,7 +622,7 @@ run = Run()
 git(run.repo, "remote", "add", "origin", "https://example.com/acme/app.git")
 run.rc, run.answer, _, _ = run.call("start", {"definitionFile": BUILD_FILE, "replace": True, "context": dict(CONTEXT, cwd=run.repo)})
 run.until("risk-check")
-run.done(**{"untrackedDeferrals": [{"id": "F1", "finding": "kept"}], "counts": {"raised": 1, "fixed": 0, "deferred": 1, "dismissed": 0}})
+run.done(**{"newWork": [{"id": "F1", "finding": "kept"}], "counts": {"raised": 1, "fixed": 0, "deferred": 1, "dismissed": 0}})
 run.until("local-checks")
 run.done("LOCAL CHECKS: FAIL unit\n")
 clone = fresh("clone")  # a separate clone after a force-pushed rebase: the screened commit is not in it
@@ -638,7 +638,7 @@ done = subprocess.run([sys.executable, "-B", RUNNER, "resume"], input=json.dumps
 answer = json.loads(done.stdout) if done.returncode == 0 else None
 check("a screened commit this checkout cannot read is not handed as the baseline: the payload says so, and keeps the history",
       is_run(answer, "risk-check", 2) and answer["payload"]["previousProof"] is None and answer["payload"]["baselineUnreadable"] is True
-      and [e["id"] for e in answer["payload"]["previousResult"]["untrackedDeferrals"]] == ["F1"], (done.stderr, answer))
+      and [e["id"] for e in answer["payload"]["previousResult"]["newWork"]] == ["F1"], (done.stderr, answer))
 run = Run()
 run.until("local-checks")
 run.done("LOCAL CHECKS: FAIL unit\n")

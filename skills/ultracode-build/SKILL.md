@@ -147,11 +147,10 @@ wiring checks and touched tests green. The risk check and the complete local gat
 before the story can merge. Then the item, **the profile and its source**, and four lists — each
 stated as empty when empty, never omitted:
 
-- **buildable-now-vs-deferred scope line** — build and review deferrals, each tagged has-a-home or
-  untracked;
-- **untracked-deferral list** — each homeless finding worth filing; load-bearing:
-  `capture-findings` turns each into a tracked item;
-- **dismissed-findings list** — every verified finding left unfixed and not worth filing, with its
+- **buildable-now-vs-deferred scope line** — what this story leaves to a planned item;
+- **new-work list** — each finding worth fixing that nothing planned covers; load-bearing:
+  `capture-findings` splices it or files a one-off the loop builds next;
+- **dismissed-findings list** — every verified finding left unfixed and not worth fixing, with its
   rationale, so the PR body shows what was judged rather than missed (normally empty under
   `all-confirmed`);
 - **deviations list** — every material divergence from the written spec: a different approach, a
@@ -159,7 +158,7 @@ stated as empty when empty, never omitted:
   scope cut or added, each with a one-line rationale. It feeds the PR body AND the as-built
   reconciliation; a deviation only in your head ships undocumented.
 
-After the evidence, one fenced `json` block: `deferrals`, `deviations`, `untrackedDeferrals`,
+After the evidence, one fenced `json` block: `deferrals`, `deviations`, `newWork`,
 `dismissed` (the four lists, each an array), `scopeLine` and `head` (the full commit handed back).
 
 Do NOT open the PR or merge — those are later steps of the Build workflow. Standalone, finish with

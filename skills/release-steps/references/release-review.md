@@ -49,9 +49,8 @@ and what happens to findings are
    target and safety triggers, once the release holds pass on every item the recomputed delta
    carries, with its ancestors (`release-delta.md` step 5; held → `BLOCKED`, naming the item). Any return to this step voids any owner yes already given.
 9. **Findings.** Only a genuinely ambiguous or risky finding stalls → `BLOCKED`, with a
-   recommendation. Each untracked deferral becomes a `create-defect deferred` or
-   `create-story deferred` item when a plan root exists, else it is noted for the owner; never
-   spliced. Do NOT merge here.
+   recommendation. Each new-work entry becomes a one-off, created and placed without asking as
+   `capture-findings` step 4 does, named in the recap as the next item to build; never parked as deferred work, never spliced. Do NOT merge here.
 10. **Settled** → `SETTLED <head>`: the SHA that finally settled is `<reviewedHead>` (after
     `review` 7.3's empty re-trigger commit when one fired: same tree). Say whether a hold is
     waiting, and with `release.productionReview` which path the review took, with both tree hashes.

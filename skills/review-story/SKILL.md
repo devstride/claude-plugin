@@ -26,7 +26,7 @@ path**: both paths, the train's landing review and the proof are spelled there.
    story to the pull-request path, saying why.
 3. **Fast path**: `review` in LOCAL-ONLY mode (LOCAL-FULL on the release train, per the reference;
    a small, clean train fix answers `COVERED` by the train's release review). Fix what it returns
-   for this story, route what is worth filing, dismiss the rest with reasons. No pull request, no
+   for this story, hand on what is worth fixing, dismiss the rest with reasons. No pull request, no
    cloud request, no CI.
 4. **Pull-request path**: `pr` in its driven mode, the working base pre-answered and the profile
    by name; asked again with the pull request open, `pr`'s re-entry on it (never `review` alone),
@@ -37,8 +37,8 @@ path**: both paths, the train's landing review and the proof are spelled there.
 ## Result
 
 After the verdict and its evidence, one fenced `json` block: `path` (`fast-local` or
-`pull-request`), `cycles` (a whole number; 0 when covered), `untrackedDeferrals`, `dismissed`,
-`deferrals` (each finding deferred to an existing item or seam, with that home and why),
+`pull-request`), `cycles` (a whole number; 0 when covered), `newWork`, `dismissed`,
+`deferrals` (each finding left to an already-planned item, with that item and why),
 `deviations` (each way the story now differs from its spec, found or caused by the review),
 `pullRequest` (its number, or null), `mergeBody` (the fast merge's body lines, or null), and
 `proof`: `path`, `head` (the full reviewed commit), `base` (`origin/<workingBase>`), `patchId`

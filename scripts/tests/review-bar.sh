@@ -48,7 +48,7 @@ check("per-engine counts", rc == 0 and out["byEngine"]["codex"]["blocker"] == 1 
       and out["byEngine"]["codex"]["below"] == 1 and out["byEngine"]["copilot"]["raised"] == 0, str(out and out["byEngine"]))
 rc, out, err = run("triage", {"fixFloor": "likely-important", "final": True, "findings": [
     f("R1", "codex", sev="P3", security=True, disp="captured", item="I9")]})
-check("likely-important: an unlikely security P3 worth filing is captured, never held",
+check("likely-important: an unlikely security P3 worth fixing is captured, never held",
       rc == 0 and out["findings"][0]["bar"] == "below" and out["holds"] == [] and "-> I9" in out["list"]["followUps"][0],
       str((rc, out, err)))
 
@@ -70,7 +70,7 @@ check("out of scope never opens a round, even a P1", rc == 0 and out["opensCycle
 rc, out, err = run("triage", {"fixFloor": "likely-important", "findings": [
     f("R1", "claude", sev="P1", disp="fixed", fixedIn="0123456789abcdef"),
     f("R2", "codex", disp="dismissed"),
-    f("R3", "codex", disp="follow-up", item="I42"),
+    f("R3", "codex", disp="captured", item="I42"),
     f("R4", "claude", verdict="refuted", disp="refuted")]})
 check("the one list groups fixed, dismissed, follow-ups and not real",
       rc == 0 and [len(out["list"][k]) for k in ("fixed", "dismissed", "followUps", "refuted")] == [1, 1, 1, 1]
@@ -107,8 +107,10 @@ refusals = [
      "findings": [f("R1", ["codex", "codex"])]}, "engine twice"),
     ("a serious finding dismissed (a silent waiver)", {"fixFloor": "likely-important",
      "findings": [f("R1", "codex", sev="P1", disp="dismissed")]}, "at the bar"),
-    ("a floor finding put on a follow-up", {"fixFloor": "all-confirmed",
-     "findings": [f("R1", "codex", disp="follow-up")]}, "at the bar"),
+    ("a floor finding captured instead of fixed", {"fixFloor": "all-confirmed",
+     "findings": [f("R1", "codex", disp="captured", item="I42")]}, "at the bar"),
+    ("a finding filed as deferred work, which no longer exists", {"fixFloor": "likely-important",
+     "findings": [f("R1", "codex", inScope=False, disp="deferred", item="I42")]}, "disposition must be one of"),
     ("an open finding at the end", {"fixFloor": "likely-important", "final": True,
      "findings": [f("R1", "codex", disp="open")]}, "still open"),
     ("a refuted disposition on a confirmed finding", {"fixFloor": "likely-important",

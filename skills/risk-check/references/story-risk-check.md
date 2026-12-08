@@ -62,11 +62,10 @@ the missing caller context — never guess that a full review happened.
   bullet; **`likely-important`** (`standard`, `extended`) — findings both likely and material (a
   security finding is material by definition), the rest dismissed with a one-line rationale;
   **`all-confirmed`** (override) — **fix every CONFIRMED and PLAUSIBLE.**
-- **Nothing is silently dropped**: an unfixed finding worth filing (a P1, a security finding, or
-  one both likely and material) is DEFERRED — with a home (a tracked downstream item or this
-  story's intentional seam: rationale + owning item) or, with no home, on the **untracked-deferral
-  list** for `capture-findings`; any other is DISMISSED with its reason, never filed. Drop
-  REFUTED. Every deferral, dismissal and deviation carries an `id` (short, unique in the story,
+- **Nothing is silently dropped**: an unfixed finding worth fixing (a P1, a security finding, or
+  one both likely and material) is a deferral when an already-planned item's own work fixes it
+  (rationale + owning item), else on the **new-work list** for `capture-findings`; any other is
+  DISMISSED with its reason. None is filed as deferred work. Drop REFUTED. Every deferral, new-work entry, dismissal and deviation carries an `id` (short, unique in the story,
   kept whenever it is reported again), so a later screen can resolve it. Commit fixes per `commitConventions.reviewFixFormat` (fallback
   `fix(<scope>): <summary> [<itemNumber> review]`), regenerating artifacts if routes changed. A genuinely ambiguous risky finding is asked about,
   with a recommendation (`RISK CHECK: NEEDS DECISION <question>`; an unattended loop applies
@@ -108,7 +107,7 @@ and each matching mandatory lens. A delta that trips none is a self-check and a 
 a fix that adds a migration, or touches sign-in code or a lens's paths, from landing unscreened on
 the fast path, where the review launches no finders.
 
-Report the delta only: its ledger entries, its counts and its new deferrals, dismissals and
+Report the delta only: its ledger entries, its counts and its new deferrals, new work, dismissals and
 deviations; never repeat `previousResult`'s. Name in `resolved` the ids of earlier entries the
 delta fixed or overtook. The runner adds the delta to the earlier screen
 (`risk-check-accumulates`): each list keeps every earlier entry not resolved, the counts are summed

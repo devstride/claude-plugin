@@ -95,17 +95,16 @@ waits on a push that actually succeeded — local and remote together, never the
 
 ## Why deferred work lives beside the plan, not inside its chain
 
-An out-of-scope or postponed finding worth filing — a P1, a security finding, or one both likely
-and material — that lives only in a PR body is invisible to every later selection, so it has to
-become a tracked item; any other is dismissed with its reason, since filing it parks work nobody
-builds. WHERE filed work is tracked decides whether it is also execution order. A deferred item
+Work a person deliberately postpones has to be a tracked item, or every later selection misses
+it. (A review finding is never parked: it is fixed, noted, spliced or built next as a one-off, or
+dismissed, `capture-findings`.) WHERE postponed work is tracked decides whether it is also
+execution order. A deferred item
 spliced into the dependency chain with `blocked_by` edges is work the loop must build before the
 plan can reach zero: the plan never finishes, and the work that was explicitly deferred is not
 deferred at all.
 
 So deferred work — a bug or a follow-up — goes into ONE container of its own directly under the
-plan root (`deferred-container.md`), related to the item whose review produced it and blocked by
-nothing. The container is deliberately NOT a release unit: a parking lot that later reached zero
+plan root (`deferred-container.md`), related to the item it came from and blocked by nothing. The container is deliberately NOT a release unit: a parking lot that later reached zero
 remaining leaves would trip the auto-release decision and cut a release PR for work that was
 parked, not planned. Items in it are tracked, visible and re-schedulable by a human — which is
 what deferring is supposed to mean — and an explicitly named one can still be built as a one-off.

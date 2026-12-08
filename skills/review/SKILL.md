@@ -85,19 +85,19 @@ a legacy Codex template's literal
 `model_reasoning_effort` is replaced per invocation (stale config never pins `xhigh`; never pick
 its model). **Read `${CLAUDE_PLUGIN_ROOT}/skills/review/references/roster-and-modes.md`
 when a roster resolves to fewer engines than the config declares, or before changing a mode
-definition or a deferral route.**
+definition or a finding's route.**
 
 ## Modes — callers name them
 
 - **Driven**: on poll timeout proceed; never notify; return the findings
-  summary + untracked-deferrals; capture per step 4, never ask. `late-arrivals` →
+  summary + the new-work list; capture per step 4, never ask. `late-arrivals` →
   until the first flip, check the train before each cycle and flip; arrivals → `LATE-ARRIVAL`. **Standalone**: keep
   the ask-gates; notify per `review.notifyWhenSettled`.
 - **LOCAL-ONLY** (fast develop mode, `review-story`'s fast path; a base REF, no PR): no routine second
   review. Consume the hand-off — story review ledger and risk-check findings, SHA-keyed verification
   receipt, dismissed-findings list (imported dispositions, never re-raised without new evidence),
-  untracked-deferral list — run steps 3–5 for triage and fixes, then **step 6.5, which this path
-  MUST write**; return the triaged findings, the untracked-deferral list **and the lessons tally**.
+  new-work list — run steps 3–5 for triage and fixes, then **step 6.5, which this path
+  MUST write**; return the triaged findings, the new-work list **and the lessons tally**.
   The caller owns the merge. Never launch `review.localAssistCommand` here. Missing risk-screen evidence → the full PR path. Skips 0–2 and 6–8.
 - **LOCAL-FULL** (`review-story` or `merge-story`, for a train one-off the landing gate holds, or
   the argument `local-full <base>`; no PR): the merge-boundary review with no PR, cloud reviewer or CI, recorded
@@ -177,11 +177,11 @@ L-NNN** (step 6.5 takes marks as authoritative); REFUTED never bumps. One bucket
 
 - **REFUTED** → dismiss with a posted rationale.
 - **In scope at the bar** (a P1 or serious P2, every profile; else at or above `fixFloor`) → fix now.
-- **In scope BELOW the floor, or out of scope and untracked** → dismiss with a POSTED one-line
-  rationale; one **worth filing** (a P1, a security finding, or one both likely and material) is
-  CAPTURED instead — to its owning item, else the untracked-deferral list (driven) or offering
-  `create-defect deferred <item#>` (a bug) or `create-story deferred <item#>`
-  (standalone; the item under review) — and discovered scope ALWAYS through `insert-story`.
+- **In scope BELOW the floor, or out of scope and unowned** → dismiss with a POSTED one-line
+  rationale; one **worth fixing** (a P1, a security finding, or one both likely and material) is
+  CAPTURED instead — to its owning item, else the new-work list (driven) or offering a one-off
+  (standalone; created as `capture-findings` step 4 does, never built here but reported to build
+  next; no item → ask where) — and discovered scope ALWAYS through `insert-story`. Never parked as deferred work.
 - **Ambiguous / risky / unverifiable** → ask — the only bucket that stalls a run. Read
   `${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/needs-you.md` when the top-level run
   is unattended and `needsYou.label` is set.
@@ -231,7 +231,7 @@ Regardless of step 6's switch: PR path here, before CI; LOCAL-ONLY after step 5.
 distills lessons (conflict resolution may apply the collision policy, never mint).
 
 - **At most once per cycle**, after every finding is terminal and fixed; input CONFIRMED/PLAUSIBLE
-  (captured/deferred qualify). A red-CI loop-back distills only NEW fixed-and-pushed findings. **A
+  (captured qualifies). A red-CI loop-back distills only NEW fixed-and-pushed findings. **A
   reply/resolve-only re-entry writes NOTHING** — its commit would invalidate the verified green SHA.
 - **NEVER write onto a protected head** (`headRefName` protected per `branch-patterns.md`) — skip,
   say so. Read-only checkout → skip with a note, never a STOP.
@@ -315,8 +315,8 @@ findings, only report step 6.5's tally.
   not configured); cycles and local rounds against targets plus safety cycles, and scope; each
   reviewed head SHA and whether the final head had main-agent validation; **every reviewer dropped
   at the registration window** and **every reviewer that never responded** (learned bound or
-  `pollTimeoutMinutes`); findings fixed / dismissed / captured / deferred (posted: `review-bar.md`); **the lessons tally**;
-  resolved-thread count; CI state; every captured deferral; the final receipt's tree/SHA +
+  `pollTimeoutMinutes`); findings fixed / dismissed / captured (posted: `review-bar.md`); **the lessons tally**;
+  resolved-thread count; CI state; every captured finding; the final receipt's tree/SHA +
   commands. Persist the sanitized final ledger marker (READY: and the proof), then delete the scratch ledger and say so (kept
   only when blocked or abandoned).
 - **CI runs on this PR — counted per workflow** under `ci.workflowGlobs`, each excess named with
@@ -324,4 +324,4 @@ findings, only report step 6.5's tally.
   (ci.expectedRunsPerPullRequest); 0 excess`; the same cause later is a recurrence for that
   cycle's 6.5.
 - **Standalone** + `review.notifyWhenSettled` → `PushNotification` (not when the user is clearly
-  present). **Driven** → no notification; return the summary + untracked-deferral list.
+  present). **Driven** → no notification; return the summary + the new-work list.

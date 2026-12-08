@@ -36,8 +36,8 @@ compaction): config's `conventionsDoc` (binding) and `lessonsDoc` (fallback
 5. Fix every verified P1 or serious P2 and re-verify with the cumulative ledger, no numeric cap
    (`review.budget` aside);
    then the profile's `fixFloor` (`settings.fixFloor` adds to it). A stall → `BLOCKED`.
-6. Nothing unaccounted for: each unfixed finding deferred with a home, untracked, or dismissed
-   with its reason.
+6. Nothing unaccounted for: each unfixed finding left to its planned owner, new work, or
+   dismissed with its reason.
 7. A genuinely ambiguous risky finding → `NEEDS DECISION` with the question and your
    recommendation; `answer` set → apply it, finish.
 8. Write the story review ledger and the one-line report; commit fixes per
@@ -48,7 +48,7 @@ compaction): config's `conventionsDoc` (binding) and `lessonsDoc` (fallback
 ## Result
 
 After the verdict and its evidence, one fenced `json` block: `ledger`, `report`, `counts` (whole
-numbers: `raised`, `fixed`, `deferred`, `dismissed`), `untrackedDeferrals`, `dismissed`,
+numbers: `raised`, `fixed`, `deferred`, `dismissed`), `newWork`, `dismissed`,
 `deferrals` (each with its home and why), `deviations` (how the story now differs from its
 spec), each entry with an `id`, `resolved` (earlier ids fixed or overtaken), and `proof`: `base` (`origin/<workingBase>`, never a commit id) and `head` (the full commit checked: HEAD after your own fixes), `triggers` (each immediate-risk boundary and
 `lens:<name>` matched; none: empty), `verifiers` (how many ran) and `lenses` (the

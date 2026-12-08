@@ -4,8 +4,11 @@ load: contract
 # The deferred container — CANONICAL DEFINITION
 
 One place holds a plan's deliberately postponed work: a container directly under the plan root.
-Every skill that files into it, skips it, counts around it or dates it cites this file and
-restates nothing. Why it sits beside the plan and is never a release unit:
+Only a person's choice puts work there: an idea, a proposal or a story a person postpones while
+planning, or their explicit `deferred` request. **A finding from a build, risk check or review is
+never filed here**: it is fixed, noted, spliced or built next as a one-off, or dismissed
+(`capture-findings`). Every skill that files into it, skips it, counts around it or dates it cites
+this file and restates nothing. Why it sits beside the plan and is never a release unit:
 `${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/epic-release.md` ("Why deferred work lives
 beside the plan").
 
@@ -26,7 +29,7 @@ beside the plan").
   `{"title", "legacyTitles", "children": [{"number", "title"}]}` to
   `python3 ${CLAUDE_PLUGIN_ROOT}/skills/build-item/scripts/deferred-container.py match`. It prints
   `container` (the lowest matching number), `all`, `duplicates`, `matchedBy` and `create`.
-  Membership: pipe `{"containers": <all>, "nodes": [{"number", "parentNumber", "description"}]}` to the same
+  Membership: pipe `{"containers": <all>, "nodes": [{"number", "parentNumber"}]}` to the same
   script's `members`; every number it prints is in the container, duplicates included.
 - **More than one match.** `container` is THE container. Report the `duplicates` by number; never
   file into one, never create another, never merge them from a caller — only the repair procedure
@@ -49,7 +52,7 @@ beside the plan").
 
 ## Filing into it
 
-- **The kind.** A finding that describes behaviour wrong TODAY is a Defect (`isBug: true`), filed
+- **The kind.** Postponed work that describes behaviour wrong TODAY is a Defect (`isBug: true`), filed
   by `/devstride:create-defect deferred <item#>`. Everything else — tech debt, a clean-up,
   hardening with nothing wrong yet, a dated after-deploy step, a follow-up — is a Story, filed by
   `/devstride:create-story deferred <item#>`. The leaf work type is resolved at run time
@@ -58,41 +61,15 @@ beside the plan").
   container — or, when the hierarchy does not allow a leaf directly under its type, the node of
   the leaf's parent type beneath it (reuse the one there, else create the chain down to it, each
   titled `defects.deferredContainerTitle`; everything under the container is a member); NO execution-order `[N]` prefix; NO `blocked_by` or `blocks` edge in either
-  direction; one `add_relationship` related-to edge to the item whose review or planning produced
-  it (the story under build, or the release unit for an epic-release review) — the relationship
+  direction; one `add_relationship` related-to edge to the item it came from — the relationship
   type read from the `add_relationship` schema, never assumed. No board, status, priority or
-  assignee interview: filing normally runs unattended inside a build loop, so set one only when a
-  user is present and asks; `boardId` is otherwise an explicit `null`, as on the container and
+  assignee interview: set one only when the person asks; `boardId` is otherwise an explicit `null`, as on the container and
   on every node created here, and never `activeAgents.boardId`. Filing writes no date; the item is never built and never given a
   delivery phase. A person who names one by number can still build it as a one-off.
-- **What does not widen.** The bar is the CALLERS' (`review` step 4, `capture-findings`, the release's
-  `release-review`): only a verified P1, a security finding, or a finding both likely and material is filed;
-  anything below it is dismissed with a one-line reason. A person's explicit `deferred` request is
-  filed as asked. Discovered scope
-  the plan genuinely needs is not deferred work: it splices into the chain with `insert-story`.
+- **Who files.** A person's explicit `deferred` request is filed as asked, and `plan` and
+  `rebalance` park what the person postpones. Nothing else files here. Discovered scope the plan
+  genuinely needs is not deferred work: it splices into the chain with `insert-story`.
 - **No plan root** (a one-off outside any plan) → noted for the owner, not filed.
-
-## Follow-ups — one rolling item per epic, and where it lives
-
-A deferred finding that blocks nothing (neither a P1 nor a security finding) and has an epic
-above it (the nearest `hierarchyRoles.releaseUnit`, or the release unit itself) goes into that
-epic's ONE follow-up item, titled `Follow-ups: <epic title>`, instead of an item of its own
-(`capture-findings`; off with `defects.rollingFollowUp: false`). `deferred-container.py follow-up`
-finds it, never by eye: it exists → one comment on it (`{ html }`: the finding, its evidence, the
-story and review it came from); else create it as a story, filed as above (related to the epic),
-then, under placement `epic`, moved under the epic (`reparent_item`) with `mark` heading its
-description, and comment. No epic (a one-off) → its own item, as before.
-
-- **Placement** (`defects.followUpPlacement`): `deferred` (default) → a child of the container,
-  as any deferred item. `epic` → a child of the epic itself, so a reader sees it with the feature;
-  its description starts with `follow-up`'s `mark` (`Blocks release: no`), and `members` counts
-  every node carrying that mark as deferred work wherever it sits: never selected, never
-  remaining, never holding the epic's release. Every caller that passes `nodes` to `members` or
-  `settle` then reads each node's `description` too (`fields` names it); without it a marked
-  follow-up counts as open value work, the safe direction.
-- **The epic's release lists them.** The epic release pull request's body names each open
-  non-blocking follow-up under the epic (`members`' `nonBlocking`, not Done) in a section headed
-  `Open follow-ups (not blocking this release)` (`epic-release-steps.md`).
 
 ## How the rest of the loop treats it
 
@@ -123,10 +100,9 @@ moves or closes a deferred LEAF; a person builds it by number or closes it by ha
   / `create-defect` after filing (a closed container or Done root reopens). `comprehend-plan` and
   `doctor` only report the decision.
 - **The decision is code.** `search_items` with `hierarchy: [root]` (every page, no archived,
-  `fields: ["number", "parentNumber", "workType", "status", "completedAt", "endedOutcome",
-  "description"]`),
+  `fields: ["number", "parentNumber", "workType", "status", "completedAt", "endedOutcome"]`),
   every container from `match` (`all`), then `{"root": {"number", "done"}, "containers": […], "nodes":
-  [{"number", "parentNumber", "leaf", "done", "description"}…]}` into `deferred-container.py settle`. `leaf`: a
+  [{"number", "parentNumber", "leaf", "done"}…]}` into `deferred-container.py settle`. `leaf`: a
   `hierarchyRoles.leaf` type; `done`: a done-type status, `completedAt` or `endedOutcome` (a
   landed leaf not yet Done is open).
 - **Acting.** Each `close` number in order (container nodes, and outside them a grouping item
@@ -149,8 +125,6 @@ numbers moved, or "none found".
 
 ## Cited by
 
-- `skills/capture-findings/SKILL.md` — the DEFERRED placement of a deferred finding, and the rolling follow-up.
-- `skills/build-item/references/epic-release-steps.md` — the release body's open follow-ups.
 - `skills/build-item/SKILL.md` — step 0 (never selected) and step 7 (counts, the Closing).
 - `skills/create-story/SKILL.md` and `skills/create-defect/SKILL.md` — `deferred <item#>` filing.
 - `skills/plan-steps/references/` `plan-discovery.md` and `rebalance-partition.md`,

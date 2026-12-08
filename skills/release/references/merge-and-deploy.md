@@ -21,9 +21,9 @@ what "yes" versus "no" does. Then:
 - the consequence notices
   (`${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/consequence-notices.md`);
 - what merging triggers, quoted from `release.autoDeployOnMerge`;
-- **the deploy stage**: `stage.resolve` set → quote "this merge deploys to `<stage>`" beside
-  `autoDeployOnMerge`; no `stage` block or empty result → nothing, never a guess (nor
-  `localEnvironment.instanceName`);
+- **the deploy stage**: when `autoDeployOnMerge` says the merge deploys, "this merge deploys to
+  `<stage>`" for the one `stage.productionStages` name (several: the one it names; else nothing,
+  never a guess), never `stage.resolve` nor `localEnvironment.instanceName`;
 - with `release.clearance` set, the provider's `status`
   (`${CLAUDE_PLUGIN_ROOT}/skills/release/references/clearance.md`, "Where the release skill calls
   it"); under scope `merge-and-deploy` also the check stamp (the tree, the production tip and when

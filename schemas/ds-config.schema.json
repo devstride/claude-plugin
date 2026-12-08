@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/devstride/claude-plugin/devstride--v6.13.0/schemas/ds-config.schema.json",
+  "$id": "https://raw.githubusercontent.com/devstride/claude-plugin/devstride--v7.0.0/schemas/ds-config.schema.json",
   "title": "DevStride delivery-loop repository config (.claude/ds-config.json)",
   "type": "object",
   "properties": {
@@ -382,25 +382,19 @@
           "description": "earlier container titles still matched; only adds to the built-in Deferred defects"
         },
         "rollingFollowUp": {
-          "type": "boolean",
-          "default": true,
-          "description": "collect an epic's filed findings that block nothing (neither a P1 nor a security finding) in that epic's one follow-up item instead of an item each; contract: skills/capture-findings/SKILL.md"
+          "x-severity": "warn",
+          "description": "ignored: a finding is never filed for later any more, it is fixed, noted on the planned item that fixes it, built next as a one-off or dismissed; remove it"
         },
         "followUpPlacement": {
-          "type": "string",
-          "enum": [
-            "deferred",
-            "epic"
-          ],
-          "default": "deferred",
-          "description": "where an epic's follow-up items go: the plan's deferred container, or under the epic itself marked as not blocking its release; contract: skills/build-item/references/deferred-container.md"
+          "x-severity": "warn",
+          "description": "ignored: there are no follow-up items any more, a finding is fixed, noted on the planned item that fixes it, built next as a one-off or dismissed; remove it"
         }
       },
       "patternProperties": {
         "^_": {}
       },
       "additionalProperties": false,
-      "description": "deferred-work placement"
+      "description": "where work a person postpones is parked"
     },
     "commitConventions": {
       "type": "object",

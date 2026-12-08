@@ -46,7 +46,7 @@ written now so the body is never edited after the ready flip (`clearance.md`).
   the whole PR.
 - **Enforce the release-surface scope with that manifest**, not narrative alone; never blindly
   re-read approved code (why: `${CLAUDE_PLUGIN_ROOT}/skills/release/references/release-gates.md`).
-  Pre-ship checks stay non-negotiable. Consume `review`'s findings summary and untracked-deferral
+  Pre-ship checks stay non-negotiable. Consume `review`'s findings summary and new-work
   list before `go-ahead`.
 - **The pre-ship hold.** Declared whenever any `preShipChecks` entry has `when` ∈
   {`releaseOnly`, `always`}: `pre-ship release select`, run here without `--ran-at-train`, prints
@@ -77,9 +77,9 @@ first returned to draft (`gh pr ready --undo`), so CI waits — never merged ove
 
 Only genuinely ambiguous/risky findings stall — surface them with a recommendation. A dismissed
 finding stays dismissed; each entry on this release's or the train pull request's (`train-pr`)
-untracked-deferral list → `create-defect deferred <item#>` (a bug) or
-`create-story deferred <item#>` (the item it concerns; discovered scope: `insert-story`) with a plan root, else noted for
-the owner — never spliced.
+new-work list → a one-off created and placed without asking as `capture-findings` step 4 does
+(discovered scope: `insert-story`), named in the recap as the next item to build — never parked
+as deferred work, never spliced.
 
 ## `pre-ship-release` — running the checks
 

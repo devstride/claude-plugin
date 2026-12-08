@@ -1255,6 +1255,13 @@
         "releasedAt": "2026-12-07",
         "sha256": "da4e8aa966f927d811d398f5ec6414bc1aa704c65c3f92db0cf550e4ed6d2671",
         "note": "Revised in 6.12.0."
+      },
+      {
+        "major": 1,
+        "pluginVersion": "7.0.0",
+        "releasedAt": "2026-12-07",
+        "sha256": "f6ab96d82813495cd68725f1b02f3021e5be0be98986926b52f6346dbf8dad9a",
+        "note": "Revised in 7.0.0."
       }
     ],
     "capture": [
@@ -1264,6 +1271,13 @@
         "releasedAt": "2026-11-18",
         "sha256": "8f97e43b6e0edf35e98143e7202915c56014308ee8f806fd49b16f2b3663856a",
         "note": "File the follow-up work the build, the risk check and the review left untracked (first published with the step contract catalog)."
+      },
+      {
+        "major": 1,
+        "pluginVersion": "7.0.0",
+        "releasedAt": "2026-12-07",
+        "sha256": "1cb7a2eec227ce54b04ac492011ed5872fd6636334353c7fc5c2deed172327eb",
+        "note": "Revised in 7.0.0."
       }
     ],
     "checkpoint": [
@@ -1482,6 +1496,13 @@
         "releasedAt": "2026-11-22",
         "sha256": "1f2ab80eb5360c1647dee0b38e1ca2adee9192cd7d6c6db8b002831fab84c95d",
         "note": "Make the smallest change that fixes the production problem, then commit and push it (first published for the Hotfix workflow)."
+      },
+      {
+        "major": 1,
+        "pluginVersion": "7.0.0",
+        "releasedAt": "2026-12-07",
+        "sha256": "a0166ce244be0ad1b5b5d82fc626209f9c55668bae0a234d50796b3478395da4",
+        "note": "A build, risk check and review hand on `newWork`, not `untrackedDeferrals`."
       }
     ],
     "hotfix-merge": [
@@ -2280,6 +2301,13 @@
         "releasedAt": "2026-11-23",
         "sha256": "5a0953106601779aeda37efec203809c88a16dcc9635101b23a2d0c7456a69cd",
         "note": "A workflow step can run only when something is true, carry on past its own failure, or be done by a person (dormant until DevStride offers it)."
+      },
+      {
+        "major": 1,
+        "pluginVersion": "7.0.0",
+        "releasedAt": "2026-12-07",
+        "sha256": "778195bdb465c340e5458a13b6e9b7e433c44e5210ce520f2d05310e74597109",
+        "note": "Revised in 7.0.0."
       }
     ],
     "risk-check": [
@@ -2312,6 +2340,13 @@
         "releasedAt": "2026-11-23",
         "sha256": "74aabfe8df0eca611db6bcf68481a639e629d14daedd936779006991968665bd",
         "note": "A workflow step can run only when something is true, carry on past its own failure, or be done by a person (dormant until DevStride offers it)."
+      },
+      {
+        "major": 1,
+        "pluginVersion": "7.0.0",
+        "releasedAt": "2026-12-07",
+        "sha256": "9f86e4ce063171f84ffb12400ab0bc8a2d9358ff880b04b86b08c076a1cbe7c6",
+        "note": "A build, risk check and review hand on `newWork`, not `untrackedDeferrals`."
       }
     ],
     "session-model": [
