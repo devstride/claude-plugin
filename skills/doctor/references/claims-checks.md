@@ -14,14 +14,18 @@ status` (no network, never a value) and report its lines: `MACHINE:`, then `ENRO
 <username>)` per organization or `NOT ENROLLED`, and `WAITING:` for an enrollment still waiting.
 `MACHINE FILES: cannot be read safely` → FAIL with its `Fix:` line, even beside a READY key.
 
-- **The supervisor.** Run `python3 "${CLAUDE_PLUGIN_ROOT}/skills/machine/scripts/machine.py" supervisor status`
-  (no network) and print one line (when this prompt's hook line says it started the install, in place of
-  the verdict below: "supervisor install started; the next prompt shows how it went"). `SUPERVISOR: not installed` (or not available on this system) →
-  INFO, never a failure; `installed, running` → PASS with each `CONNECTION:` state and last pong;
-  `installed, not running` → WARN, Fix: `/devstride:machine supervisor install`; `running, not
-  installed as a service` (started by hand, so it stops at the next restart) → WARN, Fix:
-  `/devstride:machine supervisor install`.
-- **`AGENT CONNECTION: READY (…)`** → PASS, naming where the key was found by those fixed words
+- **This machine: enrolled, and kept connected.** Run `python3 "${CLAUDE_PLUGIN_ROOT}/skills/machine/scripts/machine.py"
+  health` (no network; the rule behind the hook's reminder at every prompt) and `… supervisor status`.
+  `MACHINE HEALTH: ok` → PASS, with each `CONNECTION:` state. Any other word → WARN, never PASS,
+  even beside a READY key: its `SAYS:` line, Fix: its `FIX:` line. Windows, and Linux with no systemd user manager, have no supervisor: its half is N/A. Any
+  `PRESENCE: OFF (…)` but `no-key` → N/A: reporting is off. When this prompt's hook line says it started the supervisor's
+  install, say "supervisor install started; the next prompt shows how it went"; when it started or
+  found an enrollment, "enrollment started" (or "waiting"): "approve it in your browser", with its
+  link and check code; once approved, where it can run, the supervisor installs by itself unless
+  the person removed it or keeps a service file of their own. That report replaces this check's
+  verdict and the not-enrolled `NOT READY` line's below: never name as a fix a command the hook has
+  already started, and never start either yourself.
+- **`AGENT CONNECTION: READY (…)`** → PASS for the key alone (the machine is judged above), naming where the key was found by those fixed words
   only (the environment; the devstride connection, this project; the devstride connection, user
   level; an enrolled machine, with its organization and owner).
 - **Whose key it is.** With a key, run `python3 "${CLAUDE_PLUGIN_ROOT}/hooks/presence-report.py"
@@ -29,15 +33,9 @@ status` (no network, never a value) and report its lines: `MACHINE:`, then `ENRO
   members → FAIL: "this machine reports its sessions as <key user>, but you are signed in as <you>".
   Fix: replace the key with your own (`/devstride:setup connect`), or remove the machine on
   Agents → Machines and type `/devstride:machine enroll` yourself. `KEY USER: unknown (…)` → WARN, as it reads.
-- **When this prompt's hook line says it started enrolling this machine**, report "enrollment
-  started: approve it in your browser" with its link and check code, in place of the two NOT READY
-  lines below; when it says one is waiting, "enrollment waiting: approve it in your browser", the
-  same way. Never start one yourself.
-- **`AGENT CONNECTION: NOT READY (this machine is not enrolled, …)`** → WARN: "this machine is not
-  enrolled, so its sessions are not on the Fleet". Fix: type
-  `/devstride:machine enroll` yourself (a narrow
-  key that can only report this member's sessions, hear their stops and read its own record). A full key
-  connects them too (`/devstride:setup connect`).
+- **`AGENT CONNECTION: NOT READY (this machine is not enrolled …)`** → WARN: "this machine is not
+  enrolled, so its sessions are not on the Fleet". Fix: type `/devstride:machine enroll` yourself (a
+  narrow key that can only report this member's sessions, hear their stops and read its own record).
 - **`AGENT CONNECTION: NOT READY (this machine is enrolled …)`** → WARN, as it reads, with its `Fix:` line.
 - **`AGENT CONNECTION: NOT READY (this machine's DevStride files cannot be read safely: …)`** →
   FAIL. Fix: the `Fix:` line `check` printed under it, relayed word for word (it suits the reason).
@@ -50,7 +48,8 @@ status` (no network, never a value) and report its lines: `MACHINE:`, then `ENRO
   and `machine-off` are someone's choice, never a gap; `command-blank` is a WARN (a `presence`
   block whose `command` is blank runs nothing), and so is `config-unreadable` (the config file
   cannot be read, so nothing is reported from this repository until it is mended).
-- **`AGENT CONNECTION: NOT READY (DEVSTRIDE_BASE_URL …)`** → FAIL, with the `Fix:` line it prints.
+- **`AGENT CONNECTION: NOT READY (DEVSTRIDE_BASE_URL …)`**, and any other `NOT READY (…)` → FAIL, with
+  the `Fix:` line it prints.
 - **Never print the stored entry**: `claude mcp get` shows a key-based entry's header values, so
   doctor never runs it and never advises it for one. A `devstride` server kept under another name,
   or only in a project `.mcp.json`, is not found: the fix is the same step.

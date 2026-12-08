@@ -28,6 +28,9 @@ for c in launchctl systemctl; do
   printf '#!/bin/sh\necho "%s $*" >> "%s"\nexit 0\n' "$c" "$WORK/service-calls.log" > "$WORK/bin/$c"; chmod 755 "$WORK/bin/$c"
 done
 export PATH="$WORK/bin:$PATH"
+# Only with the stand-ins in place may an approved test enrollment set up its supervisor, and it waits
+# for the (never written) status file a moment, not 15 seconds.
+export DEVSTRIDE_TEST_SERVICE_MANAGERS=1 DEVSTRIDE_SUPERVISOR_INSTALL_WAIT=0.3
 unset DEVSTRIDE_API_KEY DEVSTRIDE_API_SECRET DEVSTRIDE_ORG_ID DEVSTRIDE_ORG_SLUG DEVSTRIDE_BASE_URL DEVSTRIDE_PRESENCE \
       DEVSTRIDE_SESSION CLAUDE_PID CLAUDE_CODE_SESSION_ID CLAUDE_CODE_ENTRYPOINT DEVSTRIDE_UNATTENDED \
       DEVSTRIDE_SUPERVISED_ORG_ID DEVSTRIDE_PLUGIN_TEST_APP_URL
@@ -106,9 +109,10 @@ approve "$FP" "$UID_"
 until_gone "$CONF/enroll.pending.json"
 CRED="$CONF/machines/org-acme.json"
 GOT="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["secret"]==sys.argv[2], d["apiKey"], d["organizationSlug"], d["username"], d["machineId"], d["ownerHasOtherOrganizations"])' "$CRED" "$SECRET" 2>&1)"
+until_there "$CACHE/machine-notice.json"  # left after the supervisor's install the approval also runs
 N1="$(fire SessionStart s4 | field system)"; N2="$(fire SessionStart s4b | field system)"
 if [ "$GOT" = "True mk-${FP:0:12} acme alice machine-${FP:0:8} False" ] && [ "$(mode "$CRED")" = 0o600 ] \
-   && [ "$(mode "$CONF/machines")" = 0o700 ] && [ "$N1" = "DevStride: this machine is now enrolled in Acme (acme) as test-box, for alice. Remove it any time on Agents → Machines." ] \
+   && [ "$(mode "$CONF/machines")" = 0o700 ] && case "$N1" in "DevStride: this machine is now enrolled in Acme (acme) as test-box, for alice. Remove it any time on Agents → Machines. DevStride: the supervisor is installed"*) true ;; *) false ;; esac \
    && [ -z "$N2" ] && [ -z "$(waiter)" ] && [ ! -e "$CRED.refusing" ]; then
   ok "(4) approved: the credential is kept owner-only with the machine's own secret (an older key's refusals forgotten); the next start says so once; the waiting process ended"
 else bad "(4) got=$GOT cred=$(mode "$CRED") n1=$N1 n2=$N2 waiter=$(waiter)"; fi
@@ -383,7 +387,8 @@ SEEN="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["or
 NOW="$(python3 "$RP" check 2>&1 | head -1)"
 NOW_S="$(PRESENCE_SESSION_ID=s14 python3 "$RP" check 2>&1 | head -1)"
 if [ "$S" = "This session is not on the DevStride Fleet yet: it joins once its first DevStride skill shows which organization it works in." ] \
-   && case "$A1" in *'call the DevStride tool `whoami` once'*) true ;; *) false ;; esac && [ -z "$A2" ] \
+   && case "$A1" in *'call the DevStride tool `whoami` once'*) true ;; *) false ;; esac \
+   && case "$A2" in *whoami*) false ;; *) true ;; esac \
    && [ "$SEEN" = "org-two alice" ] && [ "$(mode "$CACHE/session-org/s14.json")" = 0o600 ] \
    && case "$NOW" in "AGENT CONNECTION: NOT READY (this machine is enrolled in more than one organization"*) true ;; *) false ;; esac \
    && [ "$NOW_S" = "AGENT CONNECTION: READY (enrolled machine, two, owner alice)" ]; then
@@ -421,11 +426,12 @@ O1="$(typed s18 '/devstride:doctor')"; I1="$(pending id)"; T1="$(pending secret)
 if [ -n "$I1" ] && started "$O1" && [ "$(printf '%s' "$O1" | grep -c .)" = 1 ]; then
   ok "(18a) typed /devstride:doctor on a machine not enrolled anywhere starts one enrollment: link and check code to the person, the model told it is started"
 else bad "(18a) out=$O1 id=$I1"; fi
-O3="$(typed s18 '/devstride:doctor agents')"
+O3="$(typed s18 '/devstride:doctor agents')"; O3H="$(typed s18 'hello')"
 case "$(printf '%s' "$O3" | field system)" in *"waiting for your approval"*"Check code"*) W=1 ;; *) W=0 ;; esac
-if [ "$W" = 1 ] && [ "$(pending id)" = "$I1" ] && case "$(printf '%s' "$O3" | field context)" in *"Do not start another"*) true ;; *) false ;; esac; then
-  ok "(18b) a second typed doctor while it waits starts no other and says it is waiting"
-else bad "(18b) out=$O3 id=$(pending id) was=$I1"; fi
+case "$(printf '%s' "$O3H" | field system)" in *"waiting for your approval"*"Check code"*) WH=1 ;; *) WH=0 ;; esac
+if [ "$W" = 1 ] && [ "$WH" = 1 ] && [ "$(pending id)" = "$I1" ] && case "$(printf '%s' "$O3" | field context)" in *"Do not start another"*) true ;; *) false ;; esac; then
+  ok "(18b) a second typed doctor while it waits starts no other and says it is waiting, and so does the reminder at any typed prompt"
+else bad "(18b) out=$O3 hello=$O3H id=$(pending id) was=$I1"; fi
 rm -f "$CONF/enroll.pending.json"
 O2="$(typed s18 '/devstride:setup connect')"; I2="$(pending id)"; T2="$(pending secret)"
 if [ -n "$I2" ] && [ "$I2" != "$I1" ] && started "$O2"; then ok "(18c) typed /devstride:setup connect starts it the same way"
@@ -442,8 +448,10 @@ else bad "(18d) out=$O4 id=$I4 was=$I2"; fi
 rm -f "$CONF/enroll.pending.json"
 O5="$(DEVSTRIDE_UNATTENDED=1 typed s18 '/devstride:doctor')"
 O6="$(typed s18 'please run /devstride:doctor')$(typed s18 '/devstride:doctorx')$(typed s18 '/devstride:setup-later')"
-if [ -z "$O5" ] && [ -z "$O6" ] && [ ! -e "$CONF/enroll.pending.json" ]; then
-  ok "(18e) a session nobody is at, a mention in a sentence and a longer word start nothing and say nothing"
+REMINDS='"systemMessage": "DevStride: this machine is not enrolled, so it is not on the Fleet as one of your machines. Type /devstride:machine enroll'
+if [ -z "$O5" ] && [ "$(printf '%s' "$O6" | grep -o "$REMINDS" | grep -c .)" = 3 ] && ! printf '%s' "$O6" | grep -q "$ENROLLS" \
+   && [ ! -e "$CONF/enroll.pending.json" ]; then
+  ok "(18e) a session nobody is at says nothing; a mention in a sentence and a longer word start nothing and get only the reminder"
 else bad "(18e) unattended=$O5 mentions=$O6 pending=$(ls "$CONF" 2>&1)"; fi
 O5B="$(DEVSTRIDE_PRESENCE=0 typed s18 '/devstride:doctor')"
 if [ -z "$O5B" ] && [ ! -e "$CONF/enroll.pending.json" ]; then
@@ -451,33 +459,68 @@ if [ -z "$O5B" ] && [ ! -e "$CONF/enroll.pending.json" ]; then
 else bad "(18i) out=$O5B pending=$(ls "$CONF" 2>&1)"; fi
 O7="$(typed s18 '/devstride:doctor')"; T7="$(pending secret)"
 F7="$(printf '%s' "$T7" | shasum -a 256 | cut -c1-64)"; U7="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["machineUid"])' "$CONF/machine.json")"
-approve "$F7" "$U7"; until_gone "$CONF/enroll.pending.json"; nokeepers
 : > "$WORK/service-calls.log"
-O8="$(typed s18b '/devstride:doctor')"; nokeepers
-SYS8="$(printf '%s' "$O8" | field system)"; CTX8="$(printf '%s' "$O8" | field context)"
+approve "$F7" "$U7"; until_gone "$CONF/enroll.pending.json"; nokeepers
 case "$(uname -s)" in
   Darwin) SVC="$HOME/Library/LaunchAgents/com.devstride.plugin.supervisor.plist"; CALL="launchctl bootstrap" ;;
   *) SVC="$XDG_CONFIG_HOME/systemd/user/devstride-plugin-supervisor.service"; CALL="systemctl --user enable --now" ;;
 esac
+until_there "$CACHE/machine-notice.json"
+O8="$(typed s18b '/devstride:doctor')"; nokeepers
+SYS8="$(printf '%s' "$O8" | field system)"
+O9="$(typed s18b '/devstride:doctor')$(typed s18b 'hello')"; nokeepers
+if [ -e "$CONF/machines/org-acme.json" ] && [ ! -e "$CONF/enroll.pending.json" ] && ! printf '%s' "$O8" | grep -q "$ENROLLS" \
+   && case "$SYS8" in "DevStride: this machine is now enrolled in Acme (acme)"*"DevStride: the supervisor is installed"*) true ;; *) false ;; esac \
+   && [ "$(grep -c "$CALL" "$WORK/service-calls.log")" = 1 ] && grep -q 'devstride-plugin supervisor: managed' "$SVC" && [ -z "$O9" ]; then
+  ok "(18f) the approval of a typed doctor's enrollment installs the supervisor by itself (one line for both); no second typed command is needed and nothing more is said"
+else bad "(18f) o8=$O8 o9=$O9 calls=$(cat "$WORK/service-calls.log") svc=$(ls "$(dirname "$SVC")" 2>&1)"; fi
+# (18k) the plugin's own supervisor installed but not running: every prompt says so, and a typed doctor installs it again
+python3 -c 'import os,sys,time; t=time.time()-3600; os.utime(sys.argv[1], (t, t))' "$SVC"; : > "$WORK/service-calls.log"
+O14="$(typed s18b 'hello')$(typed s18b 'and again')"
+O15="$(typed s18b '/devstride:setup')"; nokeepers
 i=0; until grep -q "$CALL" "$WORK/service-calls.log" 2>/dev/null || [ $i -gt 100 ]; do sleep 0.1; i=$((i + 1)); done
 pkill -f "$MACHINE supervisor install" 2>/dev/null
-O9="$(typed s18b '/devstride:doctor')"; nokeepers
-if [ -e "$CONF/machines/org-acme.json" ] && [ ! -e "$CONF/enroll.pending.json" ] && ! printf '%s' "$O8" | grep -q "$ENROLLS" \
-   && case "$SYS8" in "DevStride: setting up the supervisor"*) true ;; *) false ;; esac \
-   && case "$CTX8" in *"already started installing the supervisor"*) true ;; *) false ;; esac \
-   && grep -q "$CALL" "$WORK/service-calls.log" && grep -q 'devstride-plugin supervisor: managed' "$SVC" && [ -z "$O9" ]; then
-  ok "(18f) enrolled: a typed doctor starts no enrollment and installs the supervisor (its service file under the test home, the service manager a stand-in); once installed it says nothing"
-else bad "(18f) o8=$O8 o9=$O9 calls=$(cat "$WORK/service-calls.log") svc=$(ls "$(dirname "$SVC")" 2>&1)"; fi
+if [ "$(printf '%s' "$O14" | grep -o '"systemMessage": "DevStride: this machine.s supervisor is installed but not running, so it is not connected to DevStride. Type /devstride:machine supervisor install' | grep -c .)" = 2 ] \
+   && case "$(printf '%s' "$O15" | field system)" in "DevStride: setting up the supervisor"*) true ;; *) false ;; esac \
+   && case "$(printf '%s' "$O15" | field context)" in *"already started installing it"*) true ;; *) false ;; esac \
+   && grep -q "$CALL" "$WORK/service-calls.log"; then
+  ok "(18k) an installed supervisor that is not running is named at every prompt, and a typed setup installs it again"
+else bad "(18k) o14=$O14 o15=$O15 calls=$(cat "$WORK/service-calls.log")"; fi
+# (18l) the plugin's own supervisor running but not checking in for minutes: every prompt says so, and a typed
+#       doctor installs it again
+pkill -f "$MACHINE supervisor install" 2>/dev/null
+mkdir -p "$CACHE/supervisor"
+python3 - "$CONF/machines" "$CACHE/supervisor/status.json" "$SVC" "$$" <<'PY'
+import glob, json, os, sys, time
+now = time.time()
+orgs = []
+for path in glob.glob(os.path.join(sys.argv[1], "*.json")):
+    orgs.append(json.load(open(path))["organizationId"]); os.utime(path, (now - 3600, now - 3600))
+json.dump({"pid": int(sys.argv[4]), "startedAt": now - 3600, "updatedAt": now, "enrollments": [
+    {"organizationId": org, "state": "checking-in", "lastCheckIn": now - 600} for org in orgs]}, open(sys.argv[2], "w"))
+os.utime(sys.argv[3], (now - 3600, now - 3600))
+PY
+: > "$WORK/service-calls.log"; typed s18b 'take any notice the last install left' >/dev/null
+O16="$(typed s18b 'hello')"; O17="$(typed s18b '/devstride:doctor')"; nokeepers
+i=0; until grep -q "$CALL" "$WORK/service-calls.log" 2>/dev/null || [ $i -gt 100 ]; do sleep 0.1; i=$((i + 1)); done
+pkill -f "$MACHINE supervisor install" 2>/dev/null
+if case "$(printf '%s' "$O16" | field system)" in *"runs but has not checked in with DevStride"*"/devstride:machine supervisor install"*) true ;; *) false ;; esac \
+   && case "$(printf '%s' "$O17" | field system)" in "DevStride: setting up the supervisor"*) true ;; *) false ;; esac \
+   && grep -q "$CALL" "$WORK/service-calls.log"; then
+  ok "(18l) a supervisor that runs but has not checked in for minutes is named at every prompt, and a typed doctor installs it again"
+else bad "(18l) o16=$O16 o17=$O17 calls=$(cat "$WORK/service-calls.log")"; fi
+rm -f "$CACHE/supervisor/status.json"
 # (18h) a supervisor the person removed is never set up again by a typed doctor or setup, until they
-# install it themselves; nor is one over a service file of their own
+# install it themselves, and every prompt still says so; a service file of their own is never touched
 python3 "$MACHINE" supervisor remove >/dev/null 2>&1; : > "$WORK/service-calls.log"
-O11="$(typed s18b '/devstride:doctor')$(typed s18b '/devstride:setup')"; nokeepers
+O11="$(typed s18b '/devstride:doctor')$(typed s18b '/devstride:setup')$(typed s18b 'hello')"; nokeepers
 D11="$([ -e "$CONF/supervisor.declined.json" ] && echo declined)"; S11="$([ -e "$SVC" ] && echo svc)"
 rm -f "$CONF/supervisor.declined.json"; printf 'my own service\n' > "$SVC"
 O12="$(typed s18b '/devstride:doctor')"; nokeepers
-if [ -z "$O11$O12" ] && [ "$D11" = declined ] && [ -z "$S11" ] && ! grep -q "$CALL" "$WORK/service-calls.log" \
-   && [ "$(cat "$SVC")" = "my own service" ]; then
-  ok "(18h) a removed supervisor, or a service file of the person's own, is never set up by a typed doctor or setup"
+if [ "$(printf '%s' "$O11" | grep -o '"systemMessage": "DevStride: this machine has no supervisor, so it is connected to DevStride only while a session runs. Type /devstride:machine supervisor install' | grep -c .)" = 3 ] \
+   && ! printf '%s' "$O11" | grep -q 'setting up the supervisor' && [ -z "$O12" ] && [ "$D11" = declined ] && [ -z "$S11" ] \
+   && ! grep -q "$CALL" "$WORK/service-calls.log" && [ "$(cat "$SVC")" = "my own service" ]; then
+  ok "(18h) a removed supervisor is not set up by a typed doctor or setup but is still named at every prompt; a service file of the person's own is never touched or named"
 else bad "(18h) o11=$O11 o12=$O12 declined=$D11 svc=$S11 calls=$(cat "$WORK/service-calls.log")"; fi
 rm -f "$SVC"
 RESP='{"tool_name": "mcp__devstride__whoami", "tool_response": {"organization": {"id": "org-nine", "slug": "nine"}, "identity": {"username": "alice"}}}'
@@ -490,8 +533,9 @@ rm -f "$CONF/enroll.pending.json"; pkill -f "$MACHINE enroll --wait" 2>/dev/null
 # (18j) a machine the person unenrolled is never enrolled again by a typed doctor or setup
 python3 "$MACHINE" unenroll --organization acme >/dev/null 2>&1
 O13="$(typed s18b '/devstride:doctor')$(typed s18b '/devstride:setup')"; nokeepers
-if [ ! -e "$CONF/machines/org-acme.json" ] && [ -e "$CONF/enroll.declined.json" ] && [ -z "$O13" ] && [ ! -e "$CONF/enroll.pending.json" ]; then
-  ok "(18j) after the person's own unenroll, a typed doctor or setup starts no enrollment"
+if [ ! -e "$CONF/machines/org-acme.json" ] && [ -e "$CONF/enroll.declined.json" ] && [ ! -e "$CONF/enroll.pending.json" ] \
+   && [ "$(printf '%s' "$O13" | grep -o "$REMINDS" | grep -c .)" = 2 ]; then
+  ok "(18j) after the person's own unenroll, a typed doctor or setup starts no enrollment, and every prompt still says it is not enrolled"
 else bad "(18j) out=$O13 files=$(ls "$CONF" 2>&1)"; fi
 pkill -f "$MACHINE enroll --wait" 2>/dev/null
 

@@ -304,7 +304,7 @@ else bad "(17) $(cat "$LOG")"; fi
 : > "$LOG"
 fire SessionStart s18 "$R" >/dev/null; wait_sent 1; age s18 61
 python3 -c 'import json,sys; print(json.dumps({"hook_event_name":"SessionStart","source":"compact","session_id":"s18","cwd":sys.argv[1]}))' "$R" | python3 "$HOOK" hook
-python3 -c 'import json,sys; print(json.dumps({"hook_event_name":"UserPromptSubmit","session_id":"s18","cwd":sys.argv[1],"prompt":"x"*200000}))' "$R" | python3 "$HOOK" hook
+python3 -c 'import json,sys; print(json.dumps({"hook_event_name":"UserPromptSubmit","session_id":"s18","cwd":sys.argv[1],"prompt":"x"*200000}))' "$R" | python3 "$HOOK" hook >/dev/null
 wait_sent 2; sleep 0.3
 if [ "$(sent)" = 2 ] && [ "$(field 2 PRESENCE_EVENT)" = beat ] && [ "$(field 2 PRESENCE_STATE)" = working ]; then
   ok "(18) SessionStart source compact → ignored; a 200 KB prompt → beat (working)"
@@ -1043,6 +1043,7 @@ for org in sys.argv[2:]:
 PY
 }
 unenrolled() { rm -rf "$XDG_CONFIG_HOME/devstride-plugin"; }
+REMIND_NOT_ENROLLED='DevStride: this machine is not enrolled, so it is not on the Fleet as one of your machines. Type /devstride:machine enroll to enroll it.'
 NEEDS_JSON='{"systemMessage": "This session is not on the DevStride Fleet yet: it joins once its first DevStride skill shows which organization it works in."}'
 line_case() { # the cases below, in a cache of their own
   local cache="$WORK/cache-line"; local mark="$cache/devstride-plugin/presence-no-key"
@@ -1054,7 +1055,8 @@ line_case() { # the cases below, in a cache of their own
   first="$(fire SessionStart b5d "$BP" 2>&1)"; again="$(fire SessionStart b5e "$WORK/out" 2>&1)"
   [ "$first" = "$START_JSON" ] && [ "$again" = "$START_JSON" ] || { echo "first=$first again=$again"; return 1; }
   none="$(fire UserPromptSubmit b5d "$BP" "" '{"prompt":"/devstride:build-item I1"}' 2>&1)"
-  [ -z "$none" ] || { echo "a machine with no enrollment asked the model for something: $none"; return 1; }
+  case "$none" in '{"systemMessage": "'"$REMIND_NOT_ENROLLED"'"'*) ;; *) echo "a machine with no enrollment: no reminder: $none"; return 1 ;; esac
+  case "$none" in *whoami*) echo "a machine with no enrollment asked for a whoami: $none"; return 1 ;; esac
   enrolled o-1 o-2
   first="$(fire SessionStart b5h "$BP" 2>&1)"
   [ "$first" = "$NEEDS_JSON" ] || { echo "two enrollments: $first"; return 1; }
@@ -1084,7 +1086,7 @@ PY
   unenrolled
   key; keyed="$(fire SessionStart b5f "$BP" 2>&1)$(fire UserPromptSubmit b5f "$BP" "" '{"prompt":"/devstride:build-item"}' 2>&1)"
   pkill -f "presence.py keeper b5f\$" 2>/dev/null
-  [ -z "$keyed" ] || { echo "with a key: $keyed"; return 1; }
+  case "$keyed" in '{"systemMessage": "'"$REMIND_NOT_ENROLLED"'"'*) ;; *) echo "with a key and no enrollment, no reminder: $keyed"; return 1 ;; esac
   nokey
   # one enrollment, its owner in no other organization: reported with it, and nothing is said
   local reported
@@ -1102,6 +1104,75 @@ PY
 if WHY="$(line_case)"; then ok "(B5) the notices: never when switched off, null or a repository command; not enrolled at every start; with two enrollments the organization is not known yet and the first prompt starting with /devstride: and a skill other than setup, doctor or machine (never /ds:) asks for one whoami, once; a key or a single enrollment silences both; the old marker is removed"
 else bad "(B5) $WHY"; fi
 for s in a b c d e f g h i j; do pkill -f "$HOOK keeper b5$s\$" 2>/dev/null; done
+
+# (B5c) the machine reminder at every prompt a person types: while not enrolled (a key does not count) and
+#       on macOS or Linux while the supervisor is missing, stopped or not connected; never with reporting
+#       switched off, in a session nobody is at, or at a prompt nobody typed (the same as the version
+#       nudge's, which this hook keeps equal to session-runtime.py's); silent once healthy; reads no network
+remind_case() {
+  local cache="$WORK/cache-remind"; export XDG_CACHE_HOME="$cache"; nokey; noconfig; unenrolled
+  local -x DEVSTRIDE_TEST_SERVICE_MANAGERS=1  # Linux: judge the supervisor as on a host with a user manager; no prompt here installs one
+  local typed='{"prompt":"hello"}' out p svc
+  out="$(fire UserPromptSubmit r1 "$BP" "" "$typed")$(fire UserPromptSubmit r1 "$BP" "" "$typed")"
+  [ "$(printf '%s' "$out" | grep -o '"systemMessage": "DevStride: this machine is not enrolled' | grep -c .)" = 2 ] \
+    || { echo "not enrolled, two prompts: $out"; return 1; }
+  case "$out" in *'"additionalContext": "The DevStride plugin'"'"'s hook showed the person this line'*'Do not run that command yourself'*) ;; *) echo "no context: $out"; return 1 ;; esac
+  out="$(DEVSTRIDE_PRESENCE=0 fire UserPromptSubmit r2 "$BP" "" "$typed")$(fire UserPromptSubmit r2 "$N" "" "$typed")"
+  [ -z "$out" ] || { echo "switched off or null: $out"; return 1; }
+  out="$(DEVSTRIDE_UNATTENDED=1 fire UserPromptSubmit r3 "$BP" "" "$typed")$(CLAUDE_CODE_ENTRYPOINT=sdk-ts fire UserPromptSubmit r3 "$BP" "" "$typed")"
+  [ -z "$out" ] || { echo "nobody at it: $out"; return 1; }
+  for p in '/loop 5m check' '<<autonomous-loop-dynamic>>' '<task-notification>done</task-notification>' '/devstride:update' '/reload-plugins' '/devstride:machine status'; do
+    out="$(fire UserPromptSubmit r4 "$BP" "" "$(python3 -c 'import json,sys; print(json.dumps({"prompt": sys.argv[1]}))' "$p")")"
+    [ -z "$out" ] || { echo "a prompt nobody typed ($p): $out"; return 1; }
+  done
+  python3 - "$HOOK" "$ROOT/hooks/session-runtime.py" <<'PY2' || { echo "the loop prompt patterns differ"; return 1; }
+import re, sys
+pick = lambda path: re.search(r'^LOOP_PROMPT = (re\.compile\(.*\))$', open(path).read(), re.M).group(1)
+assert pick(sys.argv[1]) == pick(sys.argv[2])
+PY2
+  enrolled o-1
+  case "$(uname -s)" in
+    Darwin) svc="$HOME/Library/LaunchAgents/com.devstride.plugin.supervisor.plist" ;;
+    Linux) svc="$XDG_CONFIG_HOME/systemd/user/devstride-plugin-supervisor.service" ;;
+    *) svc="" ;;
+  esac
+  if [ -n "$svc" ]; then
+    rm -f "$svc"
+    out="$(fire UserPromptSubmit r5 "$BP" "" "$typed")"
+    case "$out" in *'this machine has no supervisor'*'/devstride:machine supervisor install'*) ;; *) echo "no supervisor: $out"; return 1 ;; esac
+    mkdir -p "$(dirname "$svc")"; printf 'devstride-plugin supervisor: managed\n' > "$svc"
+    out="$(fire UserPromptSubmit r5 "$BP" "" "$typed")"
+    [ -z "$out" ] || { echo "just installed: $out"; return 1; }
+    python3 -c 'import os,sys,time; t=time.time()-3600; os.utime(sys.argv[1], (t, t))' "$svc"
+    out="$(fire UserPromptSubmit r5 "$BP" "" "$typed")"
+    case "$out" in *'installed but not running'*) ;; *) echo "stopped: $out"; return 1 ;; esac
+    mkdir -p "$cache/devstride-plugin/supervisor"
+    python3 - "$cache/devstride-plugin/supervisor/status.json" "$$" <<'PY2'
+import json, sys, time
+now = time.time()
+json.dump({"pid": int(sys.argv[2]), "startedAt": now - 3600, "updatedAt": now, "enrollments": [
+    {"organizationId": "o-1", "organizationSlug": "slug-o-1", "state": "connected", "lastCheckIn": now}]}, open(sys.argv[1], "w"))
+PY2
+    python3 -c 'import glob,os,sys,time; t=time.time()-3600; [os.utime(f, (t, t)) for f in glob.glob(sys.argv[1] + "/*.json")]' "$XDG_CONFIG_HOME/devstride-plugin/machines"
+    out="$(fire UserPromptSubmit r5 "$BP" "" "$typed")"
+    [ -z "$out" ] || { echo "connected: $out"; return 1; }
+    python3 - "$cache/devstride-plugin/supervisor/status.json" <<'PY2'
+import json, sys
+d = json.load(open(sys.argv[1])); d["enrollments"][0]["state"] = "removed"; json.dump(d, open(sys.argv[1], "w"))
+PY2
+    python3 -c 'import glob,os,sys; [os.utime(f, None) for f in glob.glob(sys.argv[1] + "/*.json")]' "$XDG_CONFIG_HOME/devstride-plugin/machines"
+    out="$(fire UserPromptSubmit r5 "$BP" "" "$typed")"
+    [ -z "$out" ] || { echo "removed, just enrolled (the supervisor has not found it yet): $out"; return 1; }
+    python3 -c 'import glob,os,sys,time; t=time.time()-3600; [os.utime(f, (t, t)) for f in glob.glob(sys.argv[1] + "/*.json")]' "$XDG_CONFIG_HOME/devstride-plugin/machines"
+    out="$(fire UserPromptSubmit r5 "$BP" "" "$typed")"
+    case "$out" in *'no longer takes this machine'*'/devstride:machine enroll'*) ;; *) echo "removed: $out"; return 1 ;; esac
+    rm -rf "$cache/devstride-plugin/supervisor" "$svc"
+  fi
+  unenrolled
+}
+if WHY="$(remind_case)"; then ok "(B5c) the machine reminder: at every typed prompt while not enrolled or the supervisor is missing, stopped or removed; never switched off, null, unattended or at a prompt nobody typed; silent once installed and connected"
+else bad "(B5c) $WHY"; fi
+for s in 1 2 3 4 5; do pkill -f "$HOOK keeper r$s\$" 2>/dev/null; done
 
 # (B5b) a session whose machine is enrolled during its own turn, or whose whoami names its organization,
 #       shows straight away: its start and prompt reported nothing and opened nothing, and its next

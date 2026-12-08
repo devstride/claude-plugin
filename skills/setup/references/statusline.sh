@@ -19,6 +19,9 @@
 # it could:
 #   Plugin: 3.15.0 → 3.16.0 · /reload-plugins        (red: the newer copy is installed, not loaded)
 #   Plugin: 3.16.0 (3.16.1 out · /devstride:update)  (yellow: a newer release is published)
+# Beside it, only while this computer needs something, a yellow Machine segment with the one command:
+#   Machine: not enrolled · /devstride:machine enroll
+#   Machine: supervisor not running · /devstride:machine supervisor install
 # The second line is printed only when one of its segments has a value.
 #
 # `statusLine.refreshInterval` (30 seconds, as setup writes it) redraws the bar on a timer as well
@@ -75,12 +78,14 @@ emit("SL_TRANSCRIPT", d.get("transcript_path"))
 # Every failure is tolerated: a status line must never be the thing that breaks.
 cfg = {}
 cfg_root = ""
+cfg_found = ""  # the folder holding the config, even one that cannot be read
 start = cwd or os.getcwd()
 try:
     here = os.path.abspath(start)
     while True:
         candidate = os.path.join(here, ".claude", "ds-config.json")
         if os.path.isfile(candidate):
+            cfg_found = here
             with open(candidate) as fh:
                 cfg = json.load(fh)
             cfg_root = here
@@ -178,6 +183,45 @@ if d.get("session_id"):
             plugin_state = ""
         break
 emit("SL_PLUGIN", plugin_state)
+
+# This machine: enrolled in the organization of the session, and on macOS and Linux its supervisor
+# installed, running and connected (skills/build-item/scripts/machine_health.py, the rule the hook
+# uses: the files of this machine only, no network). "word|fix" while something needs doing, nothing when it is
+# healthy, hidden, or reporting is switched off here (skills/build-item/scripts/presence_settings.py, the
+# decision the hook makes). Both compiled from their source like session-runtime.py above, never imported.
+machine_state = ""
+hidden = "machine" in [str(x) for x in (sl.get("hiddenSegments") or [])]
+def compiled(path, name):
+    import types
+    module = types.ModuleType(name)
+    module.__file__ = path
+    with open(path, "rb") as source:
+        exec(compile(source.read(), path, "exec"), module.__dict__)
+    return module
+def json_object(path):
+    try:
+        with open(path) as fh:
+            value = json.load(fh)
+        return value if isinstance(value, dict) else None
+    except Exception:
+        return None
+if d.get("session_id") and not hidden:
+    for root in roots:
+        helper = os.path.join(root, "skills/build-item/scripts/machine_health.py")
+        rule = os.path.join(root, "skills/build-item/scripts/presence_settings.py")
+        if not (os.path.isfile(helper) and os.path.isfile(rule)):
+            continue
+        try:
+            if compiled(rule, "ds_presence_settings").effective(cfg_found, json_object, os.environ)[0] is None:
+                break  # reporting is switched off here
+            health = compiled(helper, "ds_machine_health")
+            word, info = health.state(os.environ, str(d.get("session_id")))
+            if word in health.UNHEALTHY:
+                machine_state = "%s|%s" % (word, info.get("fix") or "")
+        except Exception:
+            machine_state = ""
+        break
+emit("SL_MACHINE", machine_state)
 
 # Release clearance (release.clearance): the command whose `status --short` names the
 # release in flight, or nothing when the block is null. A repo-supplied provider is its
@@ -289,6 +333,24 @@ if [ -n "$SL_PLUGIN" ]; then
     update)  seg 2 plugin "Plugin:" "$pfrom" "${YELLOW}${pfrom} (${pto} out · /devstride:update)${RESET}" ;;
     current) seg 2 plugin "Plugin:" "$pfrom" "${DIM}${pfrom}${RESET}" ;;
   esac
+fi
+
+# --- machine: this computer's enrollment and supervisor ------------------------
+# Shown only while something needs doing, in yellow, with the one command that fixes it: not enrolled
+# in the session's organization, an enrollment waiting for approval, no supervisor, a supervisor not
+# running, or one not connected (macOS and Linux only). A healthy machine shows nothing.
+if [ -n "$SL_MACHINE" ]; then
+  IFS='|' read -r mword mfix <<<"$SL_MACHINE"
+  case "$mword" in
+    not-enrolled)       mtext="not enrolled" ;;
+    waiting)            mtext="enrollment waiting · approve it in your browser" ;;
+    no-supervisor)      mtext="no supervisor" ;;
+    supervisor-stopped) mtext="supervisor not running" ;;
+    not-connected)      mtext="not connected" ;;
+    *)                  mtext="" ;;
+  esac
+  [ -n "$mfix" ] && [ -n "$mtext" ] && mtext="$mtext · $mfix"
+  seg 2 machine "Machine:" "$mtext" "${YELLOW}${mtext}${RESET}"
 fi
 
 # --- session: this session's name ---------------------------------------------

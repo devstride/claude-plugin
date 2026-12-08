@@ -13,7 +13,9 @@ approval keeps the credential and leaves the line the next hook event shows. Not
 printed, logged, put on a command line or in an environment variable, or given to the agent: the
 secret goes only into the pending and credential files and to the DevStride API host.
 
-  enroll --wait    the detached waiting process (the hook starts it; nothing to run by hand).
+  enroll --wait    the detached waiting process (the hook starts it; nothing to run by hand). Once
+                   approved, on macOS and Linux it also installs the supervisor (supervisor install,
+                   below) where none is or the plugin's own is not running, and leaves one line for both.
   enroll           from a terminal (stdin and stdout a terminal) only, what the hook does: start an
                    enrollment and print its line. Anywhere else it refuses: in Claude Code the typed
                    /devstride:machine enroll starts it.
@@ -27,6 +29,9 @@ secret goes only into the pending and credential files and to the DevStride API 
                    credential. With more than one enrollment the slug is needed. --notify (the hook's)
                    also leaves the line for the next hook event.
   refresh          the keeper's once-a-day GET …/self per enrollment, quietly.
+  health           no network: MACHINE HEALTH: <word> (machine_health.py: ok, not-enrolled, waiting,
+                   no-supervisor, supervisor-stopped or not-connected), then SAYS: the reminder's words
+                   and FIX: the one command to type, for doctor.
   supervisor install [--dry-run [--platform darwin|linux]] [--notify]
                    keep this machine connected to DevStride with no session open (supervisor.py): copy
                    supervisor-launcher.py and write supervisor.json (this copy and this Python) in the
@@ -63,6 +68,7 @@ PLUGIN_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(SC
 sys.path.insert(0, os.path.join(PLUGIN_ROOT, "skills/build-item/scripts"))
 import devstride_connection as connection  # noqa: E402  the one way the plugin calls DevStride
 import portable  # noqa: E402  the calls that differ on Windows
+import machine_health  # noqa: E402  whether this machine is enrolled and its supervisor connected, from its files
 import reporter_credential as store  # noqa: E402  the machine's own files
 
 COLLECT = "/v1/agent-machines/enrollments/collect"
@@ -237,8 +243,9 @@ def wait(environ=None):
             store.write(values, environ)
             store.refusal_cleared(values["organizationId"], environ)  # an old key's refusals are not the new key's
             store.drop_legacy(environ)
-            store.leave_notice("DevStride: this machine is now enrolled in %s as %s, for %s. %s" % (
-                organization_words(values), values["machine"], values["username"], REMOVE_HINT), environ)
+            line = "DevStride: this machine is now enrolled in %s as %s, for %s. %s" % (
+                organization_words(values), values["machine"], values["username"], REMOVE_HINT)
+            store.leave_notice(with_supervisor(line, environ), environ)
             return 0
         elif status == "refused":
             reason = connection.scrub(answer.get("reason") if isinstance(answer.get("reason"), str) else "") or "no reason given"
@@ -252,6 +259,29 @@ def wait(environ=None):
     store.leave_notice("DevStride: the enrollment link expired before it was approved. Type /devstride:machine enroll "
                        "to try again.", environ)
     return 2
+
+
+def with_supervisor(line, environ):
+    """The enrolled line, and on macOS or Linux the supervisor's install right after it, as ONE notice
+    (the notice is one slot: a second writer would replace the first). Installed where there is no
+    service file and the person did not remove one, or where the plugin's own is installed but not
+    running; never over the person's own service file, and never again where one runs (it finds the
+    new enrollment within a minute by itself)."""
+    if platform() not in ("darwin", "linux"):
+        return line
+    if environ.get(connection.TEST_ENV) and not environ.get(TEST_MANAGERS):
+        return line  # a test without stand-in service managers never loads a real service
+    word = machine_health.state(environ)[0]
+    if word == "no-supervisor" and os.path.lexists(declined_path(environ)):
+        return line  # the person removed it: their own typed install sets it up again
+    if word not in ("no-supervisor", "supervisor-stopped"):
+        return line
+    try:
+        more = supervisor_install(environ=environ)[0]
+    except Exception:  # the enrolled line is left whatever the install did
+        more = "DevStride: the supervisor could not be set up. Type /devstride:machine supervisor install."
+    joined = "%s %s" % (line, more)
+    return joined if len(joined) <= 1000 else "%s The supervisor's install ran: type /devstride:machine supervisor status." % line
 
 
 def organization_words(values):
@@ -389,7 +419,13 @@ ENROLL_DECLINED_NAME = "enroll.declined.json"
 # What the service must see as a session does. PATH too: the release backstop it runs starts git,
 # gh and Claude Code, which a service manager's own short search path does not reach.
 SERVICE_ENV = ("XDG_CONFIG_HOME", "XDG_CACHE_HOME", "CLAUDE_CONFIG_DIR", "DEVSTRIDE_BASE_URL", "PATH")
-INSTALL_WAIT = 15
+try:
+    INSTALL_WAIT = max(0.1, float(os.environ.get("DEVSTRIDE_SUPERVISOR_INSTALL_WAIT") or 15))  # tests shorten it
+except ValueError:
+    INSTALL_WAIT = 15.0
+# Set by the tests that put stand-ins for launchctl and systemctl first on PATH: only then may a test
+# enrollment set up a supervisor after its approval.
+TEST_MANAGERS = "DEVSTRIDE_TEST_SERVICE_MANAGERS"
 NOT_ON_WINDOWS = ("DevStride: the supervisor is not available on Windows in this version. This machine still reports "
                   "its sessions while they run.")
 
@@ -633,6 +669,8 @@ def supervisor_install(dry_run=False, system=None, environ=None):
         if system == "linux":
             out.append("TO STAY CONNECTED WITH NOBODY LOGGED IN, RUN YOURSELF: loginctl enable-linger %s" % user_name())
         return "\n".join(out), 0
+    if os.path.lexists(path) and not marked(path, SERVICE_MARK):  # before anything is written
+        return "DevStride: %s is not the plugin's own (it has no managed marker), so it was left as it is." % path, 2
     store.private_folder(store.folder(environ))
     store.remove(declined_path(environ))  # the person sets it up again: a typed setup or doctor may once more
     if os.path.lexists(launcher) and not marked(launcher, LAUNCHER_MARK):
@@ -642,8 +680,6 @@ def supervisor_install(dry_run=False, system=None, environ=None):
         with open(template, encoding="utf-8") as handle:
             write_plain(launcher, handle.read(), 0o600)
     store.write_private(record, {"root": PLUGIN_ROOT, "python": python, "installedAt": int(time.time())})
-    if os.path.lexists(path) and not marked(path, SERVICE_MARK):
-        return "DevStride: %s is not the plugin's own (it has no managed marker), so it was left as it is." % path, 2
     write_plain(path, text, 0o644)
     started = time.time()
     failed = run_commands(commands)
@@ -658,7 +694,7 @@ def supervisor_install(dry_run=False, system=None, environ=None):
             break
         time.sleep(0.25)
     if not (isinstance(values, dict) and isinstance(values.get("startedAt"), (int, float)) and values["startedAt"] >= started - 1):
-        line = ("DevStride: the supervisor is installed but did not report within %d seconds. Type /devstride:machine "
+        line = ("DevStride: the supervisor is installed but did not report within %g seconds. Type /devstride:machine "
                 "supervisor status, or read %s." % (INSTALL_WAIT, status.log_path(environ)))
         code = 1
     else:
@@ -774,15 +810,53 @@ def main(argv):
             return unenroll(slug, notify)
         if argv == ["refresh"]:
             return refresh()
+        if argv == ["health"]:
+            return health()
         return usage()
     except (store.Refused, OSError) as error:
         print("machine: %s" % (str(error) or "the plugin's folder cannot be written"), file=sys.stderr)
         return 2
 
 
+def key_organization(environ, cwd):
+    """(organization id, slug) of this folder's personal key, or None: the session's organization
+    when its whoami has not named one."""
+    top, here = None, os.path.realpath(cwd)
+    while True:
+        if os.path.exists(os.path.join(here, ".git")):
+            top = here
+            break
+        parent = os.path.dirname(here)
+        if parent == here:
+            break
+        here = parent
+    try:
+        creds = connection.credentials(environ, connection.config_file(environ),
+                                       connection.project_places(top, os.path.realpath(cwd)))
+    except Exception:
+        return None
+    return creds.get("DEVSTRIDE_ORG_ID"), creds.get("DEVSTRIDE_ORG_SLUG")
+
+
+def health(environ=None):
+    """MACHINE HEALTH: <word> [(<organization>)], then FIX: the one command to type: whether this
+    machine is enrolled in the session's organization (a personal key does not count) and, on macOS
+    and Linux, its supervisor installed, running and connected. No network."""
+    environ = os.environ if environ is None else environ
+    sid = environ.get("CLAUDE_CODE_SESSION_ID") or None
+    word, info = machine_health.state(environ, sid, key_org=lambda: key_organization(environ, os.getcwd()))
+    print("MACHINE HEALTH: %s%s" % (word, (" (%s)" % info["organization"]) if info.get("organization") else ""))
+    sentence = machine_health.line(word, info)
+    if sentence:
+        print("SAYS: %s" % sentence[len("DevStride: "):])
+    if info.get("fix"):
+        print("FIX: type %s" % info["fix"])
+    return 0
+
+
 def usage():
-    print("usage: machine.py status [--check] | unenroll [--organization <slug>] | enroll | supervisor install [--dry-run] | "
-          "supervisor remove | supervisor status", file=sys.stderr)
+    print("usage: machine.py status [--check] | health | unenroll [--organization <slug>] | enroll | supervisor install "
+          "[--dry-run] | supervisor remove | supervisor status", file=sys.stderr)
     return 2
 
 

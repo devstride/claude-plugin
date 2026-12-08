@@ -14,7 +14,8 @@ With a repo root, run §4's status-line check on every invocation regardless of 
 
 - **Phase 1 is READ-ONLY.** Inspect and report every requested check before fixing anything. Do not
   commit, checkout, write-fetch, push, create branches, change config, install/update, edit
-  workflows, or call a DevStride write tool. Every "Fix:" below is text to print.
+  workflows, or call a DevStride write tool. Every "Fix:" below is text to print. The hook's
+  enrollment or supervisor install is never yours.
 - **Phase 2 starts only after the complete report and an explicit yes.** First read
   `${CLAUDE_PLUGIN_ROOT}/skills/doctor/references/repairs.md`; its eligibility tiers are fixed.
   Write only under this repo's `.claude/`, except the separately confirmed personal-status-line
@@ -23,7 +24,7 @@ With a repo root, run §4's status-line check on every invocation regardless of 
 ## How to report
 
 **Human recap.** Walk every requested section after failures. For each result say **PASS**,
-**FAIL**, or **N/A**, then `Found:` in plain words. A failure adds `Why it matters:` and `Fix:`
+**WARN**, **FAIL**, or **N/A**, then `Found:` in plain words. A failure adds `Why it matters:` and `Fix:`
 with the exact command or edit. After any repair add `Changed:` and `Result:`. Never pass an unrun
 check. End `ready`, `ready-with-warnings` (name them), or `not-ready` (name blockers), plus one
 next action. For each failure symptom, read
@@ -75,9 +76,9 @@ next action. For each failure symptom, read
 
 - **A server exists and is CONNECTED** — `claude mcp list`. The bundled one is
   `plugin:devstride:devstride`; a plain `devstride` is yours or your project's.
-- **Ready for agents** — report the connection and `PRESENCE` lines of
-  `python3 "${CLAUDE_PLUGIN_ROOT}/hooks/presence-report.py" check`; `NOT READY` → FAIL, except no key at all → WARN (`claims-checks.md`, `${CLAUDE_PLUGIN_ROOT}/skills/doctor/references/workflows-checks.md`).
-- **Not connected** (missing tools, not an auth error) or `NOT READY` → Fix: `/devstride:setup connect`.
+- **Ready for agents** — the connection, `PRESENCE`, machine and supervisor lines, each judged as
+  `claims-checks.md` says (`${CLAUDE_PLUGIN_ROOT}/skills/doctor/references/workflows-checks.md` too).
+- **Not connected** (missing tools, not an auth error) → Fix: `/devstride:setup connect`.
 - **More than one connected** — FAIL: calls can reach either organization. OAuth:
   `claude mcp logout <name>`; API-key headers: `claude mcp remove <name>`; never `claude mcp get` (it prints the key).
 - **Never call a DevStride tool to test this**, except the one `whoami` the key-owner comparison in

@@ -176,6 +176,14 @@ what makes a machine **ready for agents**.
 
 3. Restart Claude Code. `/devstride:setup connect` checks the result and, on your yes, proves it
    with one throwaway report; `/devstride:doctor` warns about a machine without a key.
+4. **Enroll this computer and keep it connected.** Type `/devstride:setup` (or
+   `/devstride:machine enroll`). It does two things: it **registers the computer with the Fleet**
+   (a link and a six-character check code; approve it in your browser within 10 minutes, and the
+   computer shows on **Agents → Machines** under you), and, once you approve, it **installs the
+   supervisor**, a small background service that calls home to DevStride every minute so the
+   computer shows as connected even with no session open (macOS, and Linux where systemd runs it; not on Windows yet).
+   Until both are done, every prompt you type, and the status line, names the one command that
+   finishes it; `/devstride:doctor` reports either one missing as a warning.
 
 Only those three headers are required. `X-DevStride-Organization-Slug` is optional — supplying it
 just saves the server one round trip resolving the slug on startup. The command stores the key in
@@ -221,9 +229,10 @@ Connect the server listed as **`plugin:devstride:devstride`**. That opens your b
 to DevStride and pick an organization, and the skills have their tools. Read the consent screen
 before accepting: it grants the same read and write access.
 
-A connection that only signs in through the browser carries no API key. Each session start says
-the machine is not enrolled; type `/devstride:machine enroll` once to put its sessions on the Fleet
-(see [Live status on the Fleet](#live-status-on-the-fleet)). Nothing else a script runs outside the model
+A connection that only signs in through the browser carries no API key. Every prompt says the
+machine is not enrolled until you type `/devstride:setup` or `/devstride:machine enroll` once, which
+puts its sessions on the Fleet and then keeps the machine connected in the background (step 4 above;
+see [Live status on the Fleet](#live-status-on-the-fleet)). Nothing else a script runs outside the model
 reaches DevStride; for that, connect a key as above.
 To switch organization on this path, run `claude mcp logout plugin:devstride:devstride` and
 connect again.
@@ -281,12 +290,16 @@ the session runs a DevStride skill.
   switches the stop check off with it.
 - **It never gets in the way.** With an older DevStride or no network it stays silent and never
   slows a turn. A repository that names its own `presence.command` keeps using that instead.
-- **Signed in through the browser? Enroll the machine.** Such a connection carries no key, so each
-  session start says the machine is not enrolled. Type `/devstride:machine enroll` once: the plugin
-  shows a link and a six-character code, you approve it in your browser, and from then on the
-  machine shows as one machine, under you and your organization (its key can only report your own
-  sessions, hear whether a person stopped them and read its own record). The agent never sees a
-  secret. `/devstride:machine status` says where it is enrolled; remove it any time on
+- **Enroll the machine, whichever way you connect.** Until this computer is enrolled in your
+  organization (a key alone does not enroll it) and, on macOS and on Linux run by systemd, its supervisor is running
+  and connected, every prompt you type and the status line name the one command to type. Type
+  `/devstride:setup` (or `/devstride:doctor`, or `/devstride:machine enroll`): the plugin shows a link
+  and a six-character code, you approve it in your browser, and from then on the machine shows as one
+  machine, under you and your organization (its key can only report your own sessions, hear whether
+  a person stopped them and read its own record). Right after the approval it installs the
+  supervisor, which keeps the machine connected with no session open. The agent never sees a
+  secret. Removing either yourself is respected (nothing puts it back by itself), but the reminder
+  stays until you switch reporting off. `/devstride:machine status` says where it is enrolled; remove it any time on
   **Agents → Machines**, or with `/devstride:machine unenroll`. A machine enrolled in several
   organizations reports each session to the one the session works in.
 
@@ -777,7 +790,7 @@ jq -n --slurpfile c .claude/ds-config.json '{config: $c[0], heads: ["develop"], 
 under a committed token budget, with rationale moved to per-skill references loaded only at
 the step that needs them; the full before/after table is in the CHANGELOG.
 
-Current version: **7.2.0** — see [CHANGELOG.md](CHANGELOG.md) for what changed, and
+Current version: **7.3.0** — see [CHANGELOG.md](CHANGELOG.md) for what changed, and
 [RELEASING.md](RELEASING.md) for how releases are cut.
 
 The public repository, `devstride/claude-plugin`, is a published copy written only by the release

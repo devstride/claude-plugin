@@ -27,6 +27,13 @@ Decided per session by `skills/build-item/scripts/presence_settings.py`, in this
    key the machine's DevStride connection carries, or the machine's own credential for the
    session's organization (The one key). **With neither nothing runs and no record is written**:
    every session start shows the person one line saying why the session is not on the Fleet.
+   Separately, **every prompt a person types** (and the status line's Machine segment) names the one
+   command to type while this machine is not enrolled in the session's organization (a key does not
+   count) or, on macOS and on Linux run by systemd, its supervisor is not installed, running or connected
+   (`skills/build-item/scripts/machine_health.py`: local files only). The person's own `unenroll` or
+   `supervisor remove` never silences it; reporting switched off does, and it is silent in a session
+   nobody is at, at a prompt nobody typed (a loop's), at a typed `/devstride:machine` line and where
+   another line of the hook already spoke.
 
 `intervalMinutes` (an integer, 1 to 60) is the keeper's beat: default 5 with a command, 1 for the
 built-in reporter; one out of range reads as that default, and doctor warns.
@@ -56,12 +63,15 @@ session a person is at, the presence hook makes the machine's id and a 32-byte s
 files) and shows the approval link (the API host with `api` made `app`, `/oauth/enroll-machine`;
 only the secret's SHA-256 is in it) and a six-character check code. A detached process opens the
 browser, asks DevStride every 5 seconds for 10 minutes, keeps the credential (its secret is the
-machine's own) and leaves the line the next hook event shows. The agent calls no tool and holds no
-secret. A typed `/devstride:setup` or `/devstride:doctor` also starts it where the session's
-organization has none and none waits (an expired one restarts at the next), or, once enrolled,
-`supervisor install` (macOS, Linux) where no service file is; never after the person's own `unenroll`
-or `supervisor remove`, for another person's enrollment, with reporting off, while the machine is enrolled
-and the session's organization is not yet known, or while a machine file cannot be read safely; only a person's typed line, never the agent or an unattended session.
+machine's own) and, on macOS and on Linux run by systemd, installs the supervisor right after the approval (one line
+for both, the next hook event's), unless the person removed it or keeps a service file of their own. The agent calls no tool and holds no secret. A typed
+`/devstride:setup` or `/devstride:doctor` also starts the enrollment where the session's organization
+has none and none waits (an expired one restarts at the next), or, once enrolled, `supervisor install`
+(macOS, and Linux run by systemd) where none is or the plugin's own is not running or not checking in; never over a
+service file of the person's own, never again after the person's own `unenroll` or `supervisor remove`
+(the reminder stays), for another person's enrollment, with reporting off, while the machine is
+enrolled and the session's organization is not yet known, or while a machine file cannot be read
+safely; only a person's typed line, never the agent or an unattended session.
 `status` says where it is enrolled; `unenroll`, or Agents → Machines, removes it. Files, 0600
 in 0700 folders, in `$XDG_CONFIG_HOME/devstride-plugin/` (else `~/.config/…`, `%APPDATA%\…` on
 Windows): `machine.json`, `machines/<organization id>.json`, `enroll.pending.json` while one waits;
@@ -131,12 +141,17 @@ reports send its time as `renameApplied`; a `recorded` answer without one, or an
 ## Connecting this machine
 
 The body of `/devstride:setup connect`: the one step, done once per machine, that makes the
-DevStride connection key-based, for a person who wants a full key rather than an enrolled machine.
+DevStride connection key-based for a person who wants a full key, and otherwise points to the
+machine's enrollment.
 
 It needs no repository: run it from any directory, with none of setup's repository checks.
 
 1. Run `python3 "${CLAUDE_PLUGIN_ROOT}/hooks/presence-report.py" check` and read its first line
-   (and the `Fix:` line under a `NOT READY`).
+   (and the `Fix:` line under a `NOT READY`). With a `READY` and no `PRESENCE: OFF`, setup's full run included, also run
+   `python3 "${CLAUDE_PLUGIN_ROOT}/skills/machine/scripts/machine.py" health`: a word but `ok` is a
+   warning, never ready, with its `SAYS:` and `FIX:` lines, unless this prompt's hook line says it
+   started or found the enrollment or the supervisor's install: then say that, as step 3 does, and
+   name no command.
 2. `AGENT CONNECTION: READY (enrolled machine, …)` → say the machine reports as an enrolled
    machine, and go on to step 3's full-key step only if the person still wants a key. Any other
    `AGENT CONNECTION: READY (…)` → say where the key was found, in those fixed words only, and
@@ -154,7 +169,7 @@ It needs no repository: run it from any directory, with none of setup's reposito
    not at all), and: "enrollment started: approve it in your browser" with the link and check code
    when this prompt's hook line says it started one, "enrollment waiting: approve it in your
    browser" the same way when it says one is waiting (never start another), else that typing
-   `/devstride:machine enroll` puts it on the Fleet. For a full key, give the
+   `/devstride:machine enroll` puts it on the Fleet; once approved, on macOS and on Linux run by systemd, its supervisor installs by itself. For a full key, give the
    one step, for the person to do **in their own terminal**: create a key in DevStride under
    Profile Settings, API Keys (a role that cannot is told to ask an administrator for the
    permission to create API keys); with the key, the secret and the organization id held in the

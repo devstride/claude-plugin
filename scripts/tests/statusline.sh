@@ -11,6 +11,9 @@ export TMPDIR="$WORK/tmp"; mkdir -p "$TMPDIR"
 # A redraw may start the background check of the newest release (19c); off everywhere but there,
 # so no case reaches the network or the real plugin's catalog.
 export DEVSTRIDE_PLUGIN_UPDATE_CHECK=0
+# The Machine segment reads this computer's enrollment and supervisor: off everywhere but (25), which
+# gives it a throwaway machine, so no case depends on the machine the tests run on.
+export DEVSTRIDE_PRESENCE=0
 
 # render CWD [JSON-EXTRAS] — run the status line and strip colour + OSC 8 so the
 # assertions read as the text a user sees.
@@ -32,7 +35,7 @@ mkrepo() { # mkrepo NAME [CONFIG-JSON] — a git repo with one commit (the confi
 # No label may be left dangling: a segment label followed by the separator or the
 # end of a line means a segment rendered with nothing in it. This is the invariant
 # the whole seg() mechanism exists to hold, so it is asserted on every case below.
-no_dangling() { printf '%s\n' "$1" | perl -Mutf8 -CS -ne 'exit 1 if /\b(?:Model|Effort|Repo|Checkout|Branch|Plugin|Session|Stage|PR|Release):(?: ·|\s*$)/'; }
+no_dangling() { printf '%s\n' "$1" | perl -Mutf8 -CS -ne 'exit 1 if /\b(?:Model|Effort|Repo|Checkout|Branch|Plugin|Machine|Session|Stage|PR|Release):(?: ·|\s*$)/'; }
 
 R="$(mkrepo plain '{}')"
 
@@ -382,5 +385,36 @@ if [ "$CLEAN" = "Repo: dirtymark · Checkout: main · Branch: main" ] && [ "$UNT
    && no_dangling "$UNTRACKED" && no_dangling "$HIDDEN"; then
   ok "(24) branch ✗: none on a clean tree; shown for untracked, modified and staged files, from a subdirectory and beside a held index lock; hidden with the segment; every status call lock-free"
 else bad "(24) clean=$CLEAN | untracked=$UNTRACKED | modified=$MODIFIED | staged=$STAGED | sub=$FROMSUB | locked=$LOCKED | lockfree=$LOCKFREE | hidden=$HIDDEN"; fi
+
+# (25) the Machine segment: on line 2, yellow, with the one command, while this computer is not enrolled
+#      or (macOS, Linux) its supervisor is missing; nothing once healthy, with the segment hidden, with
+#      reporting switched off (the machine switch, a null presence block, a blank presence command: the
+#      hook's own rule), or without a session (it reads only local files)
+M="$WORK/m25"; mkdir -p "$M/userdir"
+machine() { # machine CWD [EXTRA-ENV] — render as a session on a throwaway machine
+  local cwd="$1"; shift
+  env -u DEVSTRIDE_PRESENCE DEVSTRIDE_TEST_SERVICE_MANAGERS=1 CLAUDE_PLUGIN_ROOT="$ROOT" HOME="$M/userdir" XDG_CONFIG_HOME="$M/config" XDG_CACHE_HOME="$M/cache" APPDATA="$M/config" "$@" \
+    bash -c 'printf "{\"session_id\":\"s25\",\"workspace\":{\"current_dir\":\"%s\"}}" "$1" | bash "$2" 2>/dev/null' _ "$cwd" "$SL" \
+    | perl -pe 's/\e\[[0-9;]*m//g; s/\e\]8;;[^\e]*\e\\//g'
+}
+R25="$(mkrepo m25repo '{}')"; H25="$(mkrepo m25hidden '{"statusLine":{"hiddenSegments":["machine"]}}')"; N25="$(mkrepo m25null '{"presence":null}')"
+B25="$(mkrepo m25blank '{"presence":{"command":""}}')"
+NOTE="$(machine "$R25")"; HID="$(machine "$H25")"; NUL="$(machine "$N25")"; OFF="$(machine "$R25" DEVSTRIDE_PRESENCE=0)"; BLANK="$(machine "$B25")"
+NOSESSION="$(env -u DEVSTRIDE_PRESENCE CLAUDE_PLUGIN_ROOT="$ROOT" HOME="$M/userdir" XDG_CONFIG_HOME="$M/config" XDG_CACHE_HOME="$M/cache" bash -c 'printf "{\"workspace\":{\"current_dir\":\"%s\"}}" "$1" | bash "$2" 2>/dev/null' _ "$R25" "$SL")"
+mkdir -p "$M/config/devstride-plugin/machines"
+printf '{"apiKey":"k","secret":"s","organizationId":"o-1","organizationSlug":"acme","username":"jane"}' > "$M/config/devstride-plugin/machines/o-1.json"
+case "$(uname -s)" in
+  Darwin) SVC="$M/userdir/Library/LaunchAgents/com.devstride.plugin.supervisor.plist" ;;
+  Linux) SVC="$M/config/systemd/user/devstride-plugin-supervisor.service" ;;
+  *) SVC="" ;;
+esac
+NOSUP="$(machine "$R25")"
+[ -n "$SVC" ] && { mkdir -p "$(dirname "$SVC")"; printf 'devstride-plugin supervisor: managed\n' > "$SVC"; }
+FRESH="$(machine "$R25")"
+if [ "$(printf '%s\n' "$NOTE" | sed -n 2p)" = "Machine: not enrolled · /devstride:machine enroll" ] && no_dangling "$NOTE" \
+   && { [ -z "$SVC" ] || [ "$(printf '%s\n' "$NOSUP" | sed -n 2p)" = "Machine: no supervisor · /devstride:machine supervisor install" ]; } \
+   && [ "$(printf '%s\n' "$FRESH" | grep -c Machine)" = 0 ] && [ "$(printf '%s\n' "$HID$NUL$OFF$BLANK$NOSESSION" | grep -c Machine)" = 0 ]; then
+  ok "(25) Machine segment: not enrolled, no supervisor, each with its one command; nothing once installed, hidden, switched off, null, blank or without a session"
+else bad "(25) note=$NOTE | nosup=$NOSUP | fresh=$FRESH | hidden=$HID | null=$NUL | off=$OFF | blank=$BLANK | nosession=$NOSESSION"; fi
 
 exit $FAIL

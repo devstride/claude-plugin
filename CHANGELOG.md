@@ -8,6 +8,86 @@ for what each version component means here and how a release is cut.
 
 ## [Unreleased]
 
+## [7.3.0] — 2026-12-08
+
+### Changed
+
+- **One typed setup or doctor enrolls the computer and keeps it connected.** When a person types
+  `/devstride:setup` or `/devstride:doctor` on a computer that is not enrolled, the enrollment
+  starts, and as soon as they approve it in the browser the supervisor (the background service that
+  keeps the computer connected to DevStride) installs by itself on macOS and Linux, with one line
+  saying how both went. The same happens after a typed `/devstride:machine enroll`. A supervisor the
+  plugin installed that has stopped running is installed again at the next typed setup or doctor. A
+  service file of the person's own is still never touched. Before, each typed command did only one
+  of the two steps, nothing installed the supervisor after the approval, and a stopped one was never
+  repaired.
+- **Every prompt says what this computer still needs.** While a computer is not enrolled in the
+  session's organization (even when a personal key lets its sessions report), or on macOS and Linux
+  its supervisor is missing, not running or not connected, every prompt a person types shows one
+  line naming the one command that fixes it, and the status line shows a yellow Machine segment.
+  The person's own unenroll or supervisor remove does not silence it; only switching reporting off
+  does. It stays quiet in sessions nobody is at and on prompts nobody typed, and reads only the
+  computer's own files. A Linux system that systemd does not run (a container, WSL without systemd),
+  or an account with no systemd user manager running, has nowhere to run a supervisor, so only the enrollment is asked for there, as on Windows. Before, only a session start mentioned an unenrolled computer, only when it
+  had no key, and nothing mentioned the supervisor.
+- **Doctor and setup report the computer honestly.** Doctor rates a computer that is not enrolled
+  (even with a key), an enrollment waiting for approval, and a supervisor that is missing, not
+  running or not connected as a warning with the command that fixes it, using the same rule as the
+  reminder (`machine.py health`), and setup (its full run and `/devstride:setup connect`) reports
+  the same warning after a ready connection. Before, a key made an unenrolled computer pass, a
+  missing supervisor was only noted, and setup never mentioned either.
+
+### Cost
+
+<!-- scripts/measure-cost.sh --table --since c24e832ceb @ 2515b49979, method: tokens = ceil(utf8_bytes / 3); bytes as `wc -c` -->
+| File | bytes@c24e832ceb | tokens@c24e832ceb | bytes now | tokens now | Δ tokens | budget |
+|---|---:|---:|---:|---:|---:|---:|
+| skills/setup/SKILL.md | 32,098 | 10,700 | 32,098 | 10,700 | +0 | 10,700 |
+| skills/review/SKILL.md | 23,992 | 7,998 | 23,992 | 7,998 | +0 | 7,999 |
+| skills/build-item/SKILL.md | 23,979 | 7,993 | 23,979 | 7,993 | +0 | 8,000 |
+| skills/doctor/SKILL.md | 23,973 | 7,991 | 23,947 | 7,983 | -8 | 8,000 |
+| skills/rationalize-gantt/SKILL.md | 12,332 | 4,111 | 12,332 | 4,111 | +0 | 4,200 |
+| skills/release/SKILL.md | 11,970 | 3,990 | 11,970 | 3,990 | +0 | 4,000 |
+| skills/pr/SKILL.md | 11,547 | 3,849 | 11,547 | 3,849 | +0 | 3,853 |
+| skills/ultracode-build/SKILL.md | 10,997 | 3,666 | 10,997 | 3,666 | +0 | 3,668 |
+| skills/rebalance/SKILL.md | 8,617 | 2,873 | 8,617 | 2,873 | +0 | 2,873 |
+| skills/plan/SKILL.md | 8,464 | 2,822 | 8,464 | 2,822 | +0 | 2,822 |
+| skills/ci-audit/SKILL.md | 7,570 | 2,524 | 7,570 | 2,524 | +0 | 2,600 |
+| skills/create-defect/SKILL.md | 6,612 | 2,204 | 6,612 | 2,204 | +0 | 2,500 |
+| skills/create-story/SKILL.md | 6,283 | 2,095 | 6,283 | 2,095 | +0 | 2,108 |
+| skills/comprehend-plan/SKILL.md | 6,073 | 2,025 | 6,073 | 2,025 | +0 | 2,100 |
+| skills/insert-defect/SKILL.md | 5,565 | 1,855 | 5,565 | 1,855 | +0 | 1,869 |
+| skills/insert-story/SKILL.md | 4,891 | 1,631 | 4,891 | 1,631 | +0 | 1,643 |
+| skills/branch-hotfix/SKILL.md | 4,882 | 1,628 | 4,882 | 1,628 | +0 | 1,636 |
+| skills/branch-feature/SKILL.md | 4,413 | 1,471 | 4,413 | 1,471 | +0 | 1,471 |
+| skills/machine/SKILL.md | 3,719 | 1,240 | 4,214 | 1,405 | +165 | 1,405 |
+| skills/update/SKILL.md | 4,011 | 1,337 | 4,011 | 1,337 | +0 | 1,400 |
+| skills/local-checks/SKILL.md | 3,597 | 1,199 | 3,597 | 1,199 | +0 | 1,200 |
+| skills/pre-ship/SKILL.md | 3,594 | 1,198 | 3,594 | 1,198 | +0 | 1,200 |
+| skills/risk-check/SKILL.md | 3,590 | 1,197 | 3,590 | 1,197 | +0 | 1,200 |
+| skills/run-workflow/SKILL.md | 3,591 | 1,197 | 3,591 | 1,197 | +0 | 1,200 |
+| skills/hotfix-steps/SKILL.md | 3,585 | 1,195 | 3,585 | 1,195 | +0 | 1,200 |
+| skills/plan-steps/SKILL.md | 3,578 | 1,193 | 3,578 | 1,193 | +0 | 1,200 |
+| skills/merge-story/SKILL.md | 3,376 | 1,126 | 3,376 | 1,126 | +0 | 1,126 |
+| skills/release-steps/SKILL.md | 3,288 | 1,096 | 3,288 | 1,096 | +0 | 1,200 |
+| skills/capture-findings/SKILL.md | 3,236 | 1,079 | 3,236 | 1,079 | +0 | 1,100 |
+| skills/claim-story/SKILL.md | 3,157 | 1,053 | 3,157 | 1,053 | +0 | 1,053 |
+| skills/push/SKILL.md | 3,005 | 1,002 | 3,005 | 1,002 | +0 | 1,100 |
+| skills/review-story/SKILL.md | 3,006 | 1,002 | 3,006 | 1,002 | +0 | 1,007 |
+| skills/story-lifecycle/SKILL.md | 2,867 | 956 | 2,867 | 956 | +0 | 956 |
+| skills/update-docs/SKILL.md | 2,614 | 872 | 2,614 | 872 | +0 | 900 |
+| skills/sync-knowledge-base/SKILL.md | 2,425 | 809 | 2,425 | 809 | +0 | 900 |
+| skills/lease-checkout/SKILL.md | 2,208 | 736 | 2,208 | 736 | +0 | 736 |
+| skills/post-deploy/SKILL.md | 2,203 | 735 | 2,203 | 735 | +0 | 735 |
+| skills/local-environment/SKILL.md | 2,083 | 695 | 2,083 | 695 | +0 | 700 |
+| skills/return-checkout/SKILL.md | 1,837 | 613 | 1,837 | 613 | +0 | 613 |
+| skills/sync-base/SKILL.md | 1,652 | 551 | 1,652 | 551 | +0 | 551 |
+| skills/pre-merge-check/SKILL.md | 1,589 | 530 | 1,589 | 530 | +0 | 600 |
+| skills/write-release-notes/SKILL.md | 1,563 | 521 | 1,563 | 521 | +0 | 600 |
+| skills/classify-release/SKILL.md | 1,423 | 475 | 1,423 | 475 | +0 | 500 |
+| alwaysOn.context (skill listing) | 6,560 | 2,187 | 6,560 | 2,187 | +0 | 2,200 |
+| **total (bodies)** | 285,055 | 95,033 | 285,524 | 95,190 | +157 | |
+
 ## [7.2.0] — 2026-12-08
 
 ### Added
@@ -10204,7 +10284,8 @@ holes found while fixing them.
 - Initial scaffold: plugin manifest, marketplace entry, MIT license, and repository conventions.
   Installed an empty plugin — no skills yet.
 
-[unreleased]: https://github.com/devstride/claude-plugin/compare/devstride--v7.2.0...HEAD
+[unreleased]: https://github.com/devstride/claude-plugin/compare/devstride--v7.3.0...HEAD
+[7.3.0]: https://github.com/devstride/claude-plugin/compare/devstride--v7.2.0...devstride--v7.3.0
 [7.2.0]: https://github.com/devstride/claude-plugin/compare/devstride--v7.1.0...devstride--v7.2.0
 [7.1.0]: https://github.com/devstride/claude-plugin/compare/devstride--v7.0.0...devstride--v7.1.0
 [7.0.0]: https://github.com/devstride/claude-plugin/compare/devstride--v6.13.0...devstride--v7.0.0

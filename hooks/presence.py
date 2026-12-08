@@ -29,6 +29,19 @@ session a presence report, whatever it is doing, through one of two reporters
     server) is kept as the session's organization and person (reporter_credential.session_org),
     whatever asked for it.
 
+  The machine reminder (remind_machine), at every UserPromptSubmit a person typed: while this machine
+    is not enrolled in the session's organization (a personal key does not count) or, on macOS and
+    Linux, its supervisor is not installed, not running or not connected
+    (skills/build-item/scripts/machine_health.py: local files only, no network), one `systemMessage`
+    line naming the one command to type, and `additionalContext` telling the model not to run it.
+    Silent with reporting switched off, in a session nobody is at, at a prompt nobody typed (the
+    version nudge's LOOP_PROMPT), at a typed /devstride:machine line, and where another line of this
+    hook already spoke at that prompt; never silenced by the person's own unenroll or supervisor
+    remove. A typed /devstride:setup or /devstride:doctor (look_after_machine) starts the enrollment
+    where there is none, and once enrolled the supervisor's install where none is (unless the person
+    removed it) or the plugin's own is not running or not checking in; the enrollment's own waiting
+    process installs it right after the approval (machine.py).
+
   /devstride:machine enroll | unenroll | supervisor install | supervisor remove, typed by a person
     (UserPromptSubmit, matched whole and anchored), in a session a person is at: the hook starts the
     work itself, in milliseconds, through skills/machine/scripts/machine.py (enroll: the machine's id,
@@ -270,10 +283,17 @@ ENROLL_STARTED = ("The DevStride plugin's hook saw the person type this command 
 ENROLL_WAITING = ("The DevStride plugin's hook found an enrollment of this machine still waiting for the person's approval "
                   "and showed them this line: %s Do not start another. Run the skill as asked; where it reports the "
                   "machine, say: enrollment waiting: approve it in your browser, with that link and check code.")
-SUPERVISOR_STARTED = ("The DevStride plugin's hook saw the person type this command on an enrolled machine with no "
-                      "supervisor, so it has already started installing the supervisor and shown the person this line: "
+SUPERVISOR_STARTED = ("The DevStride plugin's hook saw the person type this command on an enrolled machine whose "
+                      "supervisor was missing or not running, so it has already started installing it and shown the person this line: "
                       "%s Do not install it again. Run the skill as asked; where it reports the supervisor, say: "
                       "supervisor install started, the next prompt shows how it went.")
+# A prompt nobody typed (a loop's, an autonomous run's, a background task's) or one that hands over to
+# an update: kept equal to hooks/session-runtime.py's LOOP_PROMPT (scripts/tests/presence.sh compares them).
+LOOP_PROMPT = re.compile(r"^\s*(/loop\b|/devstride:update\b|/reload-plugins\b|<<autonomous-loop|<task-notification>)")
+MACHINE_PROMPT = re.compile(r"\s*/devstride:machine\b")  # its own lines say how the machine stands
+REMIND = ("The DevStride plugin's hook showed the person this line, as it does at every prompt they type until it is "
+          "fixed: %s Do not run that command yourself: only the person's own typed command starts it. Mention it "
+          "only when the person asks about it or it bears on the task.")
 MACHINE_SCRIPT = "skills/machine/scripts/machine.py"  # the /devstride:machine command, relative to the plugin
 WHOAMI_TOOLS = ("mcp__devstride__whoami", "mcp__plugin_devstride_devstride__whoami")
 REFRESH_TICKS = 720      # a keeper's wakes between looks at whether an enrollment's answer is a day old: an hour
@@ -534,7 +554,7 @@ def enrolled_here(sid):
 def look_after_machine(event, payload, sid):
     """A person's typed /devstride:setup or /devstride:doctor: on a machine not enrolled in the session's
     organization it starts the enrollment, exactly as a typed /devstride:machine enroll would (or says
-    the one already waiting); on an enrolled macOS or Linux machine with no supervisor it starts the
+    the one already waiting); on an enrolled macOS or Linux machine whose supervisor is missing, stopped or not checking in it starts the
     supervisor's install. Never in a session nobody is at, and never the prompt's own work: the skill
     runs as typed, and an approval left past its 10 minutes is started again only at the next typed one."""
     prompt = payload.get("prompt")
@@ -558,24 +578,70 @@ def look_after_machine(event, payload, sid):
                 line = machine.begin_enrollment()
                 say(system=line, context=ENROLL_STARTED % line)
                 return
-            digest = machine.store.fingerprint(pending["secret"])
-            line = ("DevStride: this machine's enrollment is waiting for your approval: open %s within %d minute(s). "
-                    "Check code %s: the page shows the same one." % (
-                        machine.link(digest, pending["machineUid"], pending["machine"], os.environ),
-                        machine.minutes_left(pending["startedAt"]), machine.store.check_code(digest)))
+            line = waiting_line(machine, pending)
             say(system=line, context=ENROLL_WAITING % line)
             return
-        system = machine.platform()
-        # Only a machine that has never had one: no service file at all (a person's own, without the
-        # managed marker, is theirs) and no removal the person made (it leaves a declined note).
-        if (system in ("darwin", "linux") and not os.path.lexists(machine.service_path(system, os.environ))
-                and not os.path.lexists(machine.declined_path(os.environ))):
+        if machine.platform() not in ("darwin", "linux"):
+            return
+        word, info = machine.machine_health.state(os.environ, sid)  # the enrollment enrolled_here judged
+        # Installed where there is none (unless the person removed it: that leaves a declined note), and
+        # installed again where the plugin's own is not running or not checking in. A service file
+        # without the managed marker is the person's own: never judged stopped, never touched.
+        if ((word == "no-supervisor" and not os.path.lexists(machine.declined_path(os.environ)))
+                or word == "supervisor-stopped" or (word == "not-connected" and info.get("fix") == machine.machine_health.INSTALL)):
             line = machine.begin_supervisor("install")
             say(system=line, context=SUPERVISOR_STARTED % line)
     except Exception as error:
         why = getattr(error, "text", None) or (str(error) if error.__class__.__name__ == "Refused" else "")
         line = "DevStride: this machine's enrollment or supervisor could not be started%s." % ((": " + why) if why else "")
         say(system=line, context=line)
+
+
+def waiting_line(machine, pending):
+    digest = machine.store.fingerprint(pending["secret"])
+    return ("DevStride: this machine's enrollment is waiting for your approval: open %s within %d minute(s). "
+            "Check code %s: the page shows the same one." % (
+                machine.link(digest, pending["machineUid"], pending["machine"], os.environ),
+                machine.minutes_left(pending["startedAt"]), machine.store.check_code(digest)))
+
+
+def key_organization(top, place):
+    """(organization id, slug) of this folder's personal key, or None."""
+    import devstride_connection
+    try:
+        creds = devstride_connection.credentials(os.environ, devstride_connection.config_file(os.environ),
+                                                 devstride_connection.project_places(top, place))
+    except Exception:
+        return None
+    return creds.get("DEVSTRIDE_ORG_ID"), creds.get("DEVSTRIDE_ORG_SLUG")
+
+
+def remind_machine(event, payload, sid, top, place):
+    """At every prompt a person types: while this machine is not enrolled in the session's organization
+    (a personal key does not count), or on macOS and Linux its supervisor is not installed, not running
+    or not connected, one line naming the one command to type (machine_health.py; its own files only,
+    no network). Not silenced by the person's own unenroll or supervisor remove; silent with reporting
+    off, in a session nobody is at, at a prompt nobody typed, and where another line of this hook
+    already spoke at this prompt (it says the same, or is about the machine)."""
+    prompt = payload.get("prompt")
+    if (event != "UserPromptSubmit" or not isinstance(prompt, str) or LOOP_PROMPT.match(prompt)
+            or MACHINE_PROMPT.match(prompt) or _SAY["system"]):
+        return
+    try:
+        if decide(top, place, check_key=False)[0] is None:
+            return  # reporting is switched off here
+        import machine_health
+        word, info = machine_health.state(os.environ, sid, key_org=lambda: key_organization(top, place))
+        if word not in machine_health.UNHEALTHY or unattended(owner_pid()):
+            return  # the `ps` behind unattended() is paid only when there is something to say
+        line = machine_health.line(word, info)
+        if word == "waiting":
+            machine = machine_scripts()
+            pending = machine.store.read_pending()
+            line = waiting_line(machine, pending) if pending else line
+        say(system=line, context=REMIND % line)
+    except Exception:
+        pass
 
 
 def whoami_facts(response, depth=0):
@@ -1255,6 +1321,7 @@ def report_hook(event, sid, payload):
     place = os.path.realpath(cwd)  # the directory the session works in, inside a repository or not
     here, reason = decide(top, place)
     no_key_notice(event, reason, payload.get("prompt"), sid, top, place)
+    remind_machine(event, payload, sid, top, place)
     if learned and not here and reason == "no-key" and _READINESS[-1:] in (["not-enrolled-here"], ["other-person"]):
         say(system=unresolved_line(_READINESS[-1], top, place))  # the whoami just named where it cannot report
     elif (not learned and event == "PostToolUse" and payload.get("tool_name") in WHOAMI_TOOLS and not here

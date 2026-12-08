@@ -35,8 +35,7 @@ Optional argument: $ARGUMENTS
   typed yes, apply).
 - **`boards`** (or `boards personal`) — where each kind of item goes: A1, then
   `${CLAUDE_PLUGIN_ROOT}/skills/setup/references/boards-mode.md` end to end.
-- **`connect`** — this machine's key-based DevStride connection, anywhere (its
-  proof, on a typed yes, sends two reports):
+- **`connect`** — this machine's DevStride connection and enrollment, anywhere (its proof, on a typed yes, sends two reports):
   `${CLAUDE_PLUGIN_ROOT}/skills/setup/references/session-presence.md`, Connecting this machine.
 - **`drills`** — WRITES only `drillSessions`: A1, then
   `${CLAUDE_PLUGIN_ROOT}/skills/setup/references/drill-sessions.md` end to end.
@@ -46,14 +45,14 @@ Optional argument: $ARGUMENTS
 
 **Run each mode's prerequisites silently — A1 (not `connect`), A2–A3 before A4.** A narrowed run reports
 fewer keys, never worse ones, and **stops after Phase B, writing nothing**; a full run writes. **`docs`,
-`ci`, `agents`, `boards`, `connect` and `drills` are exceptions by design** — each writes exactly what its own questions answer.
+`ci`, `agents`, `boards`, `connect` and `drills` are exceptions** — each writes exactly what its own questions answer.
 
 **The whole write boundary**: `.claude/ds-config.json`; in E2 only, the scaffolded
 skills (never overwriting); in `ci` mode only, the pull-request workflows under
 `ci.workflowGlobs` and the release-tower pair (each change a diff, applied on an explicit yes);
 in `boards personal` only, that person's rules file.
 Nothing else — no git
-mutation, no installs, no DevStride **write** tool outside `agents` mode. **Phases A–D are strictly read-only**:
+mutation, no installs by you, no DevStride **write** tool outside `agents` mode. **Phases A–D are strictly read-only**:
 `git status --porcelain` stays byte-identical until the write.
 
 ## Why detection comes before questions
