@@ -3,6 +3,7 @@ name: machine
 description: Enroll this computer in a DevStride organization so its sessions show on the Agent Fleet under the right person, see where it is enrolled, or remove it; install, check or remove the supervisor that keeps it connected with no session open; choose the repositories whose release backstop it runs. Use only when the user directly types /devstride:machine enroll, status, unenroll, supervisor or backstop.
 user-invocable: true
 disable-model-invocation: true
+allowed-tools: Read(/${CLAUDE_PLUGIN_ROOT}/**)
 ---
 
 **Human output.** Read `${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/plain-language-output.md` once per top-level run; composed skills reuse it. Apply it to every message.

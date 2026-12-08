@@ -1,6 +1,7 @@
 ---
 name: doctor
 description: Diagnose delivery-loop prerequisites read-only — environment, plugin, DevStride, config, CI, merge gates, docs and the Active Agents board — then offer only approved safe repairs.
+allowed-tools: Read(/${CLAUDE_PLUGIN_ROOT}/**)
 ---
 
 **Human output.** Read `${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/plain-language-output.md` once per top-level run; composed skills reuse it. Apply it to every message.
@@ -36,7 +37,7 @@ next action. For each failure symptom, read
 - **gh present** — `gh --version`. Missing → no delivery half. Fix:
   install GitHub CLI (cli.github.com).
 - **gh authenticated** — `gh auth status`. Fix: `gh auth login`.
-- **gh scopes, for the ACTIVE account** — read the account marked active (`gh auth status`
+- **gh scopes, for the ACTIVE account** (`gh auth status`
   can list several). Minimum `repo` + `read:org`, plus `workflow` if the loop edits workflow
   files. Fix: `gh auth refresh -s repo,read:org` — **with `workflow` in the SAME list when that
   is the missing scope**. Auth from `GH_TOKEN`/`GITHUB_TOKEN` → say so: `refresh` cannot touch
@@ -181,8 +182,8 @@ next action. For each failure symptom, read
   `generated.regenCommand`, `preShipChecks[].command`, each non-null `localEnvironment.*` command,
   `stage.resolve`, `session.nameCommand`/`titleCommand`, `pool.checkout`/`checkin`): split on `&&` and `;`,
   take the first token of **each** segment, skip shell builtins. A
-  single-word command that does not resolve may be a shell alias or function — report "not on
-  PATH (may be an alias)", not a flat FAIL.
+  single-word command that does not resolve: report "not on PATH (may be an alias)", not a flat
+  FAIL.
 - **`conventionsDoc` exists** — set → the file must be present.
 - **`consequenceNotices`, `sessionModels`** — report the lines of `python3
   ${CLAUDE_PLUGIN_ROOT}/skills/build-item/scripts/consequence-notices.py doctor` (`ERROR` FAILs)

@@ -127,4 +127,21 @@ else
   bad "(10) a high-volume question flow contradicts the human-output contract"
 fi
 
+# A customer's first runs ask no question in Claude Code's default permission mode: the pointer
+# above, and each skill's own references, are files in the plugin's install folder, outside the
+# person's project, so these skills may read that folder (and only it) without asking.
+FIRST_RUN_READ='allowed-tools: Read(/${CLAUDE_PLUGIN_ROOT}/**)'
+MISSING_FIRST_RUN=""
+for skill in machine setup doctor update; do
+  frontmatter="$(awk 'NR == 1 && $0 == "---" { inside = 1; next } inside && $0 == "---" { exit } inside { print }' "$ROOT/skills/$skill/SKILL.md")"
+  if ! printf '%s\n' "$frontmatter" | grep -qxF -- "$FIRST_RUN_READ"; then
+    MISSING_FIRST_RUN="${MISSING_FIRST_RUN}${MISSING_FIRST_RUN:+, }$skill"
+  fi
+done
+if [ -z "$MISSING_FIRST_RUN" ]; then
+  ok "(11) machine, setup, doctor and update read the plugin's folder without a permission question"
+else
+  bad "(11) first-run skill without the plugin-folder read permission in its frontmatter: $MISSING_FIRST_RUN"
+fi
+
 exit "$FAIL"

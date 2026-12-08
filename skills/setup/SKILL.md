@@ -3,6 +3,7 @@ name: setup
 description: Set the delivery loop up for this repository — inspecting it for everything answerable without asking (package manager, verify commands, CI provider and draft gating, branches, review engines), mapping your DevStride work types onto the loop's roles, asking only about what is left, and writing .claude/ds-config.json, which a re-run merges into rather than overwrites.
 user-invocable: true
 disable-model-invocation: true
+allowed-tools: Read(/${CLAUDE_PLUGIN_ROOT}/**)
 ---
 
 **Human output.** Read `${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/plain-language-output.md` once per top-level run; composed skills reuse it. Apply it to every message.
@@ -57,7 +58,7 @@ mutation, no installs, no DevStride **write** tool outside `agents` mode. **Phas
 
 ## Why detection comes before questions
 
-**Detect before you ask — and never guess.** Three outcomes; the third is not a failure:
+**Detect before you ask; never guess.** Three outcomes; the third is not a failure:
 
 | Status | Meaning | Later |
 |---|---|---|
@@ -173,7 +174,7 @@ is then the local gate.
 - **Local review/support CLI** — the role is **model-agnostic**; contract, catalogue and
   templates live in `${CLAUDE_PLUGIN_ROOT}/skills/setup/references/review-engines.md`, which is
   authoritative. Probe `command -v` for every catalogued engine AND **always offer to name
-  another** — the default is never the only option. Offer that engine's catalogued template as
+  another**. Offer that engine's catalogued template as
   `review.localCommand` and optional `review.localAssistCommand`; for an engine the user names,
   build one to the contract and confirm it. Found → `ambiguous` until confirmed; carry
   `review.localReviewerName`. Existing base-only/literal-effort commands get a migration
