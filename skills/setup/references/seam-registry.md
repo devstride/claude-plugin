@@ -6,7 +6,7 @@ load: contract
 Generated from `schemas/seam-registry.json` by `scripts/build-config-schema.py --write`;
 never edit it by hand. The same registry generates `schemas/ds-config.schema.json`, which
 `${CLAUDE_PLUGIN_ROOT}/skills/doctor/scripts/validate-config.py` checks a repository's
-`.claude/ds-config.json` against. Schema version: 7.1.0.
+`.claude/ds-config.json` against. Schema version: 7.2.0.
 
 A key written `a[].b` is the field `b` of each entry in the array `a`. `since` is the first
 release that carries the key, `pre-registry` for every key older than the registry, and
@@ -334,6 +334,8 @@ starting with `_` and `$schema` are never reported as unknown.
 | `statusLine` | object | — | — | the shipped status line's settings | pre-registry |
 | `statusLine.hiddenSegments` | string[] | — | — | segments confirmed not to apply | pre-registry |
 | `statusLine.autoUpdate` | boolean | — | `true` | the session-start hook may replace the committed launcher | pre-registry |
+| `unattended` | object | — | — | what every session the plugin starts with nobody at the terminal may also run | 7.2.0 |
+| `unattended.allowedTools` | string[] | — | — | the repository's own allow rules (its own commands and tools, in Claude Code's allow-rule shape) for every session the plugin starts with nobody at the terminal, beside the workflow's; the launcher's deny floor still wins over them | 7.2.0 |
 
 ## Cited by
 

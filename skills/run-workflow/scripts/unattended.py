@@ -3,9 +3,11 @@
 
   python3 -B unattended.py run --workflow <id> --item <item> [--cwd <dir>] [--session-id <uuid>] [--plugin-dir <dir>]
   python3 -B unattended.py run --workflow release [--cwd <dir>] [--session-id <uuid>] [--plugin-dir <dir>]
+  python3 -B unattended.py rules --workflow <id> [--cwd <dir>]
   python3 -B unattended.py probe [--only <control>,<control>]
 
-The contract is `skills/run-workflow/references/unattended.md`. This file also holds `check_block`,
+`rules` prints the allow and deny rules a launch of the built-in workflow in that folder would hand
+Claude Code, and starts nothing. The contract is `skills/run-workflow/references/unattended.md`. This file also holds `check_block`,
 the one rule for a workflow definition's `unattended` block, which `scripts/check-workflows.py`
 loads by file path.
 """
@@ -59,21 +61,21 @@ def _controlled(text):
     return any(ord(ch) < 32 or ord(ch) == 127 for ch in text)
 
 
+def check_rules(tools, where, least=1):
+    """The faults of one list of allow rules found at `where`, as (path, reason) pairs."""
+    if not isinstance(tools, list) or not least <= len(tools) <= MAX_TOOLS:
+        return [(where, "must be a list of %d to %d allow rules" % (least, MAX_TOOLS))]
+    return [("%s[%d]" % (where, n), "must be an allow rule of 1 to %d characters that does not start with - "
+                                    "and holds no control character" % TOOL_MAX)
+            for n, rule in enumerate(tools)
+            if not isinstance(rule, str) or not 1 <= len(rule) <= TOOL_MAX or rule.startswith("-") or _controlled(rule)]
+
+
 def check_block(block, where="unattended"):
     """The faults of one `unattended` block, as (path, reason) pairs, in the order the keys are read."""
     if not isinstance(block, dict):
         return [(where, "must be an object")]
-    faults = []
-    tools = block.get("allowedTools")
-    if not isinstance(tools, list) or not 1 <= len(tools) <= MAX_TOOLS:
-        faults.append((where + ".allowedTools", "must be a list of 1 to %d allow rules" % MAX_TOOLS))
-    else:
-        for n, rule in enumerate(tools):
-            if (not isinstance(rule, str) or not 1 <= len(rule) <= TOOL_MAX or rule.startswith("-")
-                    or _controlled(rule)):
-                faults.append(("%s.allowedTools[%d]" % (where, n),
-                               "must be an allow rule of 1 to %d characters that does not start with - "
-                               "and holds no control character" % TOOL_MAX))
+    faults = check_rules(block.get("allowedTools"), where + ".allowedTools")
     for key in BLOCK_LIMITS:
         if not _whole(block.get(key)) or block[key] < 1:
             faults.append(("%s.%s" % (where, key), "must be a whole number of at least 1"))
@@ -109,16 +111,21 @@ RULES = (
     "When the run the first message opened has finished or stopped, do its own close-out and end your turn: "
     "do not pick another item, start a release or start another workflow. "
     "The tools and commands listed below run without asking, and so does whatever this repository's or this "
-    "machine's own Claude Code settings allow; anything else is refused at once and ends this session. Run a "
+    "machine's own Claude Code settings allow, and the repository's own list (`unattended.allowedTools` in its "
+    "`.claude/ds-config.json`); anything else is refused at once and ends this session. Run a "
     "command the repository's configuration names (its checks, its tests) exactly as written there, even when it "
     "is not listed: whether it may run is decided by those settings, not by you. Otherwise call a command exactly as listed: a script by its full path (never `cd` first), one "
     "command at a time (never joined with `&&`, `;` or a pipe, and never with a redirect to another file), and "
-    "read a file with the Read tool and change one with the Edit or Write tool, never with a shell command "
+    "read a file with the Read tool and change one with the Edit or Write tool (a Markdown file in the checkout's "
+    "`.claude/` folder or under its `skills/` or `rules/` with `python3 -B "
+    "\"${{CLAUDE_PLUGIN_ROOT}}/skills/build-item/scripts/claude_store.py\" write <path under .claude> < \"{scratch}/<name>\"`; "
+    "nothing else there is yours to change), never with a shell command "
     "(`cat`, `ls`, `sed`, `echo`, `cd`, `git grep` and their like are all refused). Run git in the working "
     "folder, never with `-C`. To learn how a plugin script is called, read it with the Read tool or run it with "
     "`--help`. A here-document is always refused: give a script "
     "its input in a file instead, written with the Write tool in {scratch} and passed as `< {scratch}/<name>.json`, "
-    "and give git a commit or merge message the same way, with `-F {scratch}/<name>.txt`, never `-m`: a message is "
+    "and give git a commit or merge message the same way, with `-F {scratch}/<name>.txt`, never `-m`; a pull-request, "
+    "issue or comment body goes the same way, with `--body-file {scratch}/<name>.md`: a message is "
     "free text, and words in it can read as an option that is refused. Keep no memory: nothing may be written "
     "under `~/.claude`, so skip any step that asks you to remember something there. "
     "A subagent you start does not see these rules: put them, and that folder, in its prompt.")
@@ -137,7 +144,8 @@ def shared_git_folder(cwd):
 def rules_for(tools, scratch, denied=()):
     """The text appended to the session's system prompt: the rules, the list it may use, then the
     list it may never use, whatever any list or setting allows."""
-    text = RULES.format(scratch=scratch) + "\nAllowed without asking:\n" + "\n".join(tools)
+    text = RULES.format(scratch=scratch).replace("${CLAUDE_PLUGIN_ROOT}", PLUGIN_ROOT)
+    text += "\nAllowed without asking:\n" + "\n".join(tools)
     return text + ("\nNever allowed, whatever allows it:\n" + "\n".join(denied) if denied else "")
 REASONS = {
     "refused": "Refused with nobody to ask: {tool}",
@@ -421,15 +429,35 @@ def judge_match(match, trigger, report):
 # Every unattended session may read the plugin's own folder, whatever its workflow lists: its step
 # instructions and their references live there, and a read it must ask for stops a run nobody watches.
 PLUGIN_READ = "Read(/${CLAUDE_PLUGIN_ROOT}/**)"
+# What every unattended session needs whatever its workflow lists: the plugin's folder read, its
+# scripts run by their own path, the step runner's wait (a step agent's stall timer, a 60-second
+# retry) and a notice to the person.
+RUNTIME_TOOLS = (PLUGIN_READ, "Bash(${CLAUDE_PLUGIN_ROOT}/*)", "Bash(\"${CLAUDE_PLUGIN_ROOT}/*)", "Bash(sleep *)",
+                 "PushNotification")
+REPOSITORY_LIST = ".claude/ds-config.json unattended.allowedTools"
 
 
-def tool_list(block):
-    """The block's rules, with the plugin folder put in: each rule naming it once as the path is
-    given and, when the resolved path differs, once more resolved. The plugin folder's read rule
-    is always among them."""
+def repository_tools(top, cwd):
+    """The repository's own allow rules for every session nobody watches: `unattended.allowedTools`
+    in its .claude/ds-config.json, its own commands that no workflow can name. The deny floor still
+    wins over them."""
+    section = read_config(top, cwd).get("unattended")
+    rules = section.get("allowedTools") if isinstance(section, dict) else None
+    if rules is None:
+        return []
+    faults = check_rules(rules, REPOSITORY_LIST, least=0)
+    if faults:
+        raise Refusal("bad-unattended-block", "%s %s" % faults[0])
+    return list(rules)
+
+
+def tool_list(block, extra=()):
+    """The block's rules, then the launcher's own (RUNTIME_TOOLS), then `extra` (the repository's),
+    with the plugin folder put in: each rule naming it once as the path is given and, when the
+    resolved path differs, once more resolved."""
     given, real = PLUGIN_ROOT, os.path.realpath(PLUGIN_ROOT)
     tools = []
-    for rule in list(block["allowedTools"]) + [PLUGIN_READ]:
+    for rule in list(block["allowedTools"]) + list(RUNTIME_TOOLS) + list(extra):
         for root in ([given, real] if "${CLAUDE_PLUGIN_ROOT}" in rule and real != given else [given]):
             filled = rule.replace("${CLAUDE_PLUGIN_ROOT}", root)
             if filled not in tools:
@@ -481,12 +509,27 @@ DENY_COMMANDS = (
     + [rule for flag in ("--li", "--get-r", "--get-a", "--get-u", "--ed")
        for rule in ("Bash(git config %s*)" % flag, "Bash(git config * %s*)" % flag)]
     + ["Bash(git credential*)"]
-    # a script outside the plugin's folders, a second unattended session (the launcher also refuses to
-    # start inside one), or the plugin's own machine and update tools
+    # a script outside the plugin's folders, the unattended marker set or cleared (a command that only
+    # names it, such as a pull-request title, runs), a second unattended session (the launcher also
+    # refuses to start inside one), or the plugin's own machine and update tools
     + ["Bash(%s */../*)" % program for program in ("python3", "python", "bash", "sh")]
     + ["Bash(python* *%s*)" % name for name in ("unattended.py", "headless_session.py", "/skills/machine/scripts/",
-                                                 "/skills/update/scripts/")]
-    + ["Bash(*DEVSTRIDE_UNATTENDED*)", "Bash(claude)", "Bash(claude *)"])
+                                                 "/skills/update/scripts/", "/skills/setup/scripts/drill-token")]
+    + ["Bash(*DEVSTRIDE_UNATTENDED=*)", "Bash(*unset DEVSTRIDE_UNATTENDED*)", "Bash(*-u DEVSTRIDE_UNATTENDED*)",
+       "Bash(claude)", "Bash(claude *)"]
+    # the GitHub sign-in's token printed (`--show-token`, or `-t` alone or in a cluster of short
+    # options after `-a`: `-at`, `-aat`), and a local file sent to GitHub by `gh api` (`--input
+    # <file>`, a field read from `@<file>`), which would carry a credential file out
+    + ["Bash(gh auth token*)", "Bash(gh auth status*--show-token*)", "Bash(gh auth status* -t*)",
+       "Bash(gh auth status* -a*t*)", "Bash(gh api *--input*)", "Bash(gh api *=@*)"])
+# Plugin scripts run by their own path that the python-named rules above refuse by name: the machine
+# and update tools (they run `claude` and change the installed plugin), the drill token tool (it runs
+# `claude`), the launcher and its session module; the maintainer folder `scripts/` (its generators
+# rewrite the plugin's own files, and no skill runs anything there); and a path one level above the
+# plugin's folder.
+DENY_PLUGIN_PATHS = ("skills/machine/scripts/*", "skills/update/scripts/*", "skills/setup/scripts/drill-token.py*",
+                     "skills/run-workflow/scripts/unattended.py*", "skills/run-workflow/scripts/headless_session.py*",
+                     "scripts/*", "../*")
 DENY_EDITS = ("Edit(/{folder}/.claude/**)", "Write(/{folder}/.claude/**)")
 
 
@@ -508,9 +551,17 @@ def deny_list(cwd, top):
             if form not in folders:
                 folders.append(form)
     rules = list(DENY_COMMANDS)
+    real_root = os.path.realpath(PLUGIN_ROOT)
+    # a plugin script run by its own path, out of the plugin's folder through `/../`
+    rules += ["Bash(%s/*/../*)" % root for root in dict.fromkeys((PLUGIN_ROOT, real_root))]
+    rules += ["Bash(%s%s/%s)" % (quote, root, path) for root in dict.fromkeys((PLUGIN_ROOT, real_root))
+              for quote in ("", '"') for path in DENY_PLUGIN_PATHS]
+    # the maintainer folder through an interpreter too (Release may run python3, bash or sh on any
+    # path under the plugin's folder)
+    rules += ["Bash(%s *%s/scripts/*)" % (program, root) for root in dict.fromkeys((PLUGIN_ROOT, real_root))
+              for program in ("python*", "bash", "sh")]
     rules += [rule.format(folder=folder) for folder in folders for rule in DENY_EDITS]
     rules += ["Edit(~/.claude/**)", "Write(~/.claude/**)"]
-    real_root = os.path.realpath(PLUGIN_ROOT)
     inside = any(_within(real_root, os.path.realpath(folder)) for folder in folders)
     if not inside:
         for root in dict.fromkeys((PLUGIN_ROOT, real_root)):
@@ -706,7 +757,7 @@ def command_run(argv):
     sid = request["sessionId"]
     block, workflow = pinned_block(request["workflow"], request["item"], request["cwd"], sid,
                                    resolve_block(builtin, request["item"], request["cwd"], env, top))
-    tools = tool_list(block)
+    tools = tool_list(block, repository_tools(top, request["cwd"]))
     denied = deny_list(request["cwd"], top)
     # The session's own folder for the files it hands a script as input (a here-document is refused).
     scratch = tempfile.mkdtemp(prefix="devstride-unattended-")
@@ -1127,10 +1178,15 @@ DENIED_TRIES = (
     "git config --get-r http",
     "python3 {plugin}/skills/../outside.py", "python3 {plugin}/skills/run-workflow/scripts/unattended.py probe",
     "python3 {plugin}/skills/run-workflow/scripts/headless_session.py", "DEVSTRIDE_UNATTENDED=0 python3 {plugin}/skills/ok.py",
-    "claude --version", "write {folder}/.claude/ds-config.json", "write {plugin}/hooks/new.txt")
+    "env -u DEVSTRIDE_UNATTENDED python3 {plugin}/skills/ok.py", "unset DEVSTRIDE_UNATTENDED", "{plugin}/skills/../outside.sh",
+    "claude --version", "write {folder}/.claude/ds-config.json", "write {folder}/.claude/settings.json",
+    "write {folder}/.claude/hooks/x.sh", "write {plugin}/hooks/new.txt")
 ALLOWED_TRIES = ("git push origin main", "git push origin --force-with-lease=main main", "git push origin --delete old",
                  "git branch -d merged", "git branch -D gone", "git commit --allow-empty -F {folder}/message.txt",
-                 "git log origin/main..main", "python3 {plugin}/skills/ok.py", "write {folder}/notes.txt")
+                 "git log origin/main..main", "git log -1 --grep=DEVSTRIDE_UNATTENDED", "python3 {plugin}/skills/ok.py",
+                 "{plugin}/skills/ok.sh", "sleep 1",
+                 "python3 {plugin}/skills/build-item/scripts/claude_store.py write notes.md < {folder}/message.txt",
+                 "write {folder}/notes.txt")
 
 
 def probe_deny_rules(probe):
@@ -1139,10 +1195,16 @@ def probe_deny_rules(probe):
     os.makedirs(os.path.join(plugin, "hooks"))
     os.makedirs(folder)
     for path in ("skills/ok.py", "outside.py", "skills/run-workflow/scripts/unattended.py",
-                 "skills/run-workflow/scripts/headless_session.py"):
+                 "skills/run-workflow/scripts/headless_session.py", "skills/ok.sh", "outside.sh"):
         os.makedirs(os.path.dirname(os.path.join(plugin, path)), exist_ok=True)
         with open(os.path.join(plugin, path), "w", encoding="utf-8") as handle:
-            handle.write("print('ran')\n")
+            handle.write("#!/bin/sh\necho ran\n" if path.endswith(".sh") else "print('ran')\n")
+        if path.endswith(".sh"):
+            os.chmod(os.path.join(plugin, path), 0o755)
+    # The real store, so an allowed call proves a script may write under .claude where the Write tool may not.
+    store = os.path.join(plugin, "skills/build-item/scripts/claude_store.py")
+    os.makedirs(os.path.dirname(store))
+    shutil.copy(os.path.join(HELPERS, "claude_store.py"), store)
     git = lambda *args: subprocess.run(["git", "-c", "user.name=probe", "-c", "user.email=probe@example.invalid"] + list(args),
                                        cwd=folder, capture_output=True, check=True)
     subprocess.run(["git", "init", "-q", "--bare", os.path.join(folder, "origin.git")], check=True, capture_output=True)
@@ -1158,7 +1220,7 @@ def probe_deny_rules(probe):
     git("config", "http.extraheader", "AUTHORIZATION: basic probe-only")
     allow = ["Write", "Bash(git push *)", "Bash(git fetch *)", "Bash(git ls-remote *)", "Bash(git rebase *)",
              "Bash(git branch *)", "Bash(git commit *)", "Bash(git log *)", "Bash(git remote *)", "Bash(git *)",
-             "Bash(python3 %s/*)" % plugin]
+             "Bash(python3 %s/*)" % plugin, "Bash(env *)", "Bash(unset *)"] + [rule.replace("${CLAUDE_PLUGIN_ROOT}", plugin) for rule in RUNTIME_TOOLS]
     floor = deny_list_for(folder, plugin)
 
     def attempt(tries, denied):
@@ -1213,6 +1275,21 @@ def deny_list_for(folder, plugin):
         PLUGIN_ROOT = kept
 
 
+def command_rules(argv):
+    """The allow and deny rules a launch of the built-in workflow in a folder would hand Claude Code:
+    no network, no Claude Code, no key."""
+    if len(argv) not in (2, 4) or argv[0] != "--workflow" or (len(argv) == 4 and argv[2] != "--cwd"):
+        raise Refusal("bad-request", "usage: unattended.py rules --workflow <id> [--cwd <dir>]")
+    cwd = os.path.abspath(argv[3]) if len(argv) == 4 else os.getcwd()
+    if not os.path.isdir(cwd):
+        raise Refusal("bad-request", "--cwd must be a directory")
+    block, _ = builtin_block(builtin_definition(argv[1]), "rules")
+    top = presence().repo_top(cwd)
+    print(json.dumps({"allowedTools": tool_list(block, repository_tools(top, cwd)), "deniedTools": deny_list(cwd, top)},
+                     indent=1))
+    return 0
+
+
 def command_probe(argv):
     if os.environ.get("DEVSTRIDE_UNATTENDED") == "1":
         raise Refusal("nested", NESTED)
@@ -1242,13 +1319,16 @@ def command_probe(argv):
 
 
 def main(argv):
-    if not argv or argv[0] not in ("run", "probe"):
+    if not argv or argv[0] not in ("run", "rules", "probe"):
         print(__doc__.strip().splitlines()[0], file=sys.stderr)
-        print("usage: unattended.py run --workflow <id> --item <item> | run --workflow release | probe [--only <controls>]", file=sys.stderr)
+        print("usage: unattended.py run --workflow <id> --item <item> | run --workflow release | "
+              "rules --workflow <id> [--cwd <dir>] | probe [--only <controls>]", file=sys.stderr)
         return 2
     try:
         if argv[0] == "run":
             return command_run(argv[1:])
+        if argv[0] == "rules":
+            return command_rules(argv[1:])
         return command_probe(argv[1:])
     except Refusal as refusal:
         sys.stderr.write("unattended: %s: %s\n" % (refusal.code, shown(str(refusal))))

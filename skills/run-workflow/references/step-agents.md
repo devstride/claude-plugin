@@ -77,13 +77,13 @@ agent, knows where the run is.
 the run silently, while a busy one may spend long on one step. So with each one started,
 note the run's `position`, that step's `attempt` (`status`) and when its transcript last changed
 (the `output_file` the Agent tool names, which grows with each call the agent
-makes: read its modification time only, never its contents,
-`python3 -c 'import os,sys; print(os.stat(sys.argv[1]).st_mtime)' <file>`), and arm a timer, a
+makes: read how long ago it changed only, never its contents,
+`python3 -B "${CLAUDE_PLUGIN_ROOT}/skills/run-workflow/scripts/file_age.py" <file>`), and arm a timer, a
 background `sleep 900` that tells this conversation when it ends. A notice that the agent stopped
 with its own work running may be interim, not its answer: it may resume when that work ends,
 notifying again. Take the step over only as the timer says, never beside it (it would run twice),
 never restarting that work. When the timer fires, `status` with the `runId` and read that
-time again: the position or attempt moved, the transcript changed, or the step is `waiting` while
+age again: the position or attempt moved, the transcript changed (its age is now under 900), or the step is `waiting` while
 its reporting agent runs or waits on its own work → note them and arm it again; none of these →
 stop the agent and see it exit, let any command it left end, then `status` with `evidence` `true`
 (what it finished) and `next`: moved meanwhile → it answered; else run the issued step here (safe
@@ -135,7 +135,7 @@ steps). Read the whole of this section; nothing above it is yours.
    it, the effort you were started at; leave out what you do not know). Its result
    block holds every field the contract's `result` requires, as the type it names (a missing or
    mistyped field fails the step): read that entry of `${CLAUDE_PLUGIN_ROOT}/schemas/step-contracts.json`
-   with one `python3` line, never the whole file. Forward no history to DevStride for a step: the
+   with the Read tool from the line the Grep tool finds `"<contract>"` on, never the whole file. Forward no history to DevStride for a step: the
    runner sends the run's history itself. When any answer (`next`, `wait`, `done`) carries `say`, put
    `say: <that line>` in your answer, on an early return too.
 4. **Go on or return.** Go on with the next answer while it is a `run` you run (back to 2, no

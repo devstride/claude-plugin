@@ -189,7 +189,7 @@
   "skills/release/scripts/clearance-github.sh": "4071b388ebc9cdd479e0f518a0207595e2bbdab9a5fb399e47098d440870571d",
   "skills/release/scripts/clearance_core.py": "db2dcb5e3ae729672b3de544429aa177becb2588b16bb1dfa66d65fb081638bd",
   "skills/release/scripts/estimate.py": "482bfe218d6308983c82a597a2fce66ac887b2a88070e59bd1f78c06755875ae",
-  "skills/release/scripts/migration-approval.py": "f906d9e55e473848cceafc0d7a17bbadb65d2e12ef3adaafd253b10e8b3f02dc",
+  "skills/release/scripts/migration-approval.py": "5caac60961bbec4c52d911937b81e3573c8b0a54e56dd5f4f10cd50c86a0f9a5",
   "skills/release/scripts/post-deploy-status.sh": "96b5099e1a85e9f438002e44ff003ff1ecac2493a3be721e26ab306bf8d73eaa",
   "skills/release/scripts/post_deploy_gate.py": "0995301434097b06d17818f048f93c4c06d6523f31c9554676f71eb76c5e6fb5",
   "skills/release/scripts/previous-release-gate.sh": "e3f7fc6c942c2cb8838d26143ad87a052781defdbdcd18608066a03b2b8b91a3",

@@ -14,8 +14,8 @@ and the `receipt` for this tree).
 
 1. **Already landed** (a re-run after an interruption) has three answers: exactly `commit` landed;
    it landed, but this check cannot prove how; or nothing landed. Fast path, after `git fetch
-   origin`: (a) `git rev-list --first-parent --parents origin/<workingBase> | awk -v c=<commit> 'NF
-   == 3 && $3 == c { print $1; exit }'` prints a two-parent merge on the base's own first-parent
+   origin`: (a) `python3 -B "${CLAUDE_PLUGIN_ROOT}/skills/merge-story/scripts/landed.py" --base
+   origin/<workingBase> --commit <commit>` prints a two-parent merge on the base's own first-parent
    line whose second parent is `commit` → `LANDED` with it; (b) else `git rev-parse
    origin/<workingBase>` printing `commit` itself → `LANDED` with `commit`; (c) else `git
    merge-base --is-ancestor <commit> origin/<workingBase>` succeeding → it landed some other way (a

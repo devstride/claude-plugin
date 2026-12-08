@@ -8,7 +8,8 @@ procedure is `${CLAUDE_PLUGIN_ROOT}/skills/release/references/merge-and-deploy.m
 
 - `release.deployApproval` null or absent → `NOT CONFIGURED`.
 - Only when the payload's `answer` carries the person's yes for THIS deploy (the merge SHA in
-  `mergeSha`), run the command with `RELEASE_COMMIT=<mergeSha>` in the environment: exit 0 is
+  `mergeSha`), run it through `${CLAUDE_PLUGIN_ROOT}/skills/run-workflow/references/long-command.md`
+  with `releaseCommit` `<mergeSha>` (each retry with `fresh: true`): exit 0 is
   approved and read back (`APPROVED`); exit 2 is "the deploy is not waiting yet": re-run it every 30
   seconds for at most 10 minutes, then `RETRY` (the runner re-issues the step as its next attempt
   and stops it at its 50th, `attempts-exhausted`); any other exit → `STOPPED <why>`, its output

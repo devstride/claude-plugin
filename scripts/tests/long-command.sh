@@ -280,6 +280,52 @@ if [ "$RC" -eq 0 ] && first | grep -q '^EXITED 0' && printf '%s' "$OUT" | grep -
   ok "(22) with a machine budget the configured command runs through the budget's heavy-check slot"
 else bad "(22) rc=$RC durations=$(cat "$XDG_CACHE_HOME/devstride-plugin/machine-budget/durations.json" 2>/dev/null) out=$OUT"; fi
 
+# (23) a release's class and commit travel in the request, never typed in front of the line: the
+#      command gets them as RELEASE_CLASS and RELEASE_COMMIT, a bad value is refused before anything
+#      runs, the release's three deploy checks run, and two commits are two runs
+python3 - "$REPO/.claude/ds-config.json" <<'PY'
+import json, sys
+c = json.load(open(sys.argv[1]))
+c["release"] = {"devDeployVerification": "echo dev-$RELEASE_COMMIT", "deployApproval": "echo approve-$RELEASE_COMMIT",
+                "deployVerification": "echo serves-$RELEASE_COMMIT-$RELEASE_CLASS", "notes": "echo not-a-check"}
+c["preShipChecks"].append({"name": "cls", "command": "echo class-$RELEASE_CLASS-$RELEASE_COMMIT"})
+json.dump(c, open(sys.argv[1], "w"))
+PY
+req cls '{"command": "echo class-$RELEASE_CLASS-$RELEASE_COMMIT", "runId": "r11", "waitSeconds": 20, "releaseClass": "light", "releaseCommit": "abc1234"}'
+run cls; C1="$RC"; O1="$OUT"
+N=0
+for c in devDeployVerification:dev deployApproval:approve deployVerification:serves; do
+  key="${c%%:*}"; word="${c##*:}"
+  cmd="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["release"][sys.argv[2]])' "$REPO/.claude/ds-config.json" "$key")"
+  req deploy "$(python3 -c 'import json,sys; print(json.dumps({"command": sys.argv[1], "runId": "r11", "waitSeconds": 20, "releaseCommit": "def5678", "releaseClass": "full"}))' "$cmd")"
+  run deploy; [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q "^$word-def5678" && N=$((N + 1))
+done
+req notes '{"command": "echo not-a-check", "waitSeconds": 5}'; run notes; NOTES="$RC"
+BADS=0
+for body in '"releaseClass": "medium"' '"releaseClass": 1' '"releaseCommit": "main"' '"releaseCommit": "ABC1234"' '"releaseCommit": "abc; rm -rf x"'; do
+  req bad "{\"command\": \"echo class-\$RELEASE_CLASS-\$RELEASE_COMMIT\", \"runId\": \"r12\", \"waitSeconds\": 5, $body}"
+  run bad; [ "$RC" -eq 2 ] && first | grep -q '^ERROR: release' && BADS=$((BADS + 1))
+done
+KEYS="$(python3 - "$H" "$REPO" <<'PY'
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("lc", sys.argv[1]); lc = importlib.util.module_from_spec(spec); spec.loader.exec_module(lc)
+one = {"command": "echo x", "runId": "r", "releaseCommit": "abc1234"}
+import hashlib
+plain = {"command": "make check", "runId": "r1", "stepId": "checks", "attempt": 1, "tree": "abc"}
+before = hashlib.sha256("\0".join([sys.argv[2], "r1", "checks", "1", "abc", "make check"]).encode()).hexdigest()[:32]
+stable = lc.key_of(plain, sys.argv[2]) == before
+sha256 = bool(lc.COMMIT.match("0123456789abcdef" * 4)) and not lc.COMMIT.match("0" * 50)
+print("differ" if stable and sha256 and lc.key_of(one, sys.argv[2]) != lc.key_of(dict(one, releaseCommit="abc1235"), sys.argv[2]) else "same")
+PY
+)"
+req cls2 '{"command": "echo class-$RELEASE_CLASS-$RELEASE_COMMIT", "runId": "r11", "waitSeconds": 20, "releaseClass": "light", "releaseCommit": "abc9999"}'
+run cls2
+if [ "$C1" -eq 0 ] && printf '%s' "$O1" | grep -q '^class-light-abc1234$' && [ "$N" = 3 ] && [ "$NOTES" -eq 2 ] && [ "$BADS" = 5 ] \
+   && [ "$KEYS" = differ ] && [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q '^class-light-abc9999$' \
+   && ! printf '%s' "$OUT" | grep -q 'recorded earlier'; then
+  ok "(23) releaseClass and releaseCommit reach the command, bad values are refused, the deploy checks run, two commits are two runs, a request without them keys as before, a 64-digit commit id is taken"
+else bad "(23) cls=$C1 deploy=$N notes=$NOTES bads=$BADS keys=$KEYS second=$RC out=$OUT first=$O1"; fi
+
 # (11) nothing is left behind: no supervisor and no command of this test still runs
 for f in "$WORK"/*.json; do python3 -B "$H" stop < "$f" >/dev/null 2>&1; done
 sleep 1

@@ -27,7 +27,8 @@ all cited, not copied.
    (`${CLAUDE_PLUGIN_ROOT}/skills/release-steps/references/release-branch.md` "Where the cut point
    is read"): the source never deploys a release branch's own commits until the sync, so a later
    round passes the first round's exit through. Without one, `<reviewedHead>`.
-4. **Wait**: run the command with `RELEASE_COMMIT` set, in the background. Exit `0` → `SERVING`.
+4. **Wait**: run it through `${CLAUDE_PLUGIN_ROOT}/skills/run-workflow/references/long-command.md`
+   with `releaseCommit` that commit; each retry with `fresh: true`. Exit `0` → `SERVING`.
    Exit `2` (not deployed yet) → again every 60 seconds, heartbeating the train claim while the
    run holds it (`${CLAUDE_PLUGIN_ROOT}/skills/release-steps/references/resume-rules.md`
    "Heartbeats") and shown as waiting through the runner's `wait`

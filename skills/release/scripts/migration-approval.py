@@ -27,7 +27,7 @@ script asks the release's question about any head against any base, earlier.
       exit 2  one or more migrations have no approval for their content
       exit 1  the question could not be answered (a ref that is not a commit here, unreadable
               config or approvals); wherever a merge would follow, treat it as unapproved
-  entry --head <ref> --path <file> --item I##### --unit <unit> --asked <ISO time> [--approved <ISO time>]
+  entry --head <ref> --path <file> --item I##### --unit <unit> --asked <ISO time> [--approved <ISO time>] [--write]
       What an approval records, built, never typed. stdout, one JSON object:
         {"entry": {"blob", "path", "item", "approved"},      (for approvedMigrations)
          "subject": "chore(release): approve migration <path> [I#####]",
@@ -38,6 +38,10 @@ script asks the release's question about any head against any base, earlier.
       (`git log --format='%(trailers:key=Migration-Approval-Unit,valueonly)'`).
       exit 2 with one `migration-approval:` line when the file is not a plain file at <head> or an
       argument is malformed.
+      `--write` also adds the entry to `release.fullRelease.approvedMigrations` in the checkout's
+      `.claude/ds-config.json`, as text: every other byte of the file stays as it was (a JSON
+      reload would rewrite it), and an entry already there for that path and content is not added
+      twice. exit 1 with one `migration-approval:` line when the file or that key is not there.
 """
 import argparse
 import datetime
@@ -271,6 +275,148 @@ def entry(a):
     }
 
 
+def _string_end(text, at):
+    """The index just past the JSON string that starts at `at`."""
+    at += 1
+    while text[at] != '"':
+        at += 2 if text[at] == "\\" else 1
+    return at + 1
+
+
+def _skip(text, at):
+    while text[at] in " \t\r\n":
+        at += 1
+    return at
+
+
+def locate(text, path):
+    """(start, end) of the value at `path` (a tuple of object keys) in a JSON text: `text[start]` is
+    its first character and `text[end - 1]` its last. Strings are read whole, so a key named inside
+    a note is never taken for the key itself. None when there is no such value."""
+    found = []
+
+    def value(at, here):
+        at = _skip(text, at)
+        start, ch = at, text[at]
+        if ch == "{":
+            at = _skip(text, at + 1)
+            while text[at] != "}":
+                key_end = _string_end(text, at)
+                key = json.loads(text[at:key_end])
+                at = _skip(text, key_end) + 1  # the colon
+                at = _skip(text, value(at, here + (key,)))
+                at = _skip(text, at + 1) if text[at] == "," else at
+            at += 1
+        elif ch == "[":
+            at = _skip(text, at + 1)
+            while text[at] != "]":
+                at = _skip(text, value(at, here + (None,)))
+                at = _skip(text, at + 1) if text[at] == "," else at
+            at += 1
+        elif ch == '"':
+            at = _string_end(text, at)
+        else:
+            while at < len(text) and text[at] not in ",]} \t\r\n":
+                at += 1
+        if here == path:
+            found.append((start, at))
+        return at
+
+    try:
+        value(0, ())
+    except (IndexError, ValueError):
+        return None
+    return found[0] if found else None
+
+
+def _indent(text, at):
+    """The white space a line opens with, for the line `at` is on."""
+    line = text.rfind("\n", 0, at) + 1
+    return text[line:at][:len(text[line:at]) - len(text[line:at].lstrip(" \t"))]
+
+
+APPROVALS = ("release", "fullRelease", "approvedMigrations")
+
+
+def write_entry(record):
+    """Add `record` to the checkout's approvedMigrations, as text. The path written."""
+    done = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True)
+    if done.returncode != 0 or not done.stdout.strip():
+        raise LookupError("not inside a git checkout")
+    path = os.path.join(done.stdout.strip(), ".claude", "ds-config.json")
+    try:
+        with open(path, encoding="utf-8", newline="") as handle:
+            text = handle.read()
+        approvals = json.loads(text)
+        for key in APPROVALS[:-1]:
+            approvals = approvals[key]
+    except (OSError, ValueError) as error:
+        raise LookupError("%s cannot be read: %s" % (path, error))
+    except (KeyError, TypeError):
+        raise LookupError("%s has no release.fullRelease object" % path)
+    if not isinstance(approvals, dict):
+        raise LookupError("release.fullRelease in %s is not an object" % path)
+    if APPROVALS[-1] not in approvals:
+        return _first_list(path, text, record)
+    approvals = approvals[APPROVALS[-1]]
+    if not isinstance(approvals, list):
+        raise LookupError("release.fullRelease.approvedMigrations in %s is not a list" % path)
+    if any(isinstance(e, dict) and e.get("blob") == record["blob"] and e.get("path") == record["path"] for e in approvals):
+        return path
+    span = locate(text, APPROVALS)
+    if span is None:
+        raise LookupError("release.fullRelease.approvedMigrations could not be found in %s" % path)
+    start, end = span
+    newline = "\r\n" if "\r\n" in text else "\n"
+    if approvals:
+        tail = end - 1  # the closing bracket; the entry goes after the last one, before any white space
+        while text[tail - 1] in " \t\r\n":
+            tail -= 1
+        inner = text[start + 1:tail]
+        first = start + 1 + (len(inner) - len(inner.lstrip(" \t\r\n")))
+        pad = _indent(text, first)
+        body = json.dumps(record, indent=2, ensure_ascii=False).replace("\n", newline + pad)
+        text = text[:tail] + "," + newline + pad + body + text[tail:]
+    else:
+        outer = _indent(text, start)
+        pad = outer + "  "
+        body = json.dumps(record, indent=2, ensure_ascii=False).replace("\n", newline + pad)
+        text = text[:start] + "[" + newline + pad + body + newline + outer + "]" + text[end:]
+    return _replace(path, text)
+
+
+def _first_list(path, text, record):
+    """A fullRelease with no approvedMigrations yet: the list goes in as its first key, holding
+    `record`, every other byte as it was."""
+    span = locate(text, APPROVALS[:-1])
+    if span is None or text[span[0]] != "{":
+        raise LookupError("release.fullRelease could not be found in %s" % path)
+    start, end = span
+    newline = "\r\n" if "\r\n" in text else "\n"
+    inner = text[start + 1:end - 1]
+    if inner.strip(" \t\r\n"):
+        first = start + 1 + (len(inner) - len(inner.lstrip(" \t\r\n")))
+        pad, close, rest = _indent(text, first), ",", text[start + 1:]
+        if text[start + 1:first].strip(" \t") == "":  # the first key shares the brace's line
+            rest = " " + text[first:]
+    else:
+        pad, close, rest = _indent(text, start) + "  ", newline + _indent(text, start), text[end - 1:]
+    body = json.dumps(record, indent=2, ensure_ascii=False).replace("\n", newline + pad + "  ")
+    text = (text[:start + 1] + newline + pad + '"approvedMigrations": [' + newline + pad + "  " + body
+            + newline + pad + "]" + close + rest)
+    return _replace(path, text)
+
+
+def _replace(path, text):
+    json.loads(text)  # never leave a file that does not read
+    temporary = path + ".%d.tmp" % os.getpid()
+    with open(temporary, "w", encoding="utf-8", newline="") as handle:
+        handle.write(text)
+    os.chmod(temporary, os.stat(path).st_mode & 0o777)
+    os.replace(temporary, path)
+    return path
+
+
 class Parser(argparse.ArgumentParser):
     def error(self, message):
         sys.stderr.write("migration-approval: %s\n" % message)
@@ -290,6 +436,7 @@ def main(argv):
     for name in ("--head", "--path", "--item", "--unit", "--asked"):
         e.add_argument(name, required=True)
     e.add_argument("--approved")
+    e.add_argument("--write", action="store_true")
     a = parser.parse_args(argv[1:])
     if a.verb == "check":
         try:
@@ -301,10 +448,17 @@ def main(argv):
         return 0 if answer["approved"] else 2
     if a.verb == "entry":
         try:
-            print(json.dumps(entry(a)))
+            built = entry(a)
         except ValueError as why:
             sys.stderr.write("migration-approval: %s\n" % why)
             return 2
+        if a.write:
+            try:
+                write_entry(built["entry"])
+            except LookupError as why:
+                sys.stderr.write("migration-approval: %s\n" % why)
+                return 1
+        print(json.dumps(built))
         return 0
     parser.error("usage: migration-approval.py check|entry …")
 

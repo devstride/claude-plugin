@@ -44,8 +44,8 @@ nothing. `--skip` on `pr` or `train` → refuse; on `release` the entry does not
 <name> — the owner's explicit skip, recorded`: only on the owner's words, never assumed. Run the
 rest **sequentially, in array order** (no dedup, no short-circuit), each through
 `${CLAUDE_PLUGIN_ROOT}/skills/run-workflow/references/long-command.md` (a foreground kill looks
-like a clean pass), `timeoutNote` first. `pr`: after `verify.test`. `release`: this head's
-`RELEASE_CLASS` leads it.
+like a clean pass), `timeoutNote` first. `pr`: after `verify.test`. `release`: `releaseClass` is
+this head's class.
 
 - All green → `PASS (<n> ran, <k> waived)`. **Any entry red, unresolvable or dead without a
   result → `FAIL` naming EVERY failed entry**, with its failing specs: a block (fixed → resume with

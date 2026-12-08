@@ -15,8 +15,10 @@ python3 -B "${CLAUDE_PLUGIN_ROOT}/skills/run-workflow/scripts/long_command.py" r
 
 The request: `command` (the shell line exactly as the repository's config names it), `runId`,
 `stepId`, `attempt` (the step's own), `tree` (the commit or tree being checked, so a later change
-runs again), and optionally `deadlineSeconds` (the whole run's limit, default three hours) and
-`fresh: true` (run again a command whose result you already have; safe to leave in the file).
+runs again), and optionally `deadlineSeconds` (the whole run's limit, default three hours),
+`fresh: true` (run again a command whose result you already have; safe to leave in the file),
+`releaseClass` (`light` or `full`) and `releaseCommit` (a commit id), which the command gets as
+`RELEASE_CLASS` and `RELEASE_COMMIT`.
 
 The first line is the verdict:
 
@@ -32,17 +34,21 @@ with the same file, `lines` up to 2000; the log's own folder is not one to read 
 Rules, with no exception:
 
 - **Never write a wait of your own**: no loop, no `sleep`, no search of the process list, no
-  `tail -f`. A search by a command's text matches the searcher itself and never ends.
+  `tail -f`. A search by a command's text matches the searcher itself and never ends. (A step
+  that retries a check which has ENDED, on an interval it names, such as a deploy check, waits
+  between tries as it says, each try with `fresh: true`.)
 - **Never start the command any other way**, and never a second time: the same request attaches.
 - **Never return while the answer is `RUNNING`.** If the shell tool moves the call to the
   background, its notice comes within two minutes: read that call's answer, and run the line again
   only if it was `RUNNING`. To give up, stop it
   first: `… long_command.py stop < <file>` with the same file. A command nobody has waited on for
   twenty minutes is stopped by itself, so a session that ended leaves nothing running for long.
-- An environment variable the command needs (`RELEASE_CLASS=full`) goes in front of the
-  `python3 … run` line, never inside `command`.
-- It runs only a command the config names as a check (`verify.*`, `preShipChecks[].command`). A
-  short command, or one the config does not name, runs directly.
+- A release's class and commit go in the request, as `releaseClass` and `releaseCommit`. Never put
+  a variable in front of the line: no allow rule matches past it, so a session nobody watches
+  would stop there.
+- It runs only a command the config names as a check (`verify.*`, `preShipChecks[].command`) or a
+  release deploy check (`release.devDeployVerification`, `release.deployApproval`,
+  `release.deployVerification`). A short command, or one the config does not name, runs directly.
 
 ## Cited by
 

@@ -68,9 +68,10 @@ Then `production-merge` runs the `MERGE` line of `merge-gate.py <n> <reviewedHea
   `pending` post-deploy status on the merge commit at once, and hand the tower back as soon as the
   deploy is confirmed (`clearance.md`).
 - **Approve**: `release.deployApproval` set (an adopted merged release too) → the owner's yes
-  approves the deploy: run it with `RELEASE_COMMIT=<merge sha>`; 0 = approved and read back, 2 =
+  approves the deploy: run it through `${CLAUDE_PLUGIN_ROOT}/skills/run-workflow/references/long-command.md`
+  with `releaseCommit` `<merge sha>`; 0 = approved and read back, 2 =
   retry (bounded), else STOP; never send the owner to approve.
-- **Deploy**: `release.deployVerification` set → run it with `RELEASE_COMMIT=<merge sha>`; exit 0
+- **Deploy**: `release.deployVerification` set → run it the same way, with `releaseCommit` `<merge sha>`; exit 0
   confirms; non-zero → retry on an interval suited to the deploy; still failing → report it
   unconfirmed and STOP (no `update-docs` to `write-release-notes`). Confirmed → the documentation
   (`update-docs`, `sync-knowledge-base`) publishes next, before the post-deploy health check,

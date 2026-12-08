@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "release-merge-and-deploy",
-  "version": 3,
+  "version": 4,
   "name": "Release (clearance for merge and deploy)",
   "startsWhen": "on-demand",
   "endsBy": null,
@@ -10,7 +10,7 @@
     "tags": [],
     "repositories": []
   },
-  "minPluginVersion": "4.8.0",
+  "minPluginVersion": "7.2.0",
   "phases": [
     {
       "id": "start",
@@ -1177,6 +1177,7 @@
       "Bash(git symbolic-ref *)",
       "Bash(git merge-tree *)",
       "Bash(gh auth status)",
+      "Bash(gh auth status *)",
       "Bash(gh repo view *)",
       "Bash(gh pr list *)",
       "Bash(gh pr view *)",
@@ -1186,6 +1187,9 @@
       "Bash(gh pr ready *)",
       "Bash(gh pr comment *)",
       "Bash(gh pr merge *)",
+      "Bash(gh pr checkout *)",
+      "Bash(gh pr close *)",
+      "Bash(gh pr reopen *)",
       "Bash(gh run list *)",
       "Bash(gh run view *)",
       "Bash(gh run watch *)",
@@ -1253,7 +1257,16 @@
       "mcp__plugin_devstride_devstride__create_item",
       "mcp__devstride__create_item",
       "mcp__plugin_devstride_devstride__whoami",
-      "mcp__devstride__whoami"
+      "mcp__devstride__whoami",
+      "Read(~/.cache/devstride/release-clearance/**)",
+      "mcp__plugin_devstride_devstride__resolve_label",
+      "mcp__devstride__resolve_label",
+      "mcp__plugin_devstride_devstride__resolve_user",
+      "mcp__devstride__resolve_user",
+      "mcp__plugin_devstride_devstride__get_work_type_hierarchy",
+      "mcp__devstride__get_work_type_hierarchy",
+      "mcp__plugin_devstride_devstride__archive_item",
+      "mcp__devstride__archive_item"
     ],
     "maxTurns": 1500,
     "maxBudgetUsd": 150,

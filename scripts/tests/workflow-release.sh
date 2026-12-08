@@ -119,8 +119,8 @@ check("(7) one minPluginVersion, from the source, for all six", versions, {sourc
 own = dict((i, json.load(open(os.path.join(root, "workflows", i + ".json"), encoding="utf-8"))["version"]) for i in PINNED)
 check("(7b) a definition's version is its own when the source names one, else the source's", own,
       dict((i, source["definitions"][i].get("version", source["version"])) for i in PINNED))
-check("(7c) the three full releases are at version 3, the partial entries at the source's",
-      [own[i] for i in PINNED], [3, 3, 3, source["version"], source["version"], source["version"]])
+check("(7c) the three full releases are at version 4, the partial entries at the source's",
+      [own[i] for i in PINNED], [4, 4, 4, source["version"], source["version"], source["version"]])
 
 # a hand edit of a generated file fails --check, naming the file
 copy = os.path.join(tmp, "copy")
@@ -301,7 +301,7 @@ MOVED = {  # how the old sentence began: [(the new words carrying its rule, thei
     "The deploy then runs on its own": [("say it is in flight; never trigger or gate it here.", R + "production-merge.md"), ("Only when the payload's `answer` carries the person's yes for THIS deploy", HA)],
     "Nothing runs before the merge is confirmed": [("nothing public is written about a release whose deploy is in question", R + "release-docs.md")],
     "**One session runs 5a–6 in order, one step at a time**": [("**One session runs the release in order, one step at a time**: never resume, re-invoke or message a release session that may still be running so that a second copy starts", E)],
-    "**Merge, approve, deploy**": [("`deploy-approval@1` step, shared by every workflow that merges to production.", HA), ("`release.deployVerification` set → run it with `RELEASE_COMMIT=<mergeSha>`", HC)],
+    "**Merge, approve, deploy**": [("`deploy-approval@1` step, shared by every workflow that merges to production.", HA), ("`release.deployVerification` set → run it with `releaseCommit` `<mergeSha>`", HC)],
     "Unconfirmed → report it and STOP": [("retry every 60 seconds for up to 45 minutes, then `UNCONFIRMED`.", HC)],
     "`merge-and-deploy`: before it; per `clearance.md`): call **`post-deploy check`**": [("Read `release.postDeployCheckSkill`.", PD)],
     "`FAIL` → STOP: surface the evidence": [("never proceed to `sync-production` (default scope), `write-release-notes` or `release-recap` on your own; docs never wait on it.", E), ("surface the evidence and ask for a rollback decision;", E)],

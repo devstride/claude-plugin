@@ -32,8 +32,8 @@ name, a mode word, and a fenced JSON payload. `null` or absent means not configu
 - **Where it goes:** the class and reason print in the delta summary before the cut. Because a
   merge, a review fix or a hotfix can change the delta after that, `classify-at-pre-ship` runs
   `classify-release` AGAIN at the head `pre-ship-release` tests, immediately before `pre-ship
-  release run`; that class is the one exported to every pre-ship command as
-  `RELEASE_CLASS=light|full` and the one the `go-ahead` recap reports.
+  release run`; that class is the one every pre-ship command gets as `RELEASE_CLASS` (`light` or
+  `full`, the long-command request's `releaseClass`) and the one the `go-ahead` recap reports.
 
 ## `release.preMergeSkill` — anything production needs before the merge
 

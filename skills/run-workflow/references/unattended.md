@@ -13,8 +13,12 @@ person rather than left waiting at a prompt nobody can see.
 ```
 python3 -B "${CLAUDE_PLUGIN_ROOT}/skills/run-workflow/scripts/unattended.py" run --workflow <id> --item <item> [--cwd <dir>] [--session-id <uuid>] [--plugin-dir <dir>]
 python3 -B "${CLAUDE_PLUGIN_ROOT}/skills/run-workflow/scripts/unattended.py" run --workflow release [--cwd <dir>] [--session-id <uuid>] [--plugin-dir <dir>]
+python3 -B "${CLAUDE_PLUGIN_ROOT}/skills/run-workflow/scripts/unattended.py" rules --workflow <id> [--cwd <dir>]
 python3 -B "${CLAUDE_PLUGIN_ROOT}/skills/run-workflow/scripts/unattended.py" probe [--only <control>,<control>]
 ```
+
+`rules` prints, as one JSON object, the `allowedTools` and `deniedTools` a launch of the built-in
+workflow in that folder would hand Claude Code; it starts nothing and needs no key.
 
 It reads nothing from its input, so a scheduled job runs it unchanged. It needs Claude Code 2.1.259
 or later (the first that refuses every prompt with `--permission-prompts none`).
@@ -55,10 +59,18 @@ widens what a later session may do, because a run's state holds whatever definit
 was handed: the block just chosen governs, and `workflow` says so (`pinned` `looser` or `no-block`,
 with the run's `runId`).
 
-The machine's own Claude Code settings still apply to the session, as they do to any session a
-person starts there: an allow rule in them allows that tool too. A repository's own allow rules
-(its `.claude/settings.json`) apply only once that folder has been trusted in Claude Code; until a
-person has opened Claude Code there once and accepted, a headless session ignores them.
+The machine's own Claude Code settings still apply, as to any session a person starts there. A
+repository's own commands, which no workflow can name, go in its `unattended.allowedTools` list in
+`.claude/ds-config.json` (allow rules of the same shape as a block's, at most 200): every unattended
+session gets them beside the workflow's rules and the launcher's own (the plugin's folder, its
+scripts run by their own path, `sleep`, a push notification). Unlike `.claude/settings.json` they
+need no workspace trust and never allow anything in a session a person runs. The deny floor wins
+over all of them; a faulty entry refuses the launch (`bad-unattended-block`, naming
+`.claude/ds-config.json unattended.allowedTools[<n>]`). A Markdown file in the checkout's
+`.claude/` (the lessons file) or under its `skills/` or `rules/` is written with
+`skills/build-item/scripts/claude_store.py`, which writes nothing else there, in any letter case
+(settings, the config, `hooks/`, agents, commands and scripts stay a person's), and refuses a
+Markdown file whose opening block grants tools, hooks, a permission mode or servers.
 
 The text appended to the session's system prompt says nobody is there, to start nothing beyond the
 item, which rules it was given and how to keep to them (a script by its full path, one command at a
@@ -81,7 +93,8 @@ Exit 2, one line on standard error `unattended: <code>: <message>`, and nothing 
 - `no-claude`, `claude-too-old`;
 - `cannot-report` — the session would not show its live status, the run's history is switched off,
   or the machine holds no key it could be sent with: a run nobody can see is never started;
-- `no-unattended-block`, `bad-unattended-block` (naming the first faulty path).
+- `no-unattended-block`, `bad-unattended-block` (naming the first faulty path, the repository's own
+  list's included).
 
 ## What it prints
 
@@ -183,10 +196,14 @@ shortest start that is unique for its command. It refuses:
   settings (`--list`, `-l`, `list`, `get`, `--get-regexp`, `--get-all`, `--get-urlmatch`), the
   settings file opened in an editor (`--edit`, `-e`, `edit`), and `git credential`: Claude Code lets a session read git settings without asking, whatever its list
   says, so only a deny rule keeps these from it;
+- **the GitHub sign-in's token printed** (`gh auth token`, `gh auth status` with `--show-token`,
+  or `-t` alone or after `-a`), and **a local file sent to GitHub** through `gh api` (`--input`, a field read
+  from `=@<file>`);
 - **a script outside the plugin's folders**: `python3`, `python`, `bash` or `sh` with a `/../` path,
-  a second unattended session (the launcher or its session module by name, any command that names
-  `DEVSTRIDE_UNATTENDED`; and the launcher refuses to start inside such a session, `nested`), the
-  plugin's machine and update tools by name, and `claude` itself;
+  or a plugin script run by its own path through `/../` or from above the plugin's folder, a second unattended session (the launcher or its session module by name or by its own
+  path, the unattended marker set or cleared, while a command that only names it runs; and the
+  launcher refuses to start inside such a session, `nested`), the plugin's machine, update, drill
+  token and maintainer `scripts/` tools, by name or by path, and `claude` itself;
 - **an edit or write of Claude Code's settings**: the checkout's `.claude/` folder (where
   `.claude/ds-config.json` names the commands the plugin's hooks run) and the person's
   `~/.claude/`, and of the plugin's own files, unless the plugin is the one being built in that
@@ -201,7 +218,8 @@ allowed commands themselves do (a push to a branch the session may push, deletin
 which Build does to its own story branch once it lands and Release to its release branch, a merge,
 a commit of whatever the item's text asks for, and the repository's own checks, which run as its
 configuration names them); short options run together (`-fu`, or `-qx` for a rebase's `-x`, which
-is why Build allows no rebase: a rebase it needs goes to a person) after an allowed prefix; a script
+is why Build allows no rebase command: its one rebase, a one-off moved off the train, is
+`train_move.py`'s) after an allowed prefix; a script
 named through a shell wildcard; a git setting named in capitals (`HTTP.extraheader`); a token
 written into the origin's own address, which Build reads;
 and anything the repository's or the machine's own settings allow beyond the floor. A protected
@@ -210,35 +228,43 @@ sample of each kind for real (below); the launcher's own tests check that every 
 
 ## Build's block
 
-Build (version 4) allows file edits and writes, skills and subagents; reading the plugin's own
+Build (version 5) allows file edits and writes, skills and subagents; reading the plugin's own
 folder (`Read(/${CLAUDE_PLUGIN_ROOT}/**)`: two slashes make a rule's path absolute, and a session
 may already read its working folder); the git commands the loop
 uses, each by name (status, diff, log, show, the ref readers, branch, checkout, switch, add,
 commit, merge, the object readers, `worktree list`, the user's name and e-mail, a
 bare `pull` or `pull --ff-only`, or `pull --ff-only origin …`); a fetch from `origin` only (or a bare `fetch`, which reads the
 branch's own remote); a push only to `origin` (`git push origin …`, with `-u` or `--set-upstream`
-before it, or a bare `git push` or `git push --force-with-lease`, which push to the branch's own
-remote); the remotes and git settings read but
+before it, a bare `git push` or `git push --force-with-lease`, which push to the branch's own
+remote, or `git push --force-with-lease origin …`, a push again after a pre-push hook amended the
+commit); the GitHub commands its pull-request path uses (its sign-in, the repository, listing,
+reading, creating, editing, commenting on, marking ready, checking out and merging pull requests and
+reading their checks, reading and re-running workflow runs, and `gh api`); the remotes and git settings read but
 never changed (`git remote -v`, `get-url origin`, `show origin`, `config --get` of the user, the
 origin's address and a branch's settings), except a branch's upstream set to `origin`; the plugin's
 own scripts run with `python3`, `bash` or `sh` from its `skills/*/scripts/` and `hooks/` folders;
 and the DevStride tools the loop calls, under both names the connection
 goes by (the plugin's and a project's own), the read-only `whoami`, `resolve_user` (a published-data
-owner's notice) and `get_agent_skill` (a team library step) among them. Limits: 1000 turns,
+owner's notice), `get_agent_skill` (a team library step), `record_as_built_change` and
+`resolve_label` (a needs-you notice) among them. Limits: 1000 turns,
 $100 and 480 minutes, on `opus` at `high` effort (the loop's own default; a lighter model kept
-reaching for commands outside its list). A repository whose own checks or commands go beyond that list allows them in
-its own Claude Code settings or in its organization's workflow.
+reaching for commands outside its list). A repository whose own checks or commands go beyond that
+list names them in its `unattended.allowedTools`, or in its organization's workflow.
 
 ## Release's block
 
-Release (version 2) is what the release backstop's clock starts
+Release (version 4) is what the release backstop's clock starts
 (`${CLAUDE_PLUGIN_ROOT}/skills/release/references/backstop.md`, "Who runs it"). Every full release
 definition opens through `/devstride:release`, so this one block governs whichever the repository's
 `release.clearance.scope` picks. It allows Build version 3's list without `git rebase --onto` (a release
 merges and never rebases), plus `git merge-tree` and the GitHub commands a release uses, each by
 name: reading the repository and its sign-in; listing, reading, creating, editing, commenting on,
-marking ready and merging pull requests and reading their checks; listing, reading, watching and
-re-running workflow runs, and starting a workflow; and `gh api`. Limits: 1500 turns, $150 and 600
+marking ready, merging, checking out, closing and reopening pull requests and reading their checks;
+listing, reading, watching and re-running workflow runs, and starting a workflow; and `gh api`;
+reading its own clearance record (`~/.cache/devstride/release-clearance/`); and the DevStride
+lookups a notice and a deferred container's close need (`resolve_label`, `resolve_user`,
+`get_work_type_hierarchy`, `archive_item`). Limits: 1500 turns, $150 and 600
 minutes, on `opus` at `high` effort. A repository's own release commands (its release
-classification, pre-ship checks, documentation and post-deploy hooks) are allowed in its own
-Claude Code settings; whatever neither allows hands the release back to a person.
+classification, documentation and post-deploy hooks) go in its `unattended.allowedTools`; its
+pre-ship and deploy checks run through the long-command runner, which every list allows. Whatever
+none allows hands the release back to a person.

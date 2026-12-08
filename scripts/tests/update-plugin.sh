@@ -801,6 +801,9 @@ for mode, path in files:
         continue
     if path == "skills/update/scripts/update-plugin.py":
         text = re.sub(r"INERT_FILES = frozenset\((.|\n)*?\)\nINERT_DIRS = \([^)]*\)", "", text)
+    if path == "skills/run-workflow/scripts/unattended.py":
+        # the launcher's deny floor names the maintainer folder only to refuse running it; nothing reads it
+        text = re.sub(r"DENY_PLUGIN_PATHS = \([^)]*\)", "", text)
     code = path.endswith((".sh", ".py", ".json"))
     for n, ln in enumerate(text.splitlines(), 1):
         if rooted.search(ln) or (code and (quoted.search(ln) or traversal.search(ln)

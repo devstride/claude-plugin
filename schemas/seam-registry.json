@@ -2684,6 +2684,18 @@
       "default": true,
       "description": "the session-start hook may replace the committed launcher",
       "since": "pre-registry"
+    },
+    {
+      "key": "unattended",
+      "type": "object",
+      "description": "what every session the plugin starts with nobody at the terminal may also run",
+      "since": "7.2.0"
+    },
+    {
+      "key": "unattended.allowedTools",
+      "type": "string[]",
+      "description": "the repository's own allow rules (its own commands and tools, in Claude Code's allow-rule shape) for every session the plugin starts with nobody at the terminal, beside the workflow's; the launcher's deny floor still wins over them",
+      "since": "7.2.0"
     }
   ]
 }

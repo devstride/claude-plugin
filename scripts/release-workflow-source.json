@@ -1,7 +1,7 @@
 {
   "_readme": "Hand-edited source of the six built-in release workflow definitions. Run python3 scripts/build-release-workflows.py --write after editing; never edit workflows/release*.json by hand.",
   "schema": 1,
-  "minPluginVersion": "4.8.0",
+  "minPluginVersion": "7.2.0",
   "version": 2,
   "phaseNames": {
     "start": "Claim and orient",
@@ -424,7 +424,7 @@
   "definitions": {
     "release": {
       "name": "Release",
-      "version": 3,
+      "version": 4,
       "phases": [
         {
           "id": "start",
@@ -511,7 +511,7 @@
     },
     "release-cut-to-deploy": {
       "name": "Release (clearance from cut to deploy)",
-      "version": 3,
+      "version": 4,
       "phases": [
         {
           "id": "start",
@@ -602,7 +602,7 @@
     },
     "release-merge-and-deploy": {
       "name": "Release (clearance for merge and deploy)",
-      "version": 3,
+      "version": 4,
       "phases": [
         {
           "id": "start",
@@ -828,6 +828,7 @@
       "Bash(git symbolic-ref *)",
       "Bash(git merge-tree *)",
       "Bash(gh auth status)",
+      "Bash(gh auth status *)",
       "Bash(gh repo view *)",
       "Bash(gh pr list *)",
       "Bash(gh pr view *)",
@@ -837,6 +838,9 @@
       "Bash(gh pr ready *)",
       "Bash(gh pr comment *)",
       "Bash(gh pr merge *)",
+      "Bash(gh pr checkout *)",
+      "Bash(gh pr close *)",
+      "Bash(gh pr reopen *)",
       "Bash(gh run list *)",
       "Bash(gh run view *)",
       "Bash(gh run watch *)",
@@ -904,7 +908,16 @@
       "mcp__plugin_devstride_devstride__create_item",
       "mcp__devstride__create_item",
       "mcp__plugin_devstride_devstride__whoami",
-      "mcp__devstride__whoami"
+      "mcp__devstride__whoami",
+      "Read(~/.cache/devstride/release-clearance/**)",
+      "mcp__plugin_devstride_devstride__resolve_label",
+      "mcp__devstride__resolve_label",
+      "mcp__plugin_devstride_devstride__resolve_user",
+      "mcp__devstride__resolve_user",
+      "mcp__plugin_devstride_devstride__get_work_type_hierarchy",
+      "mcp__devstride__get_work_type_hierarchy",
+      "mcp__plugin_devstride_devstride__archive_item",
+      "mcp__devstride__archive_item"
     ],
     "maxTurns": 1500,
     "maxBudgetUsd": 150,

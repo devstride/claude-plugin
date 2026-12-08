@@ -35,15 +35,12 @@ which its The run section handles itself. Read in full before acting on any othe
   migration): never on a protected or merge-only head (`protectedBranches`, an epic or plan
   integration branch, the train:
   `${CLAUDE_PLUGIN_ROOT}/skills/release/references/branch-patterns.md`, "Protected and merge-only
-  heads") → a person. Move the story branch by name off the train and push that one ref with an
-  explicit lease, in ONE shell call, because the lease reads a value that same call records:
-  `git fetch origin && pushed=$(git rev-parse --verify --quiet refs/remotes/origin/<branch>) && git
-  rebase --onto origin/<baseBranch> origin/<train> <branch> && git push
-  --force-with-lease=refs/heads/<branch>:$pushed origin refs/heads/<branch>:refs/heads/<branch>`.
-  A branch never pushed (that `rev-parse` prints nothing, so the call stops before the rebase) →
-  `git rebase --onto origin/<baseBranch> origin/<train> <branch> && git push origin
-  refs/heads/<branch>:refs/heads/<branch>`: a plain first push, no lease. Either way its receipt
-  is void. Then `start` again with `replace`, the base branch as working base, route
+  heads") → a person. Move the story branch by name off the train and push that one ref with
+  `python3 -B "${CLAUDE_PLUGIN_ROOT}/skills/build-item/scripts/train_move.py" --branch <branch>
+  --base <baseBranch> --train <train>`: it rebases the story's own commits onto the base and pushes
+  with an explicit lease on the tip it read (a plain first push for a branch never pushed), and
+  refuses a protected or merge-only head. `MOVED` → its receipt is void; `CONFLICT` (the rebase was
+  aborted) or `ERROR` → a person. Then `start` again with `replace`, the base branch as working base, route
   `develop-pr` and `reviewMoment` `pr-boundary`. The new run's branch step answers `EXISTS` on it
   and its build step finds the story already built (`ultracode-build`, "Already built"), so the
   risk check, the local checks and the pull-request review run on the moved branch.

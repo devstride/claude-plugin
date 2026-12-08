@@ -7,14 +7,14 @@ version marked *shipped unused* was published as data before any released plugin
 
 ## Contents
 
-- [Build (`build`)](#build-build): version 4
+- [Build (`build`)](#build-build): version 5
 - [Hotfix (`hotfix`)](#hotfix-hotfix): version 1
 - [Plan (`plan`)](#plan-plan): version 1
 - [Rebalance (`rebalance`)](#rebalance-rebalance): version 1
-- [Release (`release`)](#release-release): version 3
-- [Release (clearance from cut to deploy) (`release-cut-to-deploy`)](#release-clearance-from-cut-to-deploy-release-cut-to-deploy): version 3
+- [Release (`release`)](#release-release): version 4
+- [Release (clearance from cut to deploy) (`release-cut-to-deploy`)](#release-clearance-from-cut-to-deploy-release-cut-to-deploy): version 4
 - [Release: documentation only (`release-docs`)](#release-documentation-only-release-docs): version 2
-- [Release (clearance for merge and deploy) (`release-merge-and-deploy`)](#release-clearance-for-merge-and-deploy-release-merge-and-deploy): version 3
+- [Release (clearance for merge and deploy) (`release-merge-and-deploy`)](#release-clearance-for-merge-and-deploy-release-merge-and-deploy): version 4
 - [Release: release notes only (`release-notes`)](#release-release-notes-only-release-notes): version 2
 - [Release: post-deploy only (`release-post-deploy`)](#release-post-deploy-only-release-post-deploy): version 2
 - [Step contracts](#step-contracts): 104 contracts
@@ -29,10 +29,11 @@ version marked *shipped unused* was published as data before any released plugin
 
 ## Build (`build`)
 
-Current version **4**, minimum plugin version **4.8.0**, 4 row(s) recorded.
+Current version **5**, minimum plugin version **4.8.0**, 5 row(s) recorded.
 
 | Version | Plugin release | Date | Steps changed | Note |
 | --- | --- | --- | --- | --- |
+| 5 | 7.2.0 | 2026-12-08 | none | A session with nobody at the terminal finishes the whole story, and may run the commands the repository lists for it. |
 | 4 | 6.13.0 | 2026-12-07 | none | A session with nobody at the terminal can only do what its Build needs. |
 | 3 | 5.6.0 | 2026-12-01 | none | A workflow definition may carry an `unattended` block. |
 | 2 | 4.3.0 | 2026-11-19 | added `capture`, `review`; removed `file-findings`, `pull-request-review`, `review-local`, `select`; contract changed: `claim` (claim-item@1 → claim@1), `complete` (complete-item@1 → complete@1), `start` (start-item@1 → start@1) | The Build loop now runs from this list: eleven steps, each its own step skill, and a stopped run resumes at the exact step it stopped on. |
@@ -64,10 +65,11 @@ Current version **1**, minimum plugin version **4.8.0**, 1 row(s) recorded.
 
 ## Release (`release`)
 
-Current version **3**, minimum plugin version **4.8.0**, 4 row(s) recorded.
+Current version **4**, minimum plugin version **4.8.0**, 5 row(s) recorded.
 
 | Version | Plugin release | Date | Steps changed | Note |
 | --- | --- | --- | --- | --- |
+| 4 | 7.2.0 | 2026-12-08 | none | A release with nobody at the terminal runs its checks and deploy steps to the end. |
 | 3 | 6.7.0 | 2026-12-05 | none | A release publishes its documentation as soon as the deploy is confirmed, before the health check. |
 | 2 | 6.5.0 | 2026-12-05 | none | Version 2, first shipped in 6.5.0. |
 | 1 | 4.12.0 | 2026-11-25 | none | `/devstride:release` now runs the Release workflow one step at a time. |
@@ -75,10 +77,11 @@ Current version **3**, minimum plugin version **4.8.0**, 4 row(s) recorded.
 
 ## Release (clearance from cut to deploy) (`release-cut-to-deploy`)
 
-Current version **3**, minimum plugin version **4.8.0**, 5 row(s) recorded.
+Current version **4**, minimum plugin version **4.8.0**, 6 row(s) recorded.
 
 | Version | Plugin release | Date | Steps changed | Note |
 | --- | --- | --- | --- | --- |
+| 4 | 7.2.0 | 2026-12-08 | none | A release with nobody at the terminal runs its checks and deploy steps to the end. |
 | 3 | 6.7.0 | 2026-12-05 | none | A release publishes its documentation as soon as the deploy is confirmed, before the health check. |
 | 2 | 6.5.0 | 2026-12-05 | none | Version 2, first shipped in 6.5.0. |
 | 1 | 4.12.0 | 2026-11-25 | none | `/devstride:release` now runs the Release workflow one step at a time. |
@@ -97,10 +100,11 @@ Current version **2**, minimum plugin version **4.8.0**, 3 row(s) recorded.
 
 ## Release (clearance for merge and deploy) (`release-merge-and-deploy`)
 
-Current version **3**, minimum plugin version **4.8.0**, 5 row(s) recorded.
+Current version **4**, minimum plugin version **4.8.0**, 6 row(s) recorded.
 
 | Version | Plugin release | Date | Steps changed | Note |
 | --- | --- | --- | --- | --- |
+| 4 | 7.2.0 | 2026-12-08 | none | A release with nobody at the terminal runs its checks and deploy steps to the end. |
 | 3 | 6.7.0 | 2026-12-05 | none | A release publishes its documentation as soon as the deploy is confirmed, before the health check. |
 | 2 | 6.5.0 | 2026-12-05 | none | Version 2, first shipped in 6.5.0. |
 | 1 | 4.12.0 | 2026-11-25 | none | `/devstride:release` now runs the Release workflow one step at a time. |

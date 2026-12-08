@@ -73,11 +73,10 @@ review, the configured engines and CI move to the train's pull request into `bas
 calls for:
 
 - **A small, clean fix skips its own review pass.** With `releaseTrain.smallFixes` set, after the
-  build run `git diff --numstat -z --no-renames origin/<train>...HEAD |
-  python3 -c 'import json,sys; print(json.dumps({"config": json.load(open(".claude/ds-config.json")),
-  "numstat": sys.stdin.read()}))' | python3 ${CLAUDE_PLUGIN_ROOT}/skills/build-item/scripts/routing.py
-  small` — never through a shell variable, which drops the NULs (exit 2 → `BLOCKED`, naming the
-  error). `small: true`, AND the risk check raised no finding, launched no immediate-risk verifier
+  build write `{"base": "origin/<train>"}` to a request file and run `python3 -B
+  "${CLAUDE_PLUGIN_ROOT}/skills/build-item/scripts/review-gate.py" check < <file>`, which sizes the
+  diff from git itself: verdict `small` is `small: true`; any other verdict, or exit 2 naming the
+  review to run, is `small: false`. `small: true`, AND the risk check raised no finding, launched no immediate-risk verifier
   and matched no mandatory lens → the LOCAL-ONLY `review` call does not run: with no finding there
   is nothing to triage or distill into lessons. Answer `REVIEW: COVERED small fix: N files, M lines`
   (the progress row reads "covered by the train's release review"). Everything else holds: the

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/devstride/claude-plugin/devstride--v7.1.0/schemas/ds-config.schema.json",
+  "$id": "https://raw.githubusercontent.com/devstride/claude-plugin/devstride--v7.2.0/schemas/ds-config.schema.json",
   "title": "DevStride delivery-loop repository config (.claude/ds-config.json)",
   "type": "object",
   "properties": {
@@ -2254,6 +2254,23 @@
       },
       "additionalProperties": false,
       "description": "the shipped status line's settings"
+    },
+    "unattended": {
+      "type": "object",
+      "properties": {
+        "allowedTools": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "the repository's own allow rules (its own commands and tools, in Claude Code's allow-rule shape) for every session the plugin starts with nobody at the terminal, beside the workflow's; the launcher's deny floor still wins over them"
+        }
+      },
+      "patternProperties": {
+        "^_": {}
+      },
+      "additionalProperties": false,
+      "description": "what every session the plugin starts with nobody at the terminal may also run"
     }
   },
   "patternProperties": {

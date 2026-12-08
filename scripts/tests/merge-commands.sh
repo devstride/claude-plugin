@@ -105,7 +105,7 @@ def other_author(bare, message):
 
 
 # --- Already landed: three answers, exactly `commit`, landed but unproven, or nothing ----------
-MERGED = command(MP, "git rev-list --first-parent --parents origin/<workingBase>")
+MERGED = command(MP, 'python3 -B "${CLAUDE_PLUGIN_ROOT}/skills/merge-story/scripts/landed.py"').replace("${CLAUDE_PLUGIN_ROOT}", ROOT)
 TIP = command(MP, "git rev-parse origin/<workingBase>")
 CARRIED = command(MP, "git merge-base --is-ancestor <commit> origin/<workingBase>")
 OLD = "git rev-list --parents origin/%s | awk -v c=%s '$3 == c { print $1; exit }'"  # the round before: any merge, anywhere
@@ -433,58 +433,11 @@ unanchored = RERUN.replace("--exit-code origin refs/heads/<branch>", "--exit-cod
 check("(mutation: the bare name matches archive/<branch>, so nothing is pushed and that check fails)",
       unanchored != RERUN and not rerun(repo, "jane/26-11-26/I45-later", unanchored))
 
-# --- the excluded-paths re-route: one shell call, the named branch rebased, only its ref pushed ----
-REROUTE = command(RS, "git fetch origin && pushed=$(git rev-parse --verify --quiet refs/remotes/origin/<branch>)")
-FIRST = command(RS, "git rebase --onto origin/<baseBranch> origin/<train> <branch> && git push origin")
-fill = lambda text: text.replace("<branch>", "feature").replace("<baseBranch>", "main").replace("<train>", "train")
-def reroute_repo(push_feature=True):
-    bare = fresh("origin")
-    git(bare, "init", "-q", "--bare", "-b", "main")
-    repo = fresh("repo")
-    git(repo, "init", "-q", "-b", "main")
-    commit(repo, "readme.txt", "one\n", "first")
-    git(repo, "checkout", "-q", "-b", "train"); commit(repo, "train.txt", "train work\n", "on the train")
-    git(repo, "checkout", "-q", "-b", "feature"); commit(repo, "migration.sql", "alter table\n", "the one-off")
-    git(repo, "checkout", "-q", "-b", "other", "main"); commit(repo, "other.txt", "pushed\n", "another branch")
-    git(repo, "remote", "add", "origin", bare)
-    git(repo, "push", "-q", "origin", "main", "train", "other", *(["feature"] if push_feature else []))
-    git(repo, "fetch", "-q", "origin")
-    git(repo, "reset", "-q", "--hard", "main")  # `other` now differs from its pushed copy
-    git(repo, "config", "push.default", "matching")
-    git(repo, "checkout", "-q", "main")          # the story branch is not the one checked out
-    return bare, repo
-check("the re-route's lease is read and used inside the one command it is spelled in", "$pushed" in REROUTE and "--force-with-lease=refs/heads/<branch>:$pushed" in REROUTE)
-bare, repo = reroute_repo()
-other_before = git(repo, "rev-parse", "origin/other")
-sh(repo, fill(REROUTE))
-git(repo, "fetch", "-q", "origin")
-check("the re-route, as one call, rebases the named story branch off the train, whatever is checked out",
-      git(repo, "rev-parse", "origin/feature") == git(repo, "rev-parse", "feature")
-      and sh(repo, "git merge-base --is-ancestor origin/train feature", check_rc=False).returncode != 0
-      and git(repo, "rev-parse", "feature^") == git(repo, "rev-parse", "main"))
-check("... and pushes only that ref, leaving another diverged branch alone under push.default=matching",
-      git(repo, "rev-parse", "origin/other") == other_before)
-bare, repo = reroute_repo()
-git(repo, "checkout", "-q", "feature")
-sh(repo, "git rebase -q --onto origin/main origin/train && git push -q --force-with-lease", check_rc=False)
-git(repo, "fetch", "-q", "origin")
-check("(the old bare push forced the other branch too)", git(repo, "rev-parse", "origin/other") != other_before)
-bare, repo = reroute_repo()
-lease = fill(REROUTE).replace("$pushed", "0" * 40).replace("pushed=$(", "true $(")
-check("the push's lease names the one ref: a stale expected value is refused",
-      sh(repo, lease, check_rc=False).returncode != 0)
-bare, repo = reroute_repo(push_feature=False)
-before = git(repo, "rev-parse", "feature")
-done = sh(repo, fill(REROUTE), check_rc=False)
-check("a branch never pushed stops the one call before the rebase, with nothing moved",
-      done.returncode != 0 and git(repo, "rev-parse", "feature") == before)
-check("(the old separate read printed the name itself as the lease value)",
-      sh(repo, "git rev-parse origin/feature", check_rc=False).stdout.strip() == "origin/feature")
-sh(repo, fill(FIRST))
-git(repo, "fetch", "-q", "origin")
-check("... and its own instruction, a plain first push, moves and publishes it",
-      git(repo, "rev-parse", "origin/feature") == git(repo, "rev-parse", "feature") and git(repo, "rev-parse", "feature^") == git(repo, "rev-parse", "main")
-      and git(repo, "rev-parse", "origin/other") != git(repo, "rev-parse", "other"))
+# --- the excluded-paths re-route: one plugin script, the named branch rebased, only its ref pushed ----
+# (scripts/tests/train-move.sh runs it against a real origin: lease, first push, conflict, refusals)
+check("the re-route is the one train_move.py call, never a chained shell line",
+      '`python3 -B "${CLAUDE_PLUGIN_ROOT}/skills/build-item/scripts/train_move.py" --branch <branch> --base <baseBranch> --train <train>`' in flat(RS)
+      and "&& git push" not in flat(RS))
 
 # --- wrong-branch recovery: fetch into a tracking ref, then check the story branch out ----------
 BI = os.path.join(ROOT, "skills/run-workflow/references/workflow-runner.md")  # build-item points here for it

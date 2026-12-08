@@ -8,6 +8,103 @@ for what each version component means here and how a release is cut.
 
 ## [Unreleased]
 
+## [7.2.0] — 2026-12-08
+
+### Added
+
+- **A repository can name its own commands for sessions with nobody at the terminal.** List them
+  under `unattended.allowedTools` in `.claude/ds-config.json`, and every Build or Release the
+  plugin starts on its own may run them without asking. Before, the only place for them was the
+  repository's Claude Code settings, which such a session ignores until someone has opened Claude
+  Code in that folder, and which also stop a person's own session from asking first. The rules
+  that refuse a forced or mirror push, a changed remote, a read of git's stored credentials and a
+  change to the plugin or the settings still win. `unattended.py rules` prints exactly what a
+  launch would allow and refuse, without starting anything.
+
+### Changed
+
+- **An unattended release runs its checks and deploy steps to the end.** A release's class and
+  commit now reach its pre-ship checks and its deploy checks through the plugin's long-command
+  runner. Before, the release typed them in front of the command, which no allow rule can match, so
+  a release with nobody watching stopped at its first check. It may now also check out, close and
+  reopen its pull request, look up the label and person for a notice, close a finished deferred
+  container, read its own clearance record, wait between retries and send a notification.
+- **An unattended build finishes the whole story.** It may now open, review, ready and merge its
+  pull request, rerun a failed check, record an as-built change, move a one-off off the release
+  train (one script now does the rebase and the guarded push), check whether a story already
+  landed (a script now does what a pipe into a text filter did), and push again after a pre-push
+  hook amends the commit.
+- **Mentioning the unattended marker no longer ends a session.** Only a command that sets or clears
+  it is refused; a pull-request title or commit message that names it runs.
+- **Files under `.claude/` are written by a script.** The review's lessons file and a story's skill
+  or rule changes go through `claude_store.py`, because Claude Code refuses those writes in a
+  session nobody watches. It writes only Markdown in `.claude/` itself or under its `skills/` and
+  `rules/`, in any letter case, and never a skill whose opening block grants tools, hooks, a
+  permission mode or servers; settings, the config, hooks, agents, commands and scripts stay a
+  person's.
+- **The floor also refuses what the new rules could otherwise reach.** A session nobody watches may
+  not print its GitHub token, send a local file to GitHub through `gh api`, run the plugin's update,
+  machine or drill-token tools, its launcher or its maintainer scripts by their own path, or run
+  anything one level above the plugin's folder; and the one-off move refuses a branch name that
+  would reach git as an option, a rebase already paused in the checkout, or a configuration it
+  cannot read. Build and Release definitions this new need this plugin version, so a machine on an
+  older plugin keeps its own lists rather than taking the wider ones without the new refusals.
+- **A migration approval can be the repository's first.** `entry --write` adds the
+  `approvedMigrations` list when the configuration has none yet.
+- **A migration approval writes its own entry.** `migration-approval.py entry --write` adds the
+  entry to the config, leaving every other line as it was.
+
+### Cost
+
+<!-- scripts/measure-cost.sh --table --since cb7ed70fcb @ bc1cb8733d, method: tokens = ceil(utf8_bytes / 3); bytes as `wc -c` -->
+| File | bytes@cb7ed70fcb | tokens@cb7ed70fcb | bytes now | tokens now | Δ tokens | budget |
+|---|---:|---:|---:|---:|---:|---:|
+| skills/setup/SKILL.md | 32,098 | 10,700 | 32,098 | 10,700 | +0 | 10,700 |
+| skills/review/SKILL.md | 23,992 | 7,998 | 23,992 | 7,998 | +0 | 7,999 |
+| skills/build-item/SKILL.md | 23,979 | 7,993 | 23,979 | 7,993 | +0 | 8,000 |
+| skills/doctor/SKILL.md | 23,973 | 7,991 | 23,973 | 7,991 | +0 | 8,000 |
+| skills/rationalize-gantt/SKILL.md | 12,332 | 4,111 | 12,332 | 4,111 | +0 | 4,200 |
+| skills/release/SKILL.md | 11,970 | 3,990 | 11,970 | 3,990 | +0 | 4,000 |
+| skills/pr/SKILL.md | 11,547 | 3,849 | 11,547 | 3,849 | +0 | 3,853 |
+| skills/ultracode-build/SKILL.md | 10,997 | 3,666 | 10,997 | 3,666 | +0 | 3,668 |
+| skills/rebalance/SKILL.md | 8,617 | 2,873 | 8,617 | 2,873 | +0 | 2,873 |
+| skills/plan/SKILL.md | 8,464 | 2,822 | 8,464 | 2,822 | +0 | 2,822 |
+| skills/ci-audit/SKILL.md | 7,570 | 2,524 | 7,570 | 2,524 | +0 | 2,600 |
+| skills/create-defect/SKILL.md | 6,612 | 2,204 | 6,612 | 2,204 | +0 | 2,500 |
+| skills/create-story/SKILL.md | 6,283 | 2,095 | 6,283 | 2,095 | +0 | 2,108 |
+| skills/comprehend-plan/SKILL.md | 6,073 | 2,025 | 6,073 | 2,025 | +0 | 2,100 |
+| skills/insert-defect/SKILL.md | 5,565 | 1,855 | 5,565 | 1,855 | +0 | 1,869 |
+| skills/insert-story/SKILL.md | 4,891 | 1,631 | 4,891 | 1,631 | +0 | 1,643 |
+| skills/branch-hotfix/SKILL.md | 4,882 | 1,628 | 4,882 | 1,628 | +0 | 1,636 |
+| skills/branch-feature/SKILL.md | 4,413 | 1,471 | 4,413 | 1,471 | +0 | 1,471 |
+| skills/update/SKILL.md | 4,011 | 1,337 | 4,011 | 1,337 | +0 | 1,400 |
+| skills/machine/SKILL.md | 3,719 | 1,240 | 3,719 | 1,240 | +0 | 1,300 |
+| skills/local-checks/SKILL.md | 3,597 | 1,199 | 3,597 | 1,199 | +0 | 1,200 |
+| skills/pre-ship/SKILL.md | 3,595 | 1,199 | 3,594 | 1,198 | -1 | 1,200 |
+| skills/risk-check/SKILL.md | 3,590 | 1,197 | 3,590 | 1,197 | +0 | 1,200 |
+| skills/run-workflow/SKILL.md | 3,591 | 1,197 | 3,591 | 1,197 | +0 | 1,200 |
+| skills/hotfix-steps/SKILL.md | 3,585 | 1,195 | 3,585 | 1,195 | +0 | 1,200 |
+| skills/plan-steps/SKILL.md | 3,578 | 1,193 | 3,578 | 1,193 | +0 | 1,200 |
+| skills/merge-story/SKILL.md | 3,376 | 1,126 | 3,376 | 1,126 | +0 | 1,126 |
+| skills/release-steps/SKILL.md | 3,288 | 1,096 | 3,288 | 1,096 | +0 | 1,200 |
+| skills/capture-findings/SKILL.md | 3,236 | 1,079 | 3,236 | 1,079 | +0 | 1,100 |
+| skills/claim-story/SKILL.md | 3,157 | 1,053 | 3,157 | 1,053 | +0 | 1,053 |
+| skills/push/SKILL.md | 3,005 | 1,002 | 3,005 | 1,002 | +0 | 1,100 |
+| skills/review-story/SKILL.md | 3,006 | 1,002 | 3,006 | 1,002 | +0 | 1,007 |
+| skills/story-lifecycle/SKILL.md | 2,867 | 956 | 2,867 | 956 | +0 | 956 |
+| skills/update-docs/SKILL.md | 2,614 | 872 | 2,614 | 872 | +0 | 900 |
+| skills/sync-knowledge-base/SKILL.md | 2,425 | 809 | 2,425 | 809 | +0 | 900 |
+| skills/lease-checkout/SKILL.md | 2,208 | 736 | 2,208 | 736 | +0 | 736 |
+| skills/post-deploy/SKILL.md | 2,203 | 735 | 2,203 | 735 | +0 | 735 |
+| skills/local-environment/SKILL.md | 2,083 | 695 | 2,083 | 695 | +0 | 700 |
+| skills/return-checkout/SKILL.md | 1,837 | 613 | 1,837 | 613 | +0 | 613 |
+| skills/sync-base/SKILL.md | 1,652 | 551 | 1,652 | 551 | +0 | 551 |
+| skills/pre-merge-check/SKILL.md | 1,589 | 530 | 1,589 | 530 | +0 | 600 |
+| skills/write-release-notes/SKILL.md | 1,563 | 521 | 1,563 | 521 | +0 | 600 |
+| skills/classify-release/SKILL.md | 1,423 | 475 | 1,423 | 475 | +0 | 500 |
+| alwaysOn.context (skill listing) | 6,560 | 2,187 | 6,560 | 2,187 | +0 | 2,200 |
+| **total (bodies)** | 285,056 | 95,034 | 285,055 | 95,033 | -1 | |
+
 ## [7.1.0] — 2026-12-07
 
 ### Fixed
@@ -10107,7 +10204,8 @@ holes found while fixing them.
 - Initial scaffold: plugin manifest, marketplace entry, MIT license, and repository conventions.
   Installed an empty plugin — no skills yet.
 
-[unreleased]: https://github.com/devstride/claude-plugin/compare/devstride--v7.1.0...HEAD
+[unreleased]: https://github.com/devstride/claude-plugin/compare/devstride--v7.2.0...HEAD
+[7.2.0]: https://github.com/devstride/claude-plugin/compare/devstride--v7.1.0...devstride--v7.2.0
 [7.1.0]: https://github.com/devstride/claude-plugin/compare/devstride--v7.0.0...devstride--v7.1.0
 [7.0.0]: https://github.com/devstride/claude-plugin/compare/devstride--v6.13.0...devstride--v7.0.0
 [6.13.0]: https://github.com/devstride/claude-plugin/compare/devstride--v6.12.0...devstride--v6.13.0

@@ -94,8 +94,8 @@ rule = load("devstride_unattended", "skills/run-workflow/scripts/unattended.py")
 checker = load("check_workflows", "scripts/check-workflows.py")
 helper = checker.load_helper(ROOT)
 build = defs["build.json"]
-check("build.json is version 4 and carries an unattended block the rule accepts",
-      (build["version"], rule.check_block(build.get("unattended"))) == (4, []), (build["version"], build.get("unattended")))
+check("build.json is version 5 and carries an unattended block the rule accepts",
+      (build["version"], rule.check_block(build.get("unattended"))) == (5, []), (build["version"], build.get("unattended")))
 names = set(build["unattended"]["allowedTools"])
 check("Build's block allows the read-only whoami call under both names the DevStride tools go by",
       {"mcp__plugin_devstride_devstride__whoami", "mcp__devstride__whoami"} <= names, sorted(n for n in names if "whoami" in n))

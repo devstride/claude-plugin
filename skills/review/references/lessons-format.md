@@ -125,7 +125,11 @@ borderline entry costs more than it saves.
 
 ## Ownership
 
-1. **Single writer**: only `review` mutates the file, at settle time.
+1. **Single writer**: only `review` mutates the file, at settle time. A `lessonsDoc` under
+   `.claude/` is written with `python3 -B
+   "${CLAUDE_PLUGIN_ROOT}/skills/build-item/scripts/claude_store.py" write <path under .claude> <
+   <file>`, never the Edit or Write tool: Claude Code refuses those there with nobody at the
+   terminal.
 2. **Read-only everywhere else**: consumers load it as context; no other skill writes it.
 3. **Absent or empty is a VALID state** for every reader and the writer — readers degrade to
    current behavior; the writer creates the file (with the header above) on the first

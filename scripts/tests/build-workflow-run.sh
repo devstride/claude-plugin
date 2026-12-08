@@ -648,7 +648,7 @@ check("(a readable baseline is handed with baselineUnreadable null)",
       is_run(answer, "risk-check", 2) and answer["payload"]["previousProof"] is not None and answer["payload"]["baselineUnreadable"] is None, answer)
 
 # --- step 0, case (i): a merge pushed but never answered, picked up by a new session -----------
-LANDING = re.findall(r"`(git rev-list --first-parent --parents origin/<workingBase>[^`]+)`",
+LANDING = re.findall(r"`(python3 -B \"\$\{CLAUDE_PLUGIN_ROOT\}/skills/merge-story/scripts/landed.py\"[^`]+)`",
                      re.sub(r"\s+", " ", open(os.path.join(ROOT, "skills/merge-story/references/merge-paths.md"), encoding="utf-8").read()))
 check("(the landing test's merge command is spelled once in merge-paths.md)", len(LANDING) == 1, LANDING)
 run = Run()
@@ -667,7 +667,7 @@ answer = run.resume()
 check("a new session's resume hands back the merge as it was issued, on the base it left the checkout on",
       is_run(answer, "merge", 1) and answer["payload"]["commit"] == story and answer.get("adoptedFrom", {}).get("sessionId") == "s1", answer)
 git(run.repo, "fetch", "-q", "origin")
-found = subprocess.run(["bash", "-c", LANDING[0].replace("<workingBase>", "main").replace("<commit>", story)], cwd=run.repo,
+found = subprocess.run(["bash", "-c", LANDING[0].replace("${CLAUDE_PLUGIN_ROOT}", ROOT).replace("<workingBase>", "main").replace("<commit>", story)], cwd=run.repo,
                        capture_output=True, text=True).stdout.strip()
 landed = git(run.repo, "rev-parse", "origin/main").decode().strip()
 check("... the landing test finds exactly that commit's merge", found == landed, (found, landed))

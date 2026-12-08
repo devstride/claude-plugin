@@ -36,9 +36,10 @@ with the train as the pull request's base.
   at step 0 from the validated spec, and check it again on the real diff (`git diff --name-only
   --no-renames origin/<train>...HEAD`) immediately before anything merges onto the train — the fast
   merge, or the train pull request's merge, both `merge-story`'s — since a review fix can add such a
-  path. A story branch that turns out to touch one is moved with `git rebase --onto
-  origin/<baseBranch> origin/<train>` (a disposable story branch; this drops the other one-offs the
-  train carries), its verification receipt is void (rerun the local gate on the new tree), and it
+  path. A story branch that turns out to touch one is moved with `train_move.py`, as
+  `${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/run-stops.md` spells it (a disposable story
+  branch; it rebases only the story's own commits, dropping the other one-offs the train carries,
+  and pushes that one ref with a lease), its verification receipt is void (rerun the local gate on the new tree), and it
   continues by the pull-request path into `baseBranch` as a `pr-boundary` review (the loop starts
   its run again: `skills/build-item/SKILL.md`, The run). A reviewed release unit (an epic's pull request, merged onto the train through its own
   review) may carry migrations and infrastructure on the train: `release` checks only work no pull

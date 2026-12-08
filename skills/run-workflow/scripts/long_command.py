@@ -19,6 +19,9 @@ The request is one JSON object:
   waitSeconds      how long this call waits (default 100, at most 540)
   fresh            true: run again a command whose result a caller has already had (while it is
                    still running, or its result is not yet given, the call attaches as usual)
+  releaseClass     a release's class, `light` or `full`: the command gets it as RELEASE_CLASS
+  releaseCommit    a release's commit id: the command gets it as RELEASE_COMMIT (never a variable
+                   typed in front of the line, which no allow rule matches past)
 
 The first line of the answer is the verdict, and the exit code differs for each:
   RUNNING …   exit 3   not finished and not a failure: run the same line again
@@ -27,8 +30,9 @@ The first line of the answer is the verdict, and the exit code differs for each:
   GONE        exit 1   the command ended without a status (its supervisor vanished)
   STOPPED     exit 1   a `stop` ended it, or nobody waited on it for twenty minutes
 
-Only a command the repository's config names as a check is run: a `verify.*` value or a
-`preShipChecks[].command`. With a machine budget set (build-item's machine_budget.py), the
+Only a command the repository's config names as a check is run: a `verify.*` value, a
+`preShipChecks[].command` or a release deploy check (`release.devDeployVerification`,
+`release.deployApproval`, `release.deployVerification`). With a machine budget set (build-item's machine_budget.py), the
 supervisor runs it through that budget's `run`, so it waits for a heavy-check slot. The command's liveness is a lock its supervisor holds, never a search of
 the process list: a lock ends with its process, and cannot be fooled by a reused process id or by
 another process whose command line holds the same text.
@@ -59,6 +63,9 @@ STOP_GRACE = 6  # seconds a stopped command has to clean up before everything it
 IDLE_SECONDS = 1200  # twenty minutes with no caller: the session that started it is gone
 KEEP_SECONDS = 7 * 24 * 3600
 KEY = re.compile(r"^[0-9a-f]{32}\Z")
+COMMIT = re.compile(r"^(?:[0-9a-f]{7,40}|[0-9a-f]{64})\Z")
+RELEASE_FIELDS = (("releaseClass", "RELEASE_CLASS"), ("releaseCommit", "RELEASE_COMMIT"))
+DEPLOY_CHECKS = ("devDeployVerification", "deployApproval", "deployVerification")
 START_GRACE = 15  # seconds a supervisor has to say it started before it is taken as gone
 USAGE = "usage: long_command.py run|stop|log < request.json   (see the header of this file)"
 
@@ -90,8 +97,9 @@ def checkout_top():
 
 
 def named_commands(top):
-    """The commands the repository's config names as checks: every string under `verify`, and each
-    `preShipChecks[].command`. Notes and other prose in the config are never runnable."""
+    """The commands the repository's config names as checks: every string under `verify`, each
+    `preShipChecks[].command`, and the release's three deploy checks. Notes and other prose in the
+    config are never runnable."""
     try:
         with open(os.path.join(top, CONFIG_PATH), encoding="utf-8") as handle:
             config = json.load(handle)
@@ -115,7 +123,23 @@ def named_commands(top):
         for check in config.get("preShipChecks") or []:
             if isinstance(check, dict) and isinstance(check.get("command"), str):
                 found.add(check["command"])
+        found.update(deploy_checks(config))
     return found
+
+
+def deploy_checks(config):
+    """The release's deploy checks the config names. Each is a poll of a deploy, not a heavy check,
+    so it never waits for a machine budget's slot."""
+    release = config.get("release") if isinstance(config, dict) and isinstance(config.get("release"), dict) else {}
+    return {release[name] for name in DEPLOY_CHECKS if isinstance(release.get(name), str)}
+
+
+def config_deploy_checks(top):
+    try:
+        with open(os.path.join(top, CONFIG_PATH), encoding="utf-8") as handle:
+            return deploy_checks(json.load(handle))
+    except (OSError, ValueError):
+        return set()
 
 
 def state_dir():
@@ -144,7 +168,22 @@ def read_request():
         raise Refuse("the request is not JSON")
     if not isinstance(request, dict) or not isinstance(request.get("command"), str) or not request["command"].strip():
         raise Refuse("the request names no command")
+    if request.get("releaseClass") is not None and request["releaseClass"] not in ("light", "full"):
+        raise Refuse("releaseClass must be light or full")
+    if request.get("releaseCommit") is not None and not (isinstance(request["releaseCommit"], str)
+                                                         and COMMIT.match(request["releaseCommit"])):
+        raise Refuse("releaseCommit must be a commit id")
     return request
+
+
+def release_env(request):
+    """The environment the command runs in: the supervisor's own, with the release's class and
+    commit from the request when it names them."""
+    env = dict(os.environ)
+    for field, name in RELEASE_FIELDS:
+        if request.get(field) is not None:
+            env[name] = request[field]
+    return env
 
 
 def bounded(request, name, default, most):
@@ -156,8 +195,11 @@ def bounded(request, name, default, most):
 
 def key_of(request, top):
     parts = [top] + [str(request.get(name) if request.get(name) is not None else "none")
-                     for name in ("runId", "stepId", "attempt", "tree")] + [request["command"]]
-    return hashlib.sha256("\0".join(parts).encode("utf-8")).hexdigest()[:32]
+                     for name in ("runId", "stepId", "attempt", "tree")]
+    # A release's class and commit join the key only when given, so a request without them keys
+    # exactly as it did before they existed: a check started before an upgrade is found after it.
+    parts += ["%s=%s" % (name, request[name]) for name, _ in RELEASE_FIELDS if request.get(name) is not None]
+    return hashlib.sha256("\0".join(parts + [request["command"]]).encode("utf-8")).hexdigest()[:32]
 
 
 class Record:
@@ -315,9 +357,10 @@ def supervise(key):
     try:
         log = open(record.path("log"), "ab")
         argv = shell_line(request["command"])
-        if budgeted(top):  # the budget's own run checks the command again and waits for a slot
+        # the budget's own run checks the command again and waits for a slot; a deploy check never waits for one
+        if request["command"] not in config_deploy_checks(top) and budgeted(top):
             argv = [sys.executable, "-B", MACHINE_BUDGET, "run", "--label", "long command", "--", request["command"]]
-        child = subprocess.Popen(argv, cwd=top, stdin=subprocess.DEVNULL,
+        child = subprocess.Popen(argv, cwd=top, stdin=subprocess.DEVNULL, env=release_env(request),
                                  stdout=log, stderr=subprocess.STDOUT, **portable().group())
     except Exception as error:  # noqa: BLE001 — a command that cannot start is a result, not a crash
         record.write("exit", {"state": "exited", "status": 127, "seconds": 0, "note": str(error)}, once=True)
@@ -432,8 +475,8 @@ def cmd_run():
     request = read_request()
     top = checkout_top()
     if request["command"] not in named_commands(top):
-        raise Refuse("this command is not one the repository's config names as a check (a verify value or a "
-                     "preShipChecks command), so it is not run here")
+        raise Refuse("this command is not one the repository's config names as a check (a verify value, a "
+                     "preShipChecks command or a release deploy check), so it is not run here")
     wait = bounded(request, "waitSeconds", DEFAULT_WAIT, MAX_WAIT)
     limit = bounded(request, "deadlineSeconds", DEFAULT_DEADLINE, MAX_DEADLINE)
     directory = state_dir()
@@ -458,7 +501,9 @@ def cmd_run():
             # Replayed only when an earlier call already gave this result to its caller.
             return answer(record, end, replayed=os.path.exists(record.path("seen")))
         if record.read("json") is None:
-            record.write("json", {"command": request["command"], "top": top, "deadlineSeconds": limit, "startedAt": time.time()})
+            stored = {"command": request["command"], "top": top, "deadlineSeconds": limit, "startedAt": time.time()}
+            stored.update({field: request[field] for field, _ in RELEASE_FIELDS if request.get(field) is not None})
+            record.write("json", stored)
             record.write("beat", {"at": time.time()})
             portable().spawn_detached([sys.executable, "-B", os.path.abspath(__file__), "_supervise", os.path.basename(record.base)],
                                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, cwd=top)

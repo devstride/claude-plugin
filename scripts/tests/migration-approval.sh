@@ -306,6 +306,50 @@ for label, change, needle in (("an item that is not one", ["--item", "20130"], "
     say(rc == 2 and p.stdout == "" and p.stderr.startswith("migration-approval: ") and needle in p.stderr, "entry refuses: " + label, p.stderr)
 p = subprocess.run([sys.executable, helper, "entry"] + BASE, capture_output=True, text=True, cwd=os.path.join(r, "db"))
 say(p.returncode == 0 and json.loads(p.stdout)["entry"]["blob"] == blob(r, MIG, "work"), "entry: run from a sub-folder, the path is still from the repository root", p.stdout + p.stderr)
+
+# entry --write: the entry goes into the checkout's config as text, every other byte as it was
+HAND = ('{\n    "_readme": "names approvedMigrations in prose: [not the list]",\n'
+        '    "release": {"fullRelease": {\n        "standingYes": true,  "migrationGlobs": ["db/migrations/sql/*.sql"],\n'
+        '        "approvedMigrations": [\n            {"blob": "%s", "path": "older.sql", "item": "I20130", "approved": "2026-01-01"}\n'
+        '        ],\n        "_note": "a ] and a \\" inside a string"\n    }},\n    "tail":   [1,2]\n}\n') % ("0" * 40)
+w = repo(ON); write(w, MIG, "create table y();"); commit(w, "work")
+write(w, ".claude/ds-config.json", HAND)
+def write_run(path, *extra):
+    p = subprocess.run([sys.executable, helper, "entry", "--head", "work", "--path", MIG, "--item", "I20130", "--unit", "I20104",
+                        "--asked", "2026-03-14T09:00:00Z", "--approved", "2026-03-14T15:20:00Z", "--write"] + list(extra),
+                       capture_output=True, text=True, cwd=path)
+    return p, open(os.path.join(path, ".claude/ds-config.json")).read()
+p, after = write_run(w)
+built = json.loads(p.stdout or "{}").get("entry")
+listed = json.loads(after)["release"]["fullRelease"]["approvedMigrations"]
+say(p.returncode == 0 and built and listed[-1] == built and len(listed) == 2
+    and after.startswith(HAND[:HAND.index("\n        ],")] + ",\n            {\n")
+    and after.endswith(HAND[HAND.index("\n        ],"):]),
+    "entry --write: adds exactly one entry after the last, at the list's indentation, and leaves every other byte",
+    p.stderr + after)
+p, again = write_run(w)
+say(p.returncode == 0 and again == after, "entry --write: the same approval written twice is one entry", p.stderr)
+write(w, ".claude/ds-config.json", '{"release": {"fullRelease": {"approvedMigrations": [], "standingYes": true}}}\n')
+p, empty = write_run(w)
+say(p.returncode == 0 and json.loads(empty)["release"]["fullRelease"]["approvedMigrations"] == [built]
+    and empty.endswith('], "standingYes": true}}}\n'), "entry --write: an empty list takes its first entry", p.stderr + empty)
+FIRST = '{\n  "release": {\n    "fullRelease": {\n      "standingYes": true,\n      "migrationGlobs": ["*.sql"]\n    }\n  }\n}\n'
+write(w, ".claude/ds-config.json", FIRST)
+p, first = write_run(w)
+full = json.loads(first)["release"]["fullRelease"]
+say(p.returncode == 0 and full["approvedMigrations"] == [built] and full["standingYes"] is True and full["migrationGlobs"] == ["*.sql"]
+    and first.startswith('{\n  "release": {\n    "fullRelease": {\n      "approvedMigrations": [\n        {\n')
+    and first.endswith('      ],\n      "standingYes": true,\n      "migrationGlobs": ["*.sql"]\n    }\n  }\n}\n'),
+    "entry --write: a fullRelease with no approvedMigrations takes the list as its first key, every other byte as it was", p.stderr + first)
+for one in ('{"release": {"fullRelease": {"standingYes": true}}}\n', '{"release": {"fullRelease": {}}}\n'):
+    write(w, ".claude/ds-config.json", one)
+    p, inline = write_run(w)
+    say(p.returncode == 0 and json.loads(inline)["release"]["fullRelease"]["approvedMigrations"] == [built],
+        "entry --write: a one-line fullRelease (%s) takes its first entry" % one.strip(), p.stderr + inline)
+write(w, ".claude/ds-config.json", '{"release": {"standingYes": true}}\n')
+p, none = write_run(w)
+say(p.returncode == 1 and p.stderr.startswith("migration-approval: ") and "fullRelease" in p.stderr and p.stdout == ""
+    and none == '{"release": {"standingYes": true}}\n', "entry --write: a config with no release.fullRelease is exit 1, untouched", p.stderr)
 print("ran to the end")
 PY
 RC=$?

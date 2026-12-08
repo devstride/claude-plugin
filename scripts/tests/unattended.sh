@@ -157,11 +157,11 @@ check("refused bad-unattended-block, naming the first faulty path", refused(resu
 control("workflow-for-item", org_match(ours))
 rc, lines, err, cwd = launch([[{"start": True}, {"finish": True}, {"result": {}}]])
 started = (by(lines, "started") or [{}])[0]
-check("the organization's sound workflow governs: its name, version and tools, plus the plugin folder's read rule",
+RUNTIME = ["Read(/%s/**)" % ROOT, "Bash(%s/*)" % ROOT, "Bash(\"%s/*)" % ROOT, "Bash(sleep *)", "PushNotification"]
+check("the organization's sound workflow governs: its name, version and tools, then the launcher's own (the plugin "
+      "folder read, its scripts by their path, sleep, a notice)",
       started.get("workflow") == {"id": "wf-ours", "name": "Our build", "version": 4, "source": "organization", "fallback": None}
-      and started.get("allowedTools", [])[:2] == ["Edit", "Bash(npm test *)"]
-      and all(rule.startswith("Read(/") and rule.endswith("/**)") and ROOT in rule for rule in started.get("allowedTools", [])[2:])
-      and len(started.get("allowedTools", [])) >= 3
+      and started.get("allowedTools") == ["Edit", "Bash(npm test *)"] + RUNTIME
       and started.get("limits") == {"maxTurns": 50, "maxBudgetUsd": 5, "maxMinutes": 60}, started)
 asked = [json.loads(line) for line in open(os.path.join(DS, "workflow-for-item.jsonl"))][-1]
 check("the workflow is asked for as a session asks: the item, its trigger, the definition included, no repository when there is none",
@@ -215,7 +215,10 @@ check("... it refuses a forced push, a skipped hook, a program or file git would
                                       "Bash(git -*)", "Bash(git rebase * -x*)", "Bash(git branch -f*)", "Bash(git commit * -n*)",
                                       "Bash(git config branch.* * *)", "Bash(git config * http.*)", "Bash(git config list*)",
                                       "Bash(git credential*)", "Bash(python3 */../*)", "Bash(python* *unattended.py*)",
-                                      "Bash(*DEVSTRIDE_UNATTENDED*)", "Bash(claude *)")), denied)
+                                      "Bash(*DEVSTRIDE_UNATTENDED=*)", "Bash(*unset DEVSTRIDE_UNATTENDED*)",
+                                      "Bash(*-u DEVSTRIDE_UNATTENDED*)", "Bash(%s/*/../*)" % ROOT, "Bash(claude *)")), denied)
+check("... the marker is refused only when set or cleared: a command that merely names it is not refused for that",
+      "Bash(*DEVSTRIDE_UNATTENDED*)" not in denied, [r for r in denied if "UNATTENDED" in r])
 check("... and no rule ends `:*`, which Claude Code reads as its older prefix form",
       not any(rule.endswith(":*)") for rule in denied), [r for r in denied if r.endswith(":*)")])
 check("... and any edit or write of the checkout's Claude Code settings, the person's, or the installed plugin's own files",
@@ -427,6 +430,9 @@ rc, lines, err, cwd = launch([[{"start": True}, {"finish": True}, {"result": {}}
 rules = (by(lines, "started") or [{}])[0].get("allowedTools") or []
 check("a linked plugin folder gives each rule naming it twice: as given and resolved",
       any(link in rule for rule in rules) and any(ROOT in rule and link not in rule for rule in rules), rules[-6:])
+floor = (by(lines, "started") or [{}])[0].get("deniedTools") or []
+check("... and a plugin script reached through `/../` is refused under both spellings of the folder",
+      "Bash(%s/*/../*)" % link in floor and "Bash(%s/*/../*)" % ROOT in floor, [r for r in floor if "/../" in r])
 os.environ.update(env(FAKE_CLAUDE_SCRIPT=script({"turns": [[{"start": True}, {"sleep": 1}, {"result": {}}]]})))
 session = headless_session.HeadlessSession(checkout(), claude=os.path.join(WORK, "bin", "claude")).start()
 session.send("/devstride:build-item I123")
@@ -453,6 +459,55 @@ check("a plugin on another drive than the checkout (Windows) is outside it: its 
       any(rule.startswith("Write(/") and rule.endswith("/**)") and ".claude" not in rule for rule in rules), rules[-6:])
 check("... and a shared git folder on another drive is a folder of its own, given to the session, never a crash",
       isinstance(shared, str) and shared.endswith(".git"), shared)
+
+# --- the repository's own list: .claude/ds-config.json unattended.allowedTools -----------------------
+def with_config(document):
+    cwd = checkout()
+    os.makedirs(os.path.join(cwd, ".claude"))
+    json.dump(document, open(os.path.join(cwd, ".claude", "ds-config.json"), "w"))
+    return cwd
+
+
+ours_repo = ["Bash(make check *)", "mcp__devstride__list_members"]
+cwd = with_config({"unattended": {"allowedTools": ours_repo}})
+rc, lines, err, _ = launch([[{"start": True}, {"finish": True}, {"result": {}}]], cwd=cwd)
+started = (by(lines, "started") or [{}])[0]
+tools = started.get("allowedTools") or []
+check("the repository's own list follows the workflow's rules and the launcher's own (each rule once)",
+      rc == 0 and tools[-len(ours_repo):] == ours_repo and all(rule in tools[:-len(ours_repo)] for rule in RUNTIME)
+      and tools.index("Bash(git status)") < tools.index("Bash(sleep *)") and len(set(tools)) == len(tools), (rc, tools[-10:], err))
+argv = claude_log()[-1]["argv"] if claude_log() else []
+check("... and goes to Claude Code with the rest, the deny floor unchanged before it",
+      argv[argv.index("--allowedTools") + 1:] == tools and "Bash(git -*)" in started.get("deniedTools", []), argv[-6:])
+done = subprocess.run([sys.executable, "-B", LAUNCHER, "rules", "--workflow", "build", "--cwd", cwd],
+                      capture_output=True, text=True, env=env())
+shown_rules = json.loads(done.stdout or "{}")
+check("`rules` prints exactly the allow and deny rules `run` hands Claude Code, starting nothing",
+      done.returncode == 0 and shown_rules == {"allowedTools": tools, "deniedTools": started.get("deniedTools")}, done)
+done = subprocess.run([sys.executable, "-B", LAUNCHER, "rules", "--workflow", "release", "--cwd", cwd],
+                      capture_output=True, text=True, env=env())
+release_rules = json.loads(done.stdout or "{}").get("allowedTools") or []
+check("... for Release too: its block, the launcher's own, then the repository's",
+      done.returncode == 0 and release_rules[-len(ours_repo):] == ours_repo and "Bash(gh pr checkout *)" in release_rules, done)
+for label, value, path in (("a rule that starts with -", ["Bash(x)", "-x"], "allowedTools[1]"),
+                           ("a control character", ["Bash(x\ny)"], "allowedTools[0]"),
+                           ("more than 200 rules", ["Bash(x %d)" % n for n in range(201)], "allowedTools"),
+                           ("not a list", "Bash(x)", "allowedTools")):
+    result = launch(cwd=with_config({"unattended": {"allowedTools": value}}))
+    check("refused bad-unattended-block for the repository's list: %s" % label, refused(result, "bad-unattended-block")
+          and (".claude/ds-config.json unattended.%s " % path) in result[2], result)
+rc, lines, err, _ = launch([[{"start": True}, {"finish": True}, {"result": {}}]], cwd=with_config({"unattended": {}}))
+check("an unattended section with no list adds nothing", rc == 0 and by(lines, "started")
+      and by(lines, "started")[0]["allowedTools"][-1] == "PushNotification", (rc, err))
+cwd = with_config({"unattended": {"allowedTools": ["Bash(make check *)"]}})
+subprocess.run([sys.executable, "-B", os.path.join(ROOT, "skills/run-workflow/scripts/workflow.py"), "start"],
+               input=json.dumps({"definition": pinned, "context": dict(fixtures["context"], cwd=cwd), "session": "left-pinned"}),
+               capture_output=True, text=True, env=env(), cwd=cwd)
+rc, lines, err, _ = launch([[{"text": "Carried on."}, {"result": {}}]], cwd=cwd)
+started = (by(lines, "started") or [{}])[0]
+check("a pinned block is still compared with the workflow's block alone, the repository's list added after",
+      (started.get("workflow") or {}).get("pinned") == "governs"
+      and started.get("allowedTools") == ["Edit"] + RUNTIME + ["Bash(make check *)"], (started.get("allowedTools"), err))
 
 print("unattended: %s" % ("FAIL" if FAIL else "ok"))
 sys.exit(1 if FAIL else 0)

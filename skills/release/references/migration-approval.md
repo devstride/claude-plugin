@@ -43,9 +43,10 @@ production branch.
   on what it does to the database. Only the owner's own words, in the moment, approve; a relayed
   yes, a reply in a tracker thread or an earlier approval of other content never does.
 - **On the yes**, for each file: `migration-approval.py entry --head <head> --path <file> --item
-  <I#####> --unit <unit> --asked <when the question was first put>` builds the `approvedMigrations`
-  entry, the commit subject and three trailers. Add the entry to
-  `release.fullRelease.approvedMigrations` in a commit of its own ON THE BRANCH THAT CARRIES THE
+  <I#####> --unit <unit> --asked <when the question was first put> --write` builds the
+  `approvedMigrations` entry, the commit subject and three trailers, and adds the entry to
+  `release.fullRelease.approvedMigrations` (every other line of the config as it was; never edit
+  the config by hand). Commit it in a commit of its own ON THE BRANCH THAT CARRIES THE
   MIGRATION, with that subject and the trailers as the message's last paragraph, so the approval
   travels with the work. Run the check again, then carry on. An edit after approval is unapproved
   again. `changed-on-both` means the merge would hold content the branch itself does not (the

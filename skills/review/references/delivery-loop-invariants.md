@@ -883,7 +883,7 @@ skills/release-steps/references/release-pr.md|release-pr.md
 skills/release-steps/references/owner-go-ahead.md|merge-and-deploy.md
 skills/release/references/release-pr.md|PRE-SHIP RESUME
 skills/release/references/merge-and-deploy.md|zero-unresolved-threads
-skills/release/references/merge-and-deploy.md|RELEASE_COMMIT=<merge sha>
+skills/release/references/merge-and-deploy.md|`releaseCommit` `<merge sha>`
 skills/review/SKILL.md|never pasted
 skills/review/scripts/rereview-scope.sh|numstat
 skills/review/references/delta-re-review.md|threshold
