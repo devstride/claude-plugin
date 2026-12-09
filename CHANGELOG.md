@@ -8,6 +8,69 @@ for what each version component means here and how a release is cut.
 
 ## [Unreleased]
 
+## [7.7.0] — 2026-12-09
+
+### Fixed
+
+- **A helper agent's activity no longer hides an open permission prompt.** While a session waited
+  on a permission or elicitation prompt, each tool call a helper agent made (a subagent or a
+  background task) reported the session as working again, so the Fleet stopped saying it was
+  waiting for you although the prompt was still open. The prompt now keeps the session `waiting`,
+  as a question already did, until the prompted call ends, is refused or is interrupted, or the
+  person answers the elicitation; the helper's calls still count as activity. As before, a long
+  command you allowed reads as `waiting` until it ends, now also while a helper works beside it.
+
+### Cost
+
+<!-- scripts/measure-cost.sh --table --since f49f414cbc @ a87d2f9767, method: tokens = ceil(utf8_bytes / 3); bytes as `wc -c` -->
+| File | bytes@f49f414cbc | tokens@f49f414cbc | bytes now | tokens now | Δ tokens | budget |
+|---|---:|---:|---:|---:|---:|---:|
+| skills/setup/SKILL.md | 32,098 | 10,700 | 32,098 | 10,700 | +0 | 10,700 |
+| skills/review/SKILL.md | 23,992 | 7,998 | 23,992 | 7,998 | +0 | 7,999 |
+| skills/build-item/SKILL.md | 23,979 | 7,993 | 23,979 | 7,993 | +0 | 8,000 |
+| skills/doctor/SKILL.md | 23,947 | 7,983 | 23,947 | 7,983 | +0 | 8,000 |
+| skills/rationalize-gantt/SKILL.md | 12,332 | 4,111 | 12,332 | 4,111 | +0 | 4,200 |
+| skills/release/SKILL.md | 11,970 | 3,990 | 11,970 | 3,990 | +0 | 4,000 |
+| skills/pr/SKILL.md | 11,547 | 3,849 | 11,547 | 3,849 | +0 | 3,853 |
+| skills/ultracode-build/SKILL.md | 10,997 | 3,666 | 10,997 | 3,666 | +0 | 3,668 |
+| skills/rebalance/SKILL.md | 8,617 | 2,873 | 8,617 | 2,873 | +0 | 2,873 |
+| skills/plan/SKILL.md | 8,464 | 2,822 | 8,464 | 2,822 | +0 | 2,822 |
+| skills/ci-audit/SKILL.md | 7,570 | 2,524 | 7,570 | 2,524 | +0 | 2,600 |
+| skills/create-defect/SKILL.md | 6,612 | 2,204 | 6,612 | 2,204 | +0 | 2,500 |
+| skills/create-story/SKILL.md | 6,283 | 2,095 | 6,283 | 2,095 | +0 | 2,108 |
+| skills/comprehend-plan/SKILL.md | 6,073 | 2,025 | 6,073 | 2,025 | +0 | 2,100 |
+| skills/insert-defect/SKILL.md | 5,565 | 1,855 | 5,565 | 1,855 | +0 | 1,869 |
+| skills/machine/SKILL.md | 4,959 | 1,653 | 4,959 | 1,653 | +0 | 1,653 |
+| skills/insert-story/SKILL.md | 4,891 | 1,631 | 4,891 | 1,631 | +0 | 1,643 |
+| skills/branch-hotfix/SKILL.md | 4,882 | 1,628 | 4,882 | 1,628 | +0 | 1,636 |
+| skills/branch-feature/SKILL.md | 4,413 | 1,471 | 4,413 | 1,471 | +0 | 1,471 |
+| skills/update/SKILL.md | 4,011 | 1,337 | 4,011 | 1,337 | +0 | 1,400 |
+| skills/local-checks/SKILL.md | 3,597 | 1,199 | 3,597 | 1,199 | +0 | 1,200 |
+| skills/pre-ship/SKILL.md | 3,594 | 1,198 | 3,594 | 1,198 | +0 | 1,200 |
+| skills/risk-check/SKILL.md | 3,590 | 1,197 | 3,590 | 1,197 | +0 | 1,200 |
+| skills/run-workflow/SKILL.md | 3,591 | 1,197 | 3,591 | 1,197 | +0 | 1,200 |
+| skills/hotfix-steps/SKILL.md | 3,585 | 1,195 | 3,585 | 1,195 | +0 | 1,200 |
+| skills/plan-steps/SKILL.md | 3,578 | 1,193 | 3,578 | 1,193 | +0 | 1,200 |
+| skills/merge-story/SKILL.md | 3,376 | 1,126 | 3,376 | 1,126 | +0 | 1,126 |
+| skills/release-steps/SKILL.md | 3,288 | 1,096 | 3,288 | 1,096 | +0 | 1,200 |
+| skills/capture-findings/SKILL.md | 3,236 | 1,079 | 3,236 | 1,079 | +0 | 1,100 |
+| skills/claim-story/SKILL.md | 3,157 | 1,053 | 3,157 | 1,053 | +0 | 1,053 |
+| skills/push/SKILL.md | 3,005 | 1,002 | 3,005 | 1,002 | +0 | 1,100 |
+| skills/review-story/SKILL.md | 3,006 | 1,002 | 3,006 | 1,002 | +0 | 1,007 |
+| skills/story-lifecycle/SKILL.md | 2,867 | 956 | 2,867 | 956 | +0 | 956 |
+| skills/update-docs/SKILL.md | 2,614 | 872 | 2,614 | 872 | +0 | 900 |
+| skills/sync-knowledge-base/SKILL.md | 2,425 | 809 | 2,425 | 809 | +0 | 900 |
+| skills/lease-checkout/SKILL.md | 2,208 | 736 | 2,208 | 736 | +0 | 736 |
+| skills/post-deploy/SKILL.md | 2,203 | 735 | 2,203 | 735 | +0 | 735 |
+| skills/local-environment/SKILL.md | 2,083 | 695 | 2,083 | 695 | +0 | 700 |
+| skills/return-checkout/SKILL.md | 1,837 | 613 | 1,837 | 613 | +0 | 613 |
+| skills/sync-base/SKILL.md | 1,652 | 551 | 1,652 | 551 | +0 | 551 |
+| skills/pre-merge-check/SKILL.md | 1,589 | 530 | 1,589 | 530 | +0 | 600 |
+| skills/write-release-notes/SKILL.md | 1,563 | 521 | 1,563 | 521 | +0 | 600 |
+| skills/classify-release/SKILL.md | 1,423 | 475 | 1,423 | 475 | +0 | 500 |
+| alwaysOn.context (skill listing) | 6,560 | 2,187 | 6,560 | 2,187 | +0 | 2,200 |
+| **total (bodies)** | 286,269 | 95,438 | 286,269 | 95,438 | +0 | |
+
 ## [7.6.0] — 2026-12-09
 
 ### Added
@@ -10658,7 +10721,8 @@ holes found while fixing them.
 - Initial scaffold: plugin manifest, marketplace entry, MIT license, and repository conventions.
   Installed an empty plugin — no skills yet.
 
-[unreleased]: https://github.com/devstride/claude-plugin/compare/devstride--v7.6.0...HEAD
+[unreleased]: https://github.com/devstride/claude-plugin/compare/devstride--v7.7.0...HEAD
+[7.7.0]: https://github.com/devstride/claude-plugin/compare/devstride--v7.6.0...devstride--v7.7.0
 [7.6.0]: https://github.com/devstride/claude-plugin/compare/devstride--v7.5.0...devstride--v7.6.0
 [7.5.0]: https://github.com/devstride/claude-plugin/compare/devstride--v7.4.0...devstride--v7.5.0
 [7.4.0]: https://github.com/devstride/claude-plugin/compare/devstride--v7.3.0...devstride--v7.4.0

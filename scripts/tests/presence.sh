@@ -536,6 +536,64 @@ if [ "$(of s30b 3 PRESENCE_STATE)" = waiting ] && [ "$(of s30b 4 PRESENCE_STATE)
   ok "(30b) elicitation_dialog / _url_dialog → waiting; elicitation_response / _complete → working, the call still busy"
 else bad "(30b) $(grep '"s30b"' "$LOG")"; fi
 
+# (30c) a helper agent's calls while a permission prompt is open: still waiting (they still count as
+#       activity); the prompted call ending → working; a refused prompt (its batch closes it) → working.
+#       The notice comes about 6 s after the prompt: a call opened since (h0, h6) is not the prompted one,
+#       a long call opened well before (m1) is not either, and a launch (a1) never is
+begin s30c; age s30c 31; fire UserPromptSubmit s30c "$R29" >/dev/null; upto s30c 2
+age s30c 31; fire PreToolUse s30c "$R29" "" "$(tool Bash p1)" >/dev/null
+age s30c 31; fire PreToolUse s30c "$R29" "" "$(tool Bash h0 helper-1)" >/dev/null
+edit s30c 'r["tools"]["p1"] -= 6000'
+age s30c 31; fire Notification s30c "$R29" "" '{"notification_type":"permission_prompt"}' >/dev/null; upto s30c 3
+A30C="$(rec s30c 'r["activeAt"]')"; sleep 0.05
+age s30c 31; fire PostToolUse s30c "$R29" "" "$(tool Bash h0 helper-1)" >/dev/null
+age s30c 31; fire PreToolUse s30c "$R29" "" "$(tool Bash h1 helper-1)" >/dev/null
+age s30c 31; fire PostToolUse s30c "$R29" "" "$(tool Bash h1 helper-1)" >/dev/null
+age s30c 31; fire PostToolBatch s30c "$R29" "" '{"agent_id":"helper-1","tool_calls":[{"tool_use_id":"h1"}]}' >/dev/null; sleep 0.4
+W30C="$(rec s30c "r[\"state\"], r[\"prompt\"], r[\"activeAt\"] > $A30C")"; N30C="$(of s30c 0)"
+age s30c 31; fire PostToolUse s30c "$R29" "" "$(tool Bash p1)" >/dev/null; upto s30c 4
+age s30c 31; fire PreToolUse s30c "$R29" "" "$(tool Bash p2)" >/dev/null; edit s30c 'r["tools"]["p2"] -= 6000'
+age s30c 31; fire Notification s30c "$R29" "" '{"notification_type":"permission_prompt"}' >/dev/null; upto s30c 5
+age s30c 31; fire PostToolBatch s30c "$R29" "" '{"tool_calls":[{"tool_use_id":"p2"}]}' >/dev/null; upto s30c 6
+age s30c 31; fire PreToolUse s30c "$R29" "" "$(tool Bash m1)" >/dev/null
+age s30c 31; fire PreToolUse s30c "$R29" "" "$(tool Agent a1)" >/dev/null
+age s30c 31; fire PreToolUse s30c "$R29" "" "$(tool Bash h5 helper-2)" >/dev/null
+age s30c 31; fire PreToolUse s30c "$R29" "" "$(tool Bash h6 helper-3)" >/dev/null
+edit s30c 'r["tools"]["m1"] -= 60000; r["tools"]["a1"] -= 30000; r["tools"]["h5"] -= 6000'
+age s30c 31; fire Notification s30c "$R29" "" '{"notification_type":"permission_prompt"}' >/dev/null; upto s30c 7
+H30C="$(rec s30c 'r["prompt"], r["launches"]')"
+age s30c 31; fire PostToolUse s30c "$R29" "" "$(tool Bash h6 helper-3)" >/dev/null; sleep 0.4; N30D="$(of s30c 0)"
+age s30c 31; fire PostToolUse s30c "$R29" "" "$(tool Bash h5 helper-2)" >/dev/null; upto s30c 8
+if [ "$(of s30c 3 PRESENCE_STATE)" = waiting ] && [ "$W30C" = "('waiting', 'p1', True)" ] && [ "$N30C" = 3 ] \
+   && [ "$(of s30c 4 PRESENCE_STATE)" = working ] && [ "$(of s30c 5 PRESENCE_STATE)" = waiting ] \
+   && [ "$(of s30c 6 PRESENCE_STATE)" = working ] && [ "$(of s30c 7 PRESENCE_STATE)" = waiting ] \
+   && [ "$H30C" = "('h5', ['a1'])" ] && [ "$N30D" = 7 ] && [ "$(of s30c 8 PRESENCE_STATE)" = working ] \
+   && [ "$(rec s30c 'r["prompt"]')" = "" ]; then
+  ok "(30c) a helper's calls while a permission prompt is open → still waiting, activity still stamped; the prompted call ending → working; a refusal → working; the prompted call is the newest one older than the notice's delay, never a launch"
+else bad "(30c) w=$W30C n=$N30C h=$H30C n2=$N30D $(grep '"s30c"' "$LOG") $(cat "$RECORDS/s30c.json")"; fi
+
+# (30d) a question's own permission notice names no call (the question holds the wait), so its answer
+#       → working though a helper's long call is open; a helper's prompt already named is kept by it
+#       (the answer leaves it waiting until that call ends)
+begin s30d; age s30d 31; fire UserPromptSubmit s30d "$R29" >/dev/null; upto s30d 2
+age s30d 31; fire PreToolUse s30d "$R29" "" "$(tool Bash h7 helper-5)" >/dev/null; edit s30d 'r["tools"]["h7"] -= 60000'
+age s30d 31; fire PreToolUse s30d "$R29" "" "$(tool AskUserQuestion q7)" >/dev/null; upto s30d 3
+age s30d 31; fire Notification s30d "$R29" "" '{"notification_type":"permission_prompt"}' >/dev/null
+Q30D="$(rec s30d 'r["prompt"], r["asking"]')"
+age s30d 31; fire PostToolUse s30d "$R29" "" "$(tool AskUserQuestion q7)" >/dev/null; upto s30d 4
+age s30d 31; fire PreToolUse s30d "$R29" "" "$(tool Bash h8 helper-6)" >/dev/null; edit s30d 'r["tools"]["h8"] -= 6000'
+age s30d 31; fire Notification s30d "$R29" "" '{"notification_type":"permission_prompt"}' >/dev/null; upto s30d 5
+age s30d 31; fire PreToolUse s30d "$R29" "" "$(tool AskUserQuestion q8)" >/dev/null
+age s30d 31; fire Notification s30d "$R29" "" '{"notification_type":"permission_prompt"}' >/dev/null
+age s30d 31; fire PostToolUse s30d "$R29" "" "$(tool AskUserQuestion q8)" >/dev/null; sleep 0.4
+K30D="$(rec s30d 'r["state"], r["prompt"], r["asking"]')"; N30D="$(of s30d 0)"
+age s30d 31; fire PostToolUse s30d "$R29" "" "$(tool Bash h8 helper-6)" >/dev/null; upto s30d 6
+if [ "$(of s30d 3 PRESENCE_STATE)" = waiting ] && [ "$Q30D" = "('', 'q7')" ] && [ "$(of s30d 4 PRESENCE_STATE)" = working ] \
+   && [ "$(of s30d 5 PRESENCE_STATE)" = waiting ] && [ "$K30D" = "('waiting', 'h8', '')" ] && [ "$N30D" = 5 ] \
+   && [ "$(of s30d 6 PRESENCE_STATE)" = working ] && [ "$(rec s30d 'r["prompt"]')" = "" ]; then
+  ok "(30d) a question's own notice names no call, so its answer → working beside a helper's long call; a helper's prompt already named is kept through a question and its answer"
+else bad "(30d) q=$Q30D k=$K30D n=$N30D $(grep '"s30d"' "$LOG") $(cat "$RECORDS/s30d.json")"; fi
+
 # (31) the idle prompt (about 60 s after an interrupt, which fires no hook): open calls dropped, idle;
 #      the next prompt → working
 begin s31; age s31 31; fire UserPromptSubmit s31 "$R29" >/dev/null; upto s31 2

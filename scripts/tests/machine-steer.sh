@@ -164,6 +164,31 @@ class Launch:
         self.process.stdin.write(json.dumps(control) + "\n")
         self.process.stdin.flush()
 
+    def steer(self, control, timeout=10):
+        """Send an interrupt or a message to the session the launcher has just announced. It announces
+        `started` a moment before it holds the session it steers, so a control sent in that moment is
+        refused not-running; a slow machine (a two-core CI runner) can lose that race. Send it again
+        then, while the session lives; any other answer stands."""
+        ident = control["id"]
+
+        def not_running():
+            return sum(1 for line in self.lines if line.get("event") == "control-refused"
+                       and line.get("id") == ident and line.get("reason") == "not-running")
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            before = not_running()
+            self.send(control)
+            while time.time() < deadline:
+                if any(line.get("id") == ident and not (line.get("event") == "control-refused"
+                       and line.get("reason") == "not-running") for line in self.lines):
+                    return
+                if not_running() > before:
+                    break
+                time.sleep(0.05)
+            if self.process.poll() is not None:
+                return
+            time.sleep(0.1)
+
     def wait_for(self, event, ident=None, timeout=30):
         deadline = time.time() + timeout
         while time.time() < deadline:
@@ -187,7 +212,7 @@ class Launch:
 launch = Launch([[{"start": True}, {"until-interrupt": True}], [{"finish": True}, {"result": {}}]])
 started = launch.wait_for("started")
 check("the launcher started its session", started is not None, launch.raw)
-launch.send({"control": "interrupt", "id": "c1"})
+launch.steer({"control": "interrupt", "id": "c1"})
 check("an interrupt is answered interrupted, naming its id", launch.wait_for("interrupted", "c1") is not None, launch.raw)
 time.sleep(1.5)
 check("the interrupted turn ended on an error, and the session is held open for its person",
@@ -205,7 +230,7 @@ check("the message text is never on the launcher's output", TEXT not in "".join(
 # Interrupted, and no message follows: the session ends after the hold.
 launch = Launch([[{"start": True}, {"until-interrupt": True}]], DEVSTRIDE_UNATTENDED_HOLD_SECONDS="2")
 launch.wait_for("started")
-launch.send({"control": "interrupt", "id": "c3"})
+launch.steer({"control": "interrupt", "id": "c3"})
 check("an interrupt is answered", launch.wait_for("interrupted", "c3") is not None, launch.raw)
 begun = time.time()
 ended = launch.end()
@@ -223,11 +248,11 @@ check("the hold running out hands the step back without asking the person a ques
 # A message during a turn: taken when the turn ends; a bad one is refused.
 launch = Launch([[{"start": True}, {"sleep": 3}, {"finish": True}, {"result": {}}]])
 launch.wait_for("started")
-launch.send({"control": "message", "id": "c4", "text": "ring \u0007 the bell"})
+launch.steer({"control": "message", "id": "c4", "text": "ring \u0007 the bell"})
 refused = launch.wait_for("control-refused", "c4")
 check("a message holding a control character is refused, never sent",
       refused is not None and refused.get("reason") == "bad-message", launch.raw)
-launch.send({"control": "message", "id": "c5", "text": TEXT})
+launch.steer({"control": "message", "id": "c5", "text": TEXT})
 queued = launch.wait_for("message-delivered", "c5")
 check("a message during a turn is taken at the end of that turn", queued is not None and queued.get("when") == "end-of-turn",
       launch.raw)
@@ -243,7 +268,7 @@ check("an unknown control is ignored, and the run ends as it would have", ended 
 launch = Launch([[{"start": True}, {"sleep": 3}, {"text": "Still reading the spec."}, {"result": {}}],
                  [{"sleep": 7}, {"finish": True}, {"result": {}}]])
 launch.wait_for("started")
-launch.send({"control": "message", "id": "c7", "text": "Use the v2 format."})
+launch.steer({"control": "message", "id": "c7", "text": "Use the v2 format."})
 queued = launch.wait_for("message-delivered", "c7")
 ended = launch.end()
 messages = [json.loads(line) for line in open(os.path.join(WORK, "messages.log"))]
@@ -252,7 +277,7 @@ check("a message sent mid-turn, whose turn then ends with the step open, is take
       and ended.get("outcome") == "finished" and messages[-1] == "Use the v2 format.", launch.raw)
 launch = Launch([[{"start": True}, {"sleep": 3}, {"text": "Still reading the spec."}, {"result": {}}]])
 launch.wait_for("started")
-launch.send({"control": "message", "id": "c8", "text": "Use the v2 format."})
+launch.steer({"control": "message", "id": "c8", "text": "Use the v2 format."})
 ended = launch.end()
 check("... and when that next turn also ends with the step open, the step is handed back as before",
       ended is not None and ended.get("outcome") == "waiting", launch.raw)
@@ -262,7 +287,7 @@ NOTICE = {"raw": json.dumps({"type": "rate_limit_event", "rate_limit_info": {"st
 launch = Launch([[{"start": True}, {"sleep": 3}, {"text": "Still reading the spec."}, {"result": {}}]
                  + [{"sleep": 3}, NOTICE] * 8])
 launch.wait_for("started")
-launch.send({"control": "message", "id": "c9", "text": "Use the v2 format."})
+launch.steer({"control": "message", "id": "c9", "text": "Use the v2 format."})
 begun = time.time()
 ended = launch.end(timeout=40)
 check("... and notices between turns do not stretch the wait: the step is handed back within about 10 seconds",
@@ -274,7 +299,7 @@ check("... and notices between turns do not stretch the wait: the step is handed
 launch = Launch([[{"start": True}, {"until-interrupt": True, "answer": "error"}, {"sleep": 1}, {"finish": True},
                   {"result": {}}]])
 launch.wait_for("started")
-launch.send({"control": "interrupt", "id": "c10"})
+launch.steer({"control": "interrupt", "id": "c10"})
 refused = launch.wait_for("control-refused", "c10")
 check("an interrupt Claude Code answers with an error is refused with its reason, never interrupted",
       refused is not None and refused.get("reason") == "No turn to interrupt"
@@ -286,7 +311,7 @@ check("and holds nothing: the turn's own result ends the run as it would have",
 # A turn that ends before its interrupt is answered: the normal rule, and the press is refused.
 launch = Launch([[{"start": True}, {"until-interrupt": True, "answer": "none"}]])
 launch.wait_for("started")
-launch.send({"control": "interrupt", "id": "c11"})
+launch.steer({"control": "interrupt", "id": "c11"})
 refused = launch.wait_for("control-refused", "c11")
 check("a result with no answer to the interrupt: the press is refused",
       refused is not None and launch.wait_for("interrupted", "c11", timeout=0.1) is None, launch.raw)
@@ -299,7 +324,7 @@ check("and that result ends the step by the normal rule, never held",
 # A budget limit right after an acknowledged interrupt still ends the step on that limit.
 launch = Launch([[{"start": True}, {"until-interrupt": True, "then": {"subtype": "error_max_budget_usd"}}]])
 launch.wait_for("started")
-launch.send({"control": "interrupt", "id": "c12"})
+launch.steer({"control": "interrupt", "id": "c12"})
 begun = time.time()
 ended = launch.end()
 check("a budget-limit result after an interrupt ends the step on the limit, never held",
@@ -310,7 +335,7 @@ check("a budget-limit result after an interrupt ends the step on the limit, neve
 launch = Launch([[{"start": True}, {"until-interrupt": True}, {"sleep": 1}, {"text": "a background task finished"},
                   {"result": {}}]])
 launch.wait_for("started")
-launch.send({"control": "interrupt", "id": "c13"})
+launch.steer({"control": "interrupt", "id": "c13"})
 check("the interrupt is answered", launch.wait_for("interrupted", "c13") is not None, launch.raw)
 begun = time.time()
 ended = launch.end()
@@ -323,7 +348,7 @@ check("a second result during the hold ends the step by the normal rule, not the
 # Between turns the fake answers an interrupt with success and no result, as Claude Code 2.1.340 did.
 launch = Launch([[{"start": True}, {"until-interrupt": True}], [{"text": "carried on"}, {"result": {}}]])
 launch.wait_for("started")
-launch.send({"control": "interrupt", "id": "c14"})
+launch.steer({"control": "interrupt", "id": "c14"})
 check("the first interrupt is answered", launch.wait_for("interrupted", "c14") is not None, launch.raw)
 time.sleep(1)
 launch.send({"control": "interrupt", "id": "c15"})
@@ -374,7 +399,7 @@ check("the run carries on to its end", ended is not None and ended.get("outcome"
 # With prompts routed, the hold still ends a session that gets no message.
 launch = Launch([[{"start": True}, {"until-interrupt": True}]], route=True, DEVSTRIDE_UNATTENDED_HOLD_SECONDS="2")
 launch.wait_for("started")
-launch.send({"control": "interrupt", "id": "c20"})
+launch.steer({"control": "interrupt", "id": "c20"})
 launch.wait_for("interrupted", "c20")
 ended = launch.end()
 check("a routed session held with no message ends once the hold is over",

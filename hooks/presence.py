@@ -83,7 +83,13 @@ The contract: skills/setup/references/session-presence.md.
                                call a deny rule, a hook or a person refused fires PreToolUse but never
                                PostToolUse; state "working"
            Notification     -> only permission_prompt, elicitation_dialog and elicitation_url_dialog
-                               (state "waiting": a prompt waits on the person), elicitation_response and
+                               (state "waiting": a prompt waits on the person, on the newest open
+                               call at least 5 seconds old, the notice coming about 6 seconds after
+                               the prompt (of the agent the notice names, when it names one and has
+                               a call open, else of any agent; never a call that launched a helper
+                               agent; with none that old, the newest; while a question is open,
+                               whose own notice this is, none is named and a named one is kept),
+                               elicitation_response and
                                elicitation_complete (state "working": the person answered, the call
                                goes on; not while a question is open) and idle_prompt (about
                                60 seconds after a finished turn: every open call is dropped and the
@@ -117,7 +123,11 @@ The contract: skills/setup/references/session-presence.md.
            background helper's calls go on while the person decides): only that question's own
            PostToolUse or PostToolUseFailure (any main-conversation one when it carried no
            tool_use_id), a prompt, a finished turn or an Esc the keeper reads ends it; the idle prompt does not (it keeps
-           the state "waiting" while a question or a permission prompt is open).
+           the state "waiting" while a question or a permission prompt is open). A permission or
+           elicitation prompt holds the state the same way: a helper agent's calls go on and still
+           count as activity, but only the prompted call ending (its PostToolUse or
+           PostToolUseFailure, or a PostToolBatch that closes it), the person's
+           elicitation answer, a prompt, a finished turn or an Esc ends the wait.
            A state change within 30 seconds of the last send is held: the next hook or keeper send
            carries it, and the keeper sends it once those 30 seconds pass (both compare against the
            last state REPORTED, so a held change is not lost).
@@ -348,6 +358,8 @@ NOTICES = ("permission_prompt", "idle_prompt", "elicitation_dialog", "elicitatio
            "elicitation_complete")
 ANSWERED = ("elicitation_response", "elicitation_complete")  # the person answered an MCP prompt
 QUESTIONS = ("AskUserQuestion", "ExitPlanMode")  # the main conversation asking its person
+LAUNCHERS = ("Agent", "Task")  # a call that runs a helper agent: never the call a prompt waits on
+PROMPT_DELAY_MS = 5000  # a prompt's notice comes about 6 s after it: a call this new did not prompt
 OPEN_LIMIT = 64          # open calls kept per session; the oldest is dropped beyond it
 TRANSCRIPT_TAIL = 262144  # bytes at the end of the transcript the keeper reads to find an interrupt
 INTERRUPTED = "[Request interrupted by user"  # how Claude Code's transcript opens the entry for an Esc
@@ -1101,6 +1113,10 @@ def transition(event, payload, record, now_ms):
     calls = open_calls(record)
     callers = record.get("callers") if isinstance(record.get("callers"), dict) else {}
     asking = record.get("asking") if isinstance(record.get("asking"), str) else ""
+    # the call a permission or elicitation prompt waits on ("-": none open could be named); like a
+    # question, it keeps the state "waiting" whatever a helper agent does until the person answers it
+    prompt = record.get("prompt") if isinstance(record.get("prompt"), str) else ""
+    launches = {c for c in record.get("launches") or [] if isinstance(c, str)} if isinstance(record.get("launches"), list) else set()
     call = payload.get("tool_use_id") if isinstance(payload.get("tool_use_id"), str) else ""
     main = not payload.get("agent_id")
     agent = "" if main else str(payload.get("agent_id"))[:128]
@@ -1109,7 +1125,7 @@ def transition(event, payload, record, now_ms):
     still_asked = event == "Notification" and payload.get("notification_type") == "idle_prompt" and record.get("state") == "waiting"
     if event in ("SessionStart", "UserPromptSubmit", "Stop", "StopFailure", "Interrupt") or (
             event == "Notification" and payload.get("notification_type") == "idle_prompt" and not still_asked):
-        asking = ""
+        asking, prompt = "", ""
     if event in FIRST:
         calls = {}
         record.update({"background": 0, "failed": False, "prompted": now_ms})
@@ -1121,25 +1137,31 @@ def transition(event, payload, record, now_ms):
             state = "waiting"  # a question or a plan approval: the person's turn
             asking = call if TOOL_ID.match(call) else "-"
         else:
-            state = None if asking else "working"
+            state = None if asking or prompt else "working"
             if TOOL_ID.match(call):
                 calls[call] = now_ms
                 if agent:
                     callers[call] = agent
+                if payload.get("tool_name") in LAUNCHERS:
+                    launches.add(call)
                 for oldest in sorted(calls, key=calls.get)[:max(0, len(calls) - OPEN_LIMIT)]:
                     del calls[oldest]
     elif event in ("PostToolUse", "PostToolUseFailure"):
         calls.pop(call, None)
         if asking and (call == asking or (asking == "-" and main)):
             asking = ""  # the person answered
-        state = None if asking else "working"
+        if prompt and (main if prompt == "-" else prompt not in calls):
+            prompt = ""  # the prompted call went ahead or failed: the person answered
+        state = None if asking or prompt else "working"
     elif event == "PostToolBatch":
         listed = payload.get("tool_calls") if isinstance(payload.get("tool_calls"), list) else []
         listed = {c.get("tool_use_id") for c in listed if isinstance(c, dict) and isinstance(c.get("tool_use_id"), str)}
         calls = {key: start for key, start in calls.items() if key not in listed and callers.get(key, "") != agent}
         if asking and (asking in listed or (asking == "-" and main)):
             asking = ""
-        state = None if asking else "working"
+        if prompt and (main if prompt == "-" else prompt not in calls):
+            prompt = ""  # the prompted call was refused, or its batch finished
+        state = None if asking or prompt else "working"
     elif event == "Notification":
         if payload.get("notification_type") == "idle_prompt":
             if not still_asked:
@@ -1149,9 +1171,13 @@ def transition(event, payload, record, now_ms):
                 state = "idle"  # sitting at the prompt: nothing was asked (else waiting on its own
                 # work, unable to continue, or a question still open)
         elif payload.get("notification_type") in ANSWERED:
+            prompt = ""
             state = None if asking else "working"
         else:
             state = "waiting"  # a permission or elicitation prompt
+            # an open question gets a notice of its own, which names no call (the question holds
+            # the wait) and keeps a helper's prompt already named
+            prompt = prompt if asking else prompted(calls, callers, launches, agent, now_ms)
     elif event in ("Stop", "Interrupt"):
         calls = {}
         record["failed"] = False
@@ -1170,7 +1196,23 @@ def transition(event, payload, record, now_ms):
     record["tools"] = calls
     record["callers"] = {key: str(callers[key])[:128] for key in calls if key in callers}
     record["asking"] = asking
+    record["prompt"] = prompt if prompt == "-" or prompt in calls else ""
+    record["launches"] = sorted(c for c in launches if c in calls)
     return state, active
+
+
+def prompted(calls, callers, launches, agent, now_ms):
+    """The open call a permission or elicitation prompt waits on, "-" when none can be named. The
+    notice comes about six seconds after the prompt appears, so a call opened since (a busy
+    helper's) is not the prompted one: the newest open call at least PROMPT_DELAY_MS old, of the
+    agent the notice names when it names one with a call open (else of any agent), never a call
+    that launched a helper; when no call is that old (a notice that came at once), the newest."""
+    open_ = [c for c in calls if c not in launches]
+    if agent:
+        open_ = [c for c in open_ if callers.get(c, "") == agent] or open_
+    settled = [c for c in open_ if calls[c] <= now_ms - PROMPT_DELAY_MS]
+    pool = settled or open_
+    return max(pool, key=lambda c: calls[c]) if pool else "-"
 
 
 def item_of(branch):
