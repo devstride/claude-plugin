@@ -29,9 +29,9 @@ the same answers every time, also after a restart or a cleared conversation. The
   status  {"runId"?, "item"?, "evidence"?} | {"all": true, "others"?, "cwd"?, "unsent"?}
   resume  {"runId"?, "item"?, "workflow"?, "answer"?, "session"?, "beside"?}
   wait    {"runId"?, "item"?, "stepId", "attempt", "reason"?}   the issued step is waiting inside itself
-  hand-back {"runId"?, "item"?, "stepId", "attempt", "reason"}  the issued step now waits on a person: the run
-          stops for one exactly as when a step asks a question (a launcher whose session met what it may
-          not do, or ended with the step still open); `resume` issues the step again
+  hand-back {"runId"?, "item"?, "stepId", "attempt", "reason", "question"?, "questionText"?}  the issued step now
+          waits on a person: the run stops for one exactly as when a step asks a question (a launcher whose
+          session met what it may not do, or ended with the step still open); `resume` issues the step again
   judge   {"item", "answer"}               whether the newest tracked run of an item did every required step
   repository                               (no stdin) {"repository": "host/owner/name" | null} for this checkout
 
@@ -83,7 +83,7 @@ sys.dont_write_bytecode = True  # loading the helpers below must never write int
 HERE = os.path.dirname(os.path.abspath(__file__))
 PLUGIN_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
 CATALOG_PATH = os.path.join(PLUGIN_ROOT, "schemas", "step-contracts.json")
-COMMANDS = ("start", "next", "done", "wait", "hand-back", "status", "resume", "judge", "repository")
+COMMANDS = ("start", "next", "done", "wait", "hand-back", "status", "resume", "judge", "repository", "result")
 MOVING = ("start", "next", "done", "wait", "hand-back", "resume")  # the commands that move a run on: a stopped session gets none
 
 KEEP_SECONDS = 7 * 24 * 3600
@@ -106,6 +106,12 @@ EVENT_ANSWER_MAX = 2000       # a person's reply, as an event carries it
 SUMMARY_HEADLINE_MAX, SUMMARY_BODY_MAX = 120, 1200
 EVENT_BATCH = 50
 RECORD_TOOL, CATALOG_TOOL = "record_workflow_run_events", "put_step_contract_catalog"
+# A step that waits on its person sends what it asks on its step-answered event (`question`), so the
+# tracker can tell the person and take their answer; resume reads that answer back (ANSWER_TOOL)
+# when it is given none. The limits are the tracker's: longer text is cut and marked not whole.
+ANSWER_TOOL = "get_workflow_run_answer"
+QUESTION_MAX_CHARS, QUESTION_CHOICES_MAX, QUESTION_CHOICE_MAX_CHARS = 1000, 4, 200
+CONFIRM_CHOICES = ("yes", "no")
 SEND_SECONDS = 5              # one call's limit, and the limit of every call one command makes together
 SEND_LEAST_SECONDS = 0.5      # with less than this left of the limit, the rest waits for the next command
 SEND_SKIP_SECONDS = 60        # after a failed send, how long the next commands do not try
@@ -144,10 +150,13 @@ SESSION = re.compile(r"^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$")
 RUN_ID = re.compile(r"^[0-9a-f]{32}$")
 SLUG = re.compile(r"^[a-z][a-z0-9-]{0,63}$")
 SEMVER = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
+# The command a machine's supervisor started this session for (DEVSTRIDE_COMMAND_ID): a command id.
+COMMAND_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 CONTRACT = re.compile(r"^([a-z][a-z0-9-]*)@([0-9]+)$")
 COMMIT_ID = re.compile(r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")
 GIT_REF = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/@^~-]{0,199}$")
 CONTROL = re.compile(r"[\x00-\x1f\x7f]")
+QUESTION_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")  # a question keeps its line breaks and tabs
 FENCE_OPEN = re.compile(r"^\s*```json\s*$")
 TEMPLATE_FIELD = re.compile(r"\{([A-Za-z][A-Za-z0-9]*)\}")
 PAYLOAD_PATH = re.compile(
@@ -403,6 +412,7 @@ DECIDED_NOTE = "Decided from the repository's config, with no model turn: "
 REPORT = None   # skills/build-item/scripts/workflow_report.py: hashing, normalizing, capping, the off switch
 CLAIMS = None   # skills/build-item/scripts/claim_record.py: the session id, the machine name and the plugin version
 CONNECTION = None  # skills/build-item/scripts/devstride_connection.py, loaded only when history is sent
+RESULTS = None  # run_result.py, beside this file: the result an unattended run leaves, loaded only by `result`
 CATALOG_DOCUMENT = None  # schemas/step-contracts.json as load_catalog read it: its hash names it to DevStride
 STOPS = None    # skills/build-item/scripts/session_stop.py: the stop a person asked for, kept on this machine
 CONVERSATION = None  # run_conversation.py beside this file, loaded only when a run's conversation is kept
@@ -2411,6 +2421,14 @@ def event_time(text):
     return stamp(seconds)
 
 
+def started_by_command():
+    """{"commandId": <id>} when this session was started for a command DevStride sent the machine
+    (DEVSTRIDE_COMMAND_ID, set by the machine's supervisor), else {}: the run's history then says the
+    run was started, or carried on, from DevStride."""
+    value = os.environ.get("DEVSTRIDE_COMMAND_ID") or ""
+    return {"commandId": value} if COMMAND_ID.match(value) else {}
+
+
 def event_text(value, limit):
     """Text as one of an event's short fields carries it (one line, cut to its limit), or None."""
     return (REPORT.clean_text(value, limit) or None) if isinstance(value, str) else None
@@ -3445,7 +3463,7 @@ class Run:
                 "builtinId": event_text(state.get("builtinId"), 100),
                 "trackerOutcomes": [word for word in state.get("trackerOutcomes") or [] if isinstance(word, str)][:50],
                 "rehearsal": bool(state.get("rehearsal")), "skillManifest": list(state.get("skillManifest") or [])[:40],
-                "context": context}
+                "context": context, **started_by_command()}
 
     def step_ran(self, index):
         """What ran a step, as an event names it."""
@@ -3459,6 +3477,26 @@ class Run:
         if ran.get("effort") in AGENT_EFFORTS:
             out["effort"] = ran["effort"]
         return out
+
+    def question(self, text, choices=(), free_text=True, fallback=None):
+        """What a step that now waits on its person asks them, as its step-answered event carries it:
+        the text cut to the tracker's limit (withheld when the part shown looks like a credential:
+        then `fallback`, the step's one-line reason, when it has one fit to show; marked not whole
+        when any of that happened), the answers offered, whether an answer in the person's own words
+        is taken (a confirm takes only its yes or no), and whether nobody is at this session's
+        terminal to answer there."""
+        text = text if isinstance(text, str) else ""
+        shown = REPORT.clip(text.strip(), QUESTION_MAX_CHARS)
+        # read a little past the cut, so a credential the cut splits in two is still seen whole
+        withheld = text == WITHHELD or has_secret(text.strip()[:QUESTION_MAX_CHARS + QUESTION_CHOICE_MAX_CHARS])
+        if withheld:
+            usable = isinstance(fallback, str) and fallback.strip() and fallback != WITHHELD and not has_secret(fallback)
+            shown = REPORT.clip(fallback.strip(), QUESTION_MAX_CHARS) if usable else WITHHELD
+        offered = [choice.strip()[:QUESTION_CHOICE_MAX_CHARS] for choice in choices
+                   if isinstance(choice, str) and choice.strip() and not has_secret(choice)][:QUESTION_CHOICES_MAX]
+        return {"text": shown or "The run waits for your answer.", "whole": bool(shown) and not withheld and shown == text.strip(),
+                "choices": offered, "freeText": bool(free_text) or not offered,
+                "unattended": self.world.env.get("DEVSTRIDE_UNATTENDED") == "1"}
 
     def answered(self, index, actor="agent", **more):
         """The step-answered event for a step's record as it now stands."""
@@ -3778,6 +3816,10 @@ class Run:
             if value is MISSING and not optional:
                 raise KeyError(key)
             out[key] = None if value is MISSING else value
+        if "answer" not in out and not self.is_gate(index) and isinstance(record.get("answer"), str):
+            # A person's answer to what this step asked reaches it whatever its contract maps: a step
+            # handed back as a question is resumed with their words, and only the payload carries them.
+            out["answer"] = record["answer"]
         out["step"], out["contract"] = step["id"], step["contract"]
         if step.get("settings"):
             # What the workflow set on this step; the step applies each only where it is at least as
@@ -4258,6 +4300,8 @@ class Run:
         record.update(attempt=record["attempt"] + 1, status="issued", verdict=None, evidence=[], links={},
                       startedAt=self.world.now(), endedAt=None, refresh=refresh, redo=None, issuedHead=self.commit, ran=ran,
                       waiting=None)
+        if cause in ("stale", "superseded"):
+            record["answer"] = None  # a reply was to what the step asked then: this attempt is for another cause
         if step["run"]["source"] == "library":
             record["libraryFile"], record["libraryFetches"] = resolved["file"], 0
         record["class"] = None
@@ -4478,6 +4522,7 @@ class Run:
         elif kind in ("ask", "confirm"):
             record["status"] = "waiting"
             after = ("needs-person", detail if kind == "ask" else line)
+            more["question"] = self.question(detail or line, CONFIRM_CHOICES if kind == "confirm" else (), kind != "confirm")
         elif kind == PARK_CLASS:
             gate, since = self.requested_gate(text)
             if not self.asks_person(index) or gate is None:
@@ -4550,12 +4595,13 @@ class Run:
         self.emit("run-rewound", {"fromStepId": self.steps[index]["id"], "toStepId": self.steps[target]["id"],
                                   "contract": event_text(contract, 100), "resetStepIds": again[:EVENT_LIST_MAX]})
 
-    def confirm(self, index, text, yes):
+    def confirm(self, index, text, yes, stored=False):
         """A person's answer to a confirm verdict. A yes records the verdict as accepted: the step
         is done as it answered, never run again, and its result carries the answer. A no ends the
-        run as declined."""
+        run as declined. An answer the person gave in the tracker (`stored`) is kept there: the event
+        says where it was given (`answeredIn`), never what it was."""
         state, record = self.state, self.record(index)
-        self.emit("run-resumed", {"answer": event_answer(text), "confirm": "yes" if yes else "no"}, actor="person")
+        self.emit("run-resumed", dict(given_answer(text, stored), confirm="yes" if yes else "no"), actor="person")
         state["stopped"] = None
         record.update(status="done", endedAt=self.world.now(), answer=text, accepted=yes,
                       verdict=REPORT.clean_verdict("%s (%s)" % (record["verdict"], "accepted" if yes else "declined")))
@@ -4865,6 +4911,11 @@ def command_hand_back(world, request, contracts):
         raise Refuse("bad-request", "hand-back names the step (stepId) and its attempt (a whole number)")
     if not isinstance(reason, str) or not REPORT.clean_verdict(reason):
         raise Refuse("bad-request", "reason is one line saying why the step now waits on a person")
+    if "question" in request and not isinstance(request["question"], bool):
+        raise Refuse("bad-request", "question is true or false")
+    asked = request.get("questionText")
+    if asked is not None and not isinstance(asked, str):
+        raise Refuse("bad-request", "questionText is text: what the session last said to its person")
     if state["current"] != {"stepId": step_id, "attempt": attempt}:
         raise Refuse("not-current-step", "the run has not issued attempt %s of step %s" % (attempt, step_id))
     index = run.index_of(step_id)
@@ -4879,7 +4930,15 @@ def command_hand_back(world, request, contracts):
     state["current"] = None
     if state.get("reclaim") == step_id:
         del state["reclaim"]  # handed back is answered, as complete() treats it, and as the tracker replays it
-    run.answered(index, actor="script")
+    if request.get("question") is True:
+        # The launcher's word that the session ended its turn asking its person something: the
+        # tracker files it as a question. A session that failed, hit a limit or was stopped is not one.
+        # What it asked is its whole last message when the launcher handed that over (agents tend to
+        # open with a summary and ask at the end), cut to the tracker's limit; else the reason.
+        said = QUESTION_CONTROL.sub(" ", asked).strip() if isinstance(asked, str) else ""
+        run.answered(index, actor="script", question=run.question(said or reason, fallback=reason))
+    else:
+        run.answered(index, actor="script")
     run.stop("needs-person", reason, index)
     run.may_have_landed(index)  # a merge handed back may have landed first: resume answers with the stop until told
     answer = run.stopped_answer()
@@ -5113,7 +5172,8 @@ def adopt(world, request, session, cwd):
     folder = state_dir(world, create=False)
     if folder is None or not (item or run_id):
         raise Refuse("no-run", "there is no unfinished run to resume")
-    found, elsewhere = [], 0
+    found, elsewhere, foreign = [], 0, 0
+    ours = MISSING  # this session's organization, read only once a run is found that names its own
     for name in os.listdir(folder):
         if not name.endswith(".%s.json" % item if item else ".json") or not is_state_name(name):
             continue
@@ -5126,10 +5186,19 @@ def adopt(world, request, session, cwd):
         if (not state["outcome"] and state["sessionId"] != session and (item is None or state["item"] == item)
                 and (not run_id or state["runId"] == run_id) and name in state_names(state)
                 and runs_workflow(state, wanted)):
-            if same_repository(world, state, cwd):
-                found.append((modified, path, state))
-            else:
+            if not same_repository(world, state, cwd):
                 elsewhere += 1
+                continue
+            theirs = run_organization(state)
+            if theirs and ours is MISSING:
+                ours = session_organization(world, cwd)
+            if theirs and ours not in (MISSING, None) and theirs != ours:
+                foreign += 1  # the same item number in another organization is another item
+                continue
+            found.append((modified, path, state))
+    if not found and foreign:
+        raise Refuse("run-other-organization", "the unfinished run for %s belongs to another organization; it is never "
+                     "adopted here: start a run for this organization" % (item or run_id))
     if not found and elsewhere:
         raise Refuse("run-other-repository", "the unfinished run for %s belongs to another repository; it is never "
                      "adopted here: start a run in this repository" % (item or run_id))
@@ -5150,6 +5219,42 @@ def adopt(world, request, session, cwd):
     state["context"]["cwd"] = cwd  # proofs are read in the checkout that carries the run on
     state["adoptedFrom"] = adopted_from  # kept: an adopted run goes on only on its story branch
     return folder, state, adopted_from, old_path
+
+
+def run_organization(state):
+    """The organization a run works in, as it recorded it, or None when it never knew."""
+    named = state.get("historyOrg") or state.get("organizationId")
+    return named if isinstance(named, str) and named else None
+
+
+def session_organization(world, cwd):
+    """The organization this session works in, when it is known: the one its supervisor started it
+    for, else the one its checkout's key signs in to."""
+    named = world.env.get("DEVSTRIDE_SUPERVISED_ORG_ID")
+    return named if isinstance(named, str) and named else world.organization(cwd)
+
+
+def stored_answer(world, state, at):
+    """The answer the person gave in the tracker to what the run asked at its waiting step, or None:
+    one bounded call, and none at all when this run's history is not sent. A failed call, a
+    question not answered yet or one that was closed all read the same: no answer, so the step is
+    issued again as it would be without one."""
+    cwd = state["context"].get("cwd")
+    try:
+        if history_off(world, cwd):
+            return None
+        said = world.send(ANSWER_TOOL, {"runId": state["runId"], "stepId": at, "attempt": state["steps"][at]["attempt"]}, cwd)
+    except Exception:
+        return None
+    given = said.get("answer") if isinstance(said, dict) and said.get("status") == "answered" else None
+    return given[:ANSWER_MAX_CHARS] if isinstance(given, str) and given.strip() else None
+
+
+def given_answer(text, stored):
+    """How a run-resumed event carries a person's answer: their words when they gave them to the
+    session; when they answered in the tracker, only that they did (`answeredIn`), so the words stay
+    with the tracker's question and the event is still the person's."""
+    return {"answer": None, "answeredIn": "devstride"} if stored else {"answer": event_answer(text)}
 
 
 def command_resume(world, request, contracts):
@@ -5191,7 +5296,7 @@ def command_resume(world, request, contracts):
                                  "branch": event_text(world.branch(cwd), 300)})
     if request.get("close") is True:
         # A run whose item was finished elsewhere: ended as interrupted, never carried on.
-        run.emit("run-resumed", {"close": True})
+        run.emit("run-resumed", {"close": True, **started_by_command()})
         answer = run.finish("interrupted")
     elif (state["stopped"] or {}).get("mayHaveLanded") and "landed" not in request:
         # merge-may-have-landed: answered with the stop until the driver has checked the landing.
@@ -5205,19 +5310,26 @@ def command_resume(world, request, contracts):
         commit(world, folder, run, answer, old_path)
         return answer
     at = (state["stopped"] or state["current"] or {}).get("stepId")
+    stored = False
+    if at and answer_text is None and (state["stopped"] or {}).get("kind") == "needs-person":
+        # Given no answer: the one the person gave in the tracker, if they did and the step can use it.
+        answer_text = stored_answer(world, state, at)
+        if answer_text is not None and state["steps"][at]["class"] == "confirm" and not CONFIRM_ANSWER.match(answer_text):
+            answer_text = None  # a confirm takes only a yes or no: read as no answer, so the step is asked again
+        stored = answer_text is not None
     if at and state["stopped"] and answer_text is not None and state["steps"][at]["class"] == "confirm" and state["steps"][at]["status"] == "waiting":
         # A confirm verdict is answered, never run again: without an answer the step is issued again below.
         said = CONFIRM_ANSWER.match(answer_text)
         if said is None:
             raise Refuse("confirm-answer", "step %s waits for an answer that starts with yes or no" % at)
-        answer = run.confirm(run.index_of(at), answer_text, said.group(1).lower() == "yes")
+        answer = run.confirm(run.index_of(at), answer_text, said.group(1).lower() == "yes", stored)
         if adopted_from:
             answer["adoptedFrom"] = adopted_from
         run.tell_decided(answer)
         commit(world, folder, run, answer, old_path)
         return answer
     # The run is carried on: one event, the person's when it carries their reply.
-    resumed = {"answer": event_answer(answer_text), "confirm": None}
+    resumed = {**given_answer(answer_text, stored), "confirm": None, **started_by_command()}
     if "landed" in request:
         resumed["landed"] = False
     run.emit("run-resumed", resumed, actor="person" if answer_text is not None else "agent")
@@ -5239,6 +5351,75 @@ def command_resume(world, request, contracts):
     return answer
 
 
+def results():
+    """The module that keeps the result an unattended run leaves (run_result.py), loaded by file path."""
+    global RESULTS
+    if RESULTS is None:
+        spec = importlib.util.spec_from_file_location("devstride_run_result", os.path.join(HERE, "run_result.py"))
+        RESULTS = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(RESULTS)
+    return RESULTS
+
+
+def describe_run(state):
+    """A run as its result names it: the last step it finished with its verdict, and the step it is
+    at (issued, stopped at, or parked at) with that step's attempt."""
+    order = [step["id"] for step in flat_steps(state["definition"])]
+    done = [(str(state["steps"][at].get("endedAt") or ""), index, at) for index, at in enumerate(order)
+            if state["steps"][at]["status"] == "done"]
+    last = max(done)[2] if done else None
+    position = position_of(state)
+    at = position["stepId"] if position else None
+    return {"run": state["runId"], "item": state["item"], "runState": run_state(state),
+            "stopKind": (state["stopped"] or {}).get("kind"), "stopReason": (state["stopped"] or {}).get("reason"),
+            "lastCompletedStep": {"id": last, "verdict": state["steps"][last]["verdict"]} if last else None,
+            "openStep": {"id": at, "attempt": state["steps"][at]["attempt"]} if at else None}
+
+
+def run_of_session(world, session, item, run_id=None):
+    """The run a session holds for an item (or with that run id), read only: an unfinished one
+    first, else the newest. None when it holds none."""
+    folder = state_dir(world, create=False)
+    found = [state for state in (own_states(world, folder) if folder else [])
+             if state["sessionId"] == session and (state["runId"] == run_id if run_id else state["item"] == item)]
+    found.sort(key=lambda state: (not state["outcome"], str(state["startedAt"])))
+    return found[-1] if found else None
+
+
+def command_result(world, request, contracts):
+    """The result an unattended run left on this machine, for the program that started it: by
+    `session`, `runId` or `item` (the newest launch that matches). Read-only. A result still
+    `running` whose launcher is gone reads `interrupted`, and what is safe next is worked out from
+    the run's saved state: a step that was issued and never answered is safe to issue again.
+    `describe` true answers with the run alone, as the launcher asks when it writes its ending."""
+    session, item, run_id = request.get("session"), item_of(request.get("item")), request.get("runId")
+    if session is not None and not (isinstance(session, str) and SESSION.match(session)):
+        raise Refuse("bad-request", "session must be 1 to 128 letters, digits, dots, hyphens or underscores")
+    if run_id is not None and not (isinstance(run_id, str) and RUN_ID.match(run_id)):
+        raise Refuse("bad-request", "runId is 32 lower-case hex characters")
+    if request.get("describe") is True:
+        if not session:
+            raise Refuse("bad-request", "describe names the session")
+        state = run_of_session(world, session, item, run_id)
+        return {"described": describe_run(state) if state else None}
+    if not (session or item or run_id):
+        raise Refuse("bad-request", "result names a session, a runId or an item")
+    module = results()
+    result = module.find(world.env, session=session, item=item, run=run_id)
+    if result is None:
+        raise Refuse("no-result", "no unattended run left a result for that on this machine")
+    if result.get("state") != "running" or module.alive(result):
+        return result
+    state = run_of_session(world, result["sessionId"], result.get("item"), result.get("run"))
+    described = describe_run(state) if state else {}
+    opened = described.get("openStep")
+    result.update(state="interrupted", reason="The launcher ended before it could write how the run ended",
+                  run=described.get("run"), lastCompletedStep=described.get("lastCompletedStep"),
+                  openStep=dict(opened, handedBack=False) if opened else None,
+                  next=module.next_for(None, None, described))
+    return result
+
+
 def command_repository(world, request, contracts):
     """This checkout's repository as the tracker names it; never the raw address, which can carry a credential."""
     return {"repository": REPORT.read_repository(os.getcwd())}
@@ -5256,7 +5437,8 @@ class RunnerView:
 
 ENGINE_COMMANDS = ("start", "next", "done", "wait", "hand-back", "status", "resume")
 HANDLERS = {"repository": command_repository, "start": command_start, "next": command_next, "done": command_done,
-            "wait": command_wait, "hand-back": command_hand_back, "status": command_status, "resume": command_resume, "judge": command_judge}
+            "wait": command_wait, "hand-back": command_hand_back, "status": command_status, "resume": command_resume, "judge": command_judge,
+            "result": command_result}
 
 
 def refuse_stopped(request, world):

@@ -25,6 +25,13 @@ status` (no network, never a value) and report its lines: `MACHINE:`, then `ENRO
   the person removed it or keeps a service file of their own. That report replaces this check's
   verdict and the not-enrolled `NOT READY` line's below: never name as a fix a command the hook has
   already started, and never start either yourself.
+- **Run places.** Run `python3 "${CLAUDE_PLUGIN_ROOT}/skills/machine/scripts/machine.py" runs check`
+  (no network) and print one line for each it prints. `RUN PLACES: none` → INFO, never a failure;
+  `RUN PLACES: cannot be read safely (<reason>)` → WARN (no run can start), Fix: make the run-places
+  file yours and closed to others (`chmod 600`), or remove it. Each `RUN PLACE: <dir>: ok` → PASS;
+  `missing` or `not the top of a git checkout` → WARN, Fix: `/devstride:machine runs remove <dir>`.
+  `UNATTENDED API KEY: refused (<reason>)` → WARN, Fix: make the file yours and closed to others
+  (`chmod 600`), or remove it; `present` or `absent` → INFO, never the key.
 - **`AGENT CONNECTION: READY (…)`** → PASS for the key alone (the machine is judged above), naming where the key was found by those fixed words
   only (the environment; the devstride connection, this project; the devstride connection, user
   level; an enrolled machine, with its organization and owner).

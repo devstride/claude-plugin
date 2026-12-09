@@ -270,6 +270,9 @@ def call(tool, a):
     if tool == "get_claim":
         return row if live(row) or (a.get("includeReleased") and row) else None
     if tool == "list_claims":
+        if a.get("state") == "all":  # as the real server answers it: every row, each saying which it is
+            return [dict(r, state="released" if r.get("releasedAt") else "expired" if expired(r) else "live")
+                    for r in rows.values()]
         return [r for r in rows.values() if live(r)]
     if tool == "claim_work":
         take = (a.get("takeover") or {}).get("expectedHolderDigest")

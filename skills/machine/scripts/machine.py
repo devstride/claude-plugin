@@ -745,6 +745,47 @@ def user_name():
         return "<your user name>"
 
 
+def run_modules():
+    """run_places.py and runs.py, beside this file (the hook loads this file by its path)."""
+    here = os.path.dirname(SCRIPT)
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    import run_places
+    import runs
+    return run_places, runs
+
+
+def begin_runs(action, directory, environ=None):
+    """A person's typed `runs allow <directory>` or `runs remove <directory>`: the change to this
+    machine's run places, made here (a file of the plugin's own, written in milliseconds), never by an
+    agent; the one line for the person. The supervisor sends DevStride the repository names on its
+    next pass."""
+    run_places, runs = run_modules()
+    environ = os.environ if environ is None else environ
+    directory = (directory or "").strip()
+    if not directory:
+        return "DevStride: type /devstride:machine runs %s <directory>." % action
+    if action == "allow":
+        return run_places.allow(directory, environ)
+    return run_places.remove(directory, lambda path: runs.busy_in(path, environ), environ,
+                             forget=lambda path: runs.forget_in(path, environ))
+
+
+def runs_command(rest, environ=None):
+    """`runs list` (the skill's read) and `runs check` (doctor's): allow and remove are typed by a person."""
+    run_places, runs = run_modules()
+    environ = os.environ if environ is None else environ
+    if rest == ["check"]:
+        print("\n".join(run_places.check_lines(environ)))
+        return 0
+    if rest != ["list"]:
+        print("usage: machine.py runs list | runs check  (type /devstride:machine runs allow <directory> or runs "
+              "remove <directory> to change the list)", file=sys.stderr)
+        return 2
+    print("\n".join(run_places.list_lines(lambda path: runs.doing_in(path, environ), environ)))
+    return 0
+
+
 def begin_supervisor(action, environ=None):
     """Start `supervisor install` or `remove`, detached; the one line for the person (the hook's)."""
     if platform() not in ("darwin", "linux"):
@@ -791,6 +832,8 @@ def main(argv):
     try:
         if argv[:1] == ["supervisor"]:
             return supervisor_command(argv[1:])
+        if argv[:1] == ["runs"]:
+            return runs_command(argv[1:])
         if argv == ["enroll", "--wait"]:
             return wait()
         if argv == ["enroll"]:
@@ -856,7 +899,7 @@ def health(environ=None):
 
 def usage():
     print("usage: machine.py status [--check] | health | unenroll [--organization <slug>] | enroll | supervisor install "
-          "[--dry-run] | supervisor remove | supervisor status", file=sys.stderr)
+          "[--dry-run] | supervisor remove | supervisor status | runs list | runs check", file=sys.stderr)
     return 2
 
 

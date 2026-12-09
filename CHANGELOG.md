@@ -8,6 +8,212 @@ for what each version component means here and how a release is cut.
 
 ## [Unreleased]
 
+## [7.6.0] — 2026-12-09
+
+### Added
+
+- **A run that waits on its person can be answered from DevStride.** When a step stops to ask its
+  person something (a question, a yes or no, or an unattended session that ended its turn asking
+  something), the runner now sends the question with the step's answer, so DevStride tells the
+  person and lets them answer there; a yes or no takes only a yes or no. Resuming the run with no
+  answer reads the one they gave and hands it to the step; the resume in the run's history says
+  they answered in DevStride rather than repeating their words, though the stop's reason (the
+  question itself) and an accepted yes stay in the history as before. A question that looks like a
+  credential is withheld. A session that ended on an error, a limit or a stop is shown as waiting,
+  as before, without asking anything. This covers runs whose steps the plugin decides on the
+  machine; runs whose steps DevStride hands out do not file questions yet. An unattended session
+  still never asks in its own conversation.
+- **Every unattended run that ends leaves a readable result.** However a launch ends (finished,
+  waiting on a person, stopped, failed, refused before it started, or killed outright), the launcher
+  leaves one result file on the machine, and `workflow.py result` prints it for a session, a run or
+  an item: the outcome and a plain reason, the last step finished with its verdict, the step still
+  open and whether it was handed back, each claim the session took and whether it is still held,
+  released or expired, the folder's lease, and what is safe next (`none`, `resume`, `rerun-step` or
+  `needs-person`, with the reason). A launch that was killed reads `interrupted` and names the step
+  to run again. `unattended.py run` takes `--leased` from a program that leased the folder for it.
+
+- **A run started from DevStride runs on your machine.** With machine commands switched on and the
+  machine's supervisor running, a person can start an item's workflow on one of their own enrolled
+  machines from DevStride, with nobody at the terminal. The supervisor starts the plugin's launcher in
+  a checkout its owner set aside, leases it through the repository's own checkout pool when there is
+  one, confirms the run would work only in the organization it came from, and ends the run on Stop
+  within seconds. A run that dies, or whose supervisor restarts, has its step handed back to a person;
+  starting the item again carries a run that stopped to wait on a person on in the same session and
+  checkout. A plugin update waits for the last run to end.
+- **`/devstride:machine runs allow <directory>`, `runs remove <directory>` and `runs list`.** A person
+  types the first two in a session they are at, and the plugin's own hook makes the change; an agent
+  never can. `runs remove` also forgets a run that ended unfinished in that directory, and the supervisor
+  hands its checkout back to the repository's pool, so another item can use it. Only repository names leave the machine, and each organization is sent only those its
+  runs could use, never another organization's. An optional `unattended-api-key` file in the
+  plugin's folder bills runs to that Anthropic key instead of the machine's own sign-in.
+- **The launcher can be driven by a supervisor.** `unattended.py run --resume-session <uuid>` carries a
+  session on, `--control-stdin` reads the launcher's own input (closing it ends the session as a
+  terminate signal does), and `unattended.py settle` hands back the step of a session whose launcher
+  is gone. A run's history says when it was started or carried on from DevStride.
+- **Doctor checks the run places.** Each directory set aside for runs must still be the top of a git
+  checkout, and the API key file, when there is one, must be yours and closed to others.
+- **Interrupt a run started from DevStride, or send it a message.** The machine's supervisor takes
+  two more commands for a run it started: `interrupt-session` stops the turn in progress and keeps
+  the session waiting for its person's message (it ends, handing its step back, when none comes
+  within 10 minutes), and `send-message` hands the session a message from that person, which it reads
+  at once or when its current turn ends. The launcher takes both as controls on its input
+  (`--control-stdin`) and answers each; the message's text is never written to a log. Only an
+  interrupt Claude Code confirms holds the session, and only the interrupted turn's own result is
+  set aside: a turn or spend limit still ends the step, as does any later result. A permission
+  request the interrupted turn was waiting on is closed in DevStride, so it never ends the session
+  later.
+- **An agent's permission request waits in DevStride for its person.** A run started from DevStride
+  that meets a tool call its list does not allow no longer ends its step: the request waits on Agents →
+  Fleet, where the machine's owner can Approve it, Approve it for the rest of the run, or Deny it, and a
+  Deny leaves the agent working without that action. Nobody answering in 30 minutes hands the step back
+  as before. What leaves the machine: the tool's name, a one-line summary of the call (for a shell
+  command, the command itself as written, so text written by a here-document goes too, and "outside
+  the sandbox:" before it when the call asks to leave the sandbox; for Write, Edit and NotebookEdit,
+  the file's path and what changes, never the content; for WebFetch the address, for WebSearch the
+  query; for any other tool its arguments and their values), up to 4,000 characters, whether that
+  summary is the whole of the call, and the rule Claude Code itself suggested. Anything shaped like a
+  credential (the usual token shapes, and passwords given inline to mysql, sshpass, docker login,
+  redis-cli, ldapsearch, sqlcmd, zip, 7z, smbclient, openssl or `aws configure set`, a variable
+  ending in PASSWORD, PWD, SECRET or TOKEN, cookie and authorization headers, chat webhook and bot
+  addresses, links signed or carrying a token) withholds the whole summary. A request cut, withheld,
+  with an argument it does not show, or holding a character not drawn as what it is (a no-break
+  space, a blank filler, a control character) is not whole, and DevStride offers only Deny for it.
+  Who reads it: the person whose agent asked sees every summary; anyone else allowed to stop agents
+  sees a command, a path, an address or a query, and for any other tool only its name. `unattended.py run --route-prompts` is the launcher's new flag for it; a launcher started
+  without it refuses every prompt, as before.
+- **A permission prompt left at a terminal also waits in DevStride.** A new hook,
+  `hooks/permission-request.py`, runs when Claude Code is about to ask for permission. On a machine
+  whose supervisor runs, with machine commands on in the session's organization, a prompt nobody has
+  answered for a few seconds is sent to DevStride the same way, and the person's answer there closes
+  the prompt; the prompt stays open at the terminal meanwhile, and an answer there always stands (a
+  request DevStride can only deny can still be approved there). On any other machine it reads a few
+  local files and exits, with no output. One side effect is Claude Code's own, on every machine: Claude
+  Code keeps its prompt before removing a critical path (such as `rm -rf ~`) on while any
+  permission-request hook is registered, so a person who runs with permissions bypassed and had turned
+  that prompt off with `CLAUDE_CODE_EVEN_MORE_DANGEROUSLY_SKIP_PERMISSIONS=1` sees it again. Nothing
+  else changes for a machine without the supervisor.
+
+### Changed
+
+- **The machine's supervisor settles a run from the launch's result.** It reads the same result file
+  a person or another program reads, instead of the lines the launcher printed, so a run started
+  from DevStride and a run read by hand never disagree about how it ended.
+
+### Fixed
+
+- **An agent started from DevStride now starts in a repository that names no work types.** In a
+  repository whose `.claude/ds-config.json` names no work types (no `hierarchyRoles`, as it is
+  straight after setup), the build loop asks DevStride for the work-type hierarchy to pick its story
+  and branch, and a run with nobody at the terminal was refused that lookup and ended before it
+  began. The launcher now allows that read-only lookup in every unattended session. The session is
+  also told to search code with Claude Code's own search tools, since `grep`, `rg` and `find` stay
+  refused: no command rule could keep them from reading outside the working folders, writing
+  through a redirect or running another program.
+- **A run started from DevStride reaches only the organization it came from, in more set-ups.**
+  A run whose key bound it to its organization now gets that key's DevStride connection and no
+  other (`unattended.py run --key-connection-only`): Claude Code is given that one server, so the
+  plugin's own signed-in connection, or a server a repository file names, whose person may belong
+  to another organization, is never loaded. A run the sign-in bound gets the plugin's own
+  connection alone (`--sign-in-connection-only`). And a folder with no key is confirmed by the browser
+  sign-in only on a machine account that holds exactly one enrollment: with two, nothing says
+  whose sign-in the run would use, so the run is refused and neither organization is told of that
+  repository. A run the sign-in bound now also confirms whose sign-in it is before the item is
+  named: its first turn is one identity call, made afresh even in a resumed session, and the run is
+  refused "organization unconfirmed" (no item text sent) unless that call named the run's
+  organization as the person who enrolled the machine there. The step runner too adopts another
+  session's unfinished run only when it is of the session's own organization. An
+  unfinished run is carried on only for its own organization (another organization's run of an
+  item numbered the same is a new run, in another checkout), a checkout is leased only once its
+  connection can serve the run's organization, and a stop, a message or a permission answer for a
+  run's session is refused unless it comes from that run's organization.
+- **A run signed in through the browser keeps its organization's limits.** Such a run holds no key
+  to read its organization's workflow with, so it ran on the built-in limits, which could be looser
+  than the organization set (a higher spend cap, more tools). DevStride now sends the matched
+  workflow's limits with the start, and the launcher uses them, after the same check it gives a
+  workflow it fetched, whenever it cannot fetch one or cannot use the one it fetched
+  (`DEVSTRIDE_RUN_UNATTENDED`). A resumed run whose pinned block is not wholly the stricter runs on
+  the stricter of each limit and only the allow rules both list. A start whose organization workflow
+  cannot be served is refused rather than started without limits.
+- **The person is asked what the session actually asked.** When an unattended session ends its turn
+  with its step open, its person was asked only the first line of its last message, so a question
+  at the end of a summary never reached them. They are now asked the whole message, every text
+  block of it, line breaks kept, cut to 1,000 characters and marked as cut when it is longer, and
+  DevStride no longer marks a question asked in several lines as partly hidden. When the part shown
+  looks like a credential, they are asked the step's one-line reason instead. The reason itself is
+  unchanged. `workflow.py hand-back` takes it as `questionText`.
+- **A step resumed with an answer always receives it.** A person's answer reached only the steps
+  whose contract maps one, so a step handed back as a question and resumed with the reply was issued
+  again without it. Every resumed step but an approval gate now gets the answer in its payload; a
+  step issued again for another cause (its proof gone stale) does not.
+- **A message sent during a turn is not lost when that turn ends.** When a turn ended with its step
+  still open, the launcher ended the session at once, before it could take a person's message sent
+  during that turn as its next one. It now waits up to 10 seconds for that turn to start (a notice
+  printed between turns does not count) and watches it as any other before handing the step back.
+- **A permission request shows only this account's home folder as `~`.** Another account's home was
+  written `~` too, so a person could approve a command that reads or writes a different folder than
+  the one they pictured. It now stays as written, on the machine and in DevStride. A request is filed
+  only when the session's own DevStride connection resolves to this machine's credential for that
+  organization; a session connected with a key for another organization, or as another person, files
+  nothing.
+- **A finished launch hands back its checkout, and a lapsed enrollment stops being retried.** A new
+  run that never started hands the checkout leased for it back to the repository's pool, and so
+  does a run being carried on when its session could not be resumed (the run is then forgotten) or
+  its sign-in could not be confirmed (the run is kept, to be carried on later); one the pool will
+  not take is kept for `runs remove`. A result owed to an organization this machine is no longer
+  enrolled in is dropped, logged once, instead of being retried forever; when the machine's
+  enrollments cannot be read, nothing is dropped.
+
+### Cost
+
+<!-- scripts/measure-cost.sh --table --since 116511e1f7 @ 69967254cf, method: tokens = ceil(utf8_bytes / 3); bytes as `wc -c` -->
+| File | bytes@116511e1f7 | tokens@116511e1f7 | bytes now | tokens now | Δ tokens | budget |
+|---|---:|---:|---:|---:|---:|---:|
+| skills/setup/SKILL.md | 32,098 | 10,700 | 32,098 | 10,700 | +0 | 10,700 |
+| skills/review/SKILL.md | 23,992 | 7,998 | 23,992 | 7,998 | +0 | 7,999 |
+| skills/build-item/SKILL.md | 23,979 | 7,993 | 23,979 | 7,993 | +0 | 8,000 |
+| skills/doctor/SKILL.md | 23,947 | 7,983 | 23,947 | 7,983 | +0 | 8,000 |
+| skills/rationalize-gantt/SKILL.md | 12,332 | 4,111 | 12,332 | 4,111 | +0 | 4,200 |
+| skills/release/SKILL.md | 11,970 | 3,990 | 11,970 | 3,990 | +0 | 4,000 |
+| skills/pr/SKILL.md | 11,547 | 3,849 | 11,547 | 3,849 | +0 | 3,853 |
+| skills/ultracode-build/SKILL.md | 10,997 | 3,666 | 10,997 | 3,666 | +0 | 3,668 |
+| skills/rebalance/SKILL.md | 8,617 | 2,873 | 8,617 | 2,873 | +0 | 2,873 |
+| skills/plan/SKILL.md | 8,464 | 2,822 | 8,464 | 2,822 | +0 | 2,822 |
+| skills/ci-audit/SKILL.md | 7,570 | 2,524 | 7,570 | 2,524 | +0 | 2,600 |
+| skills/create-defect/SKILL.md | 6,612 | 2,204 | 6,612 | 2,204 | +0 | 2,500 |
+| skills/create-story/SKILL.md | 6,283 | 2,095 | 6,283 | 2,095 | +0 | 2,108 |
+| skills/comprehend-plan/SKILL.md | 6,073 | 2,025 | 6,073 | 2,025 | +0 | 2,100 |
+| skills/insert-defect/SKILL.md | 5,565 | 1,855 | 5,565 | 1,855 | +0 | 1,869 |
+| skills/machine/SKILL.md | 4,208 | 1,403 | 4,959 | 1,653 | +250 | 1,653 |
+| skills/insert-story/SKILL.md | 4,891 | 1,631 | 4,891 | 1,631 | +0 | 1,643 |
+| skills/branch-hotfix/SKILL.md | 4,882 | 1,628 | 4,882 | 1,628 | +0 | 1,636 |
+| skills/branch-feature/SKILL.md | 4,413 | 1,471 | 4,413 | 1,471 | +0 | 1,471 |
+| skills/update/SKILL.md | 4,011 | 1,337 | 4,011 | 1,337 | +0 | 1,400 |
+| skills/local-checks/SKILL.md | 3,597 | 1,199 | 3,597 | 1,199 | +0 | 1,200 |
+| skills/pre-ship/SKILL.md | 3,594 | 1,198 | 3,594 | 1,198 | +0 | 1,200 |
+| skills/risk-check/SKILL.md | 3,590 | 1,197 | 3,590 | 1,197 | +0 | 1,200 |
+| skills/run-workflow/SKILL.md | 3,591 | 1,197 | 3,591 | 1,197 | +0 | 1,200 |
+| skills/hotfix-steps/SKILL.md | 3,585 | 1,195 | 3,585 | 1,195 | +0 | 1,200 |
+| skills/plan-steps/SKILL.md | 3,578 | 1,193 | 3,578 | 1,193 | +0 | 1,200 |
+| skills/merge-story/SKILL.md | 3,376 | 1,126 | 3,376 | 1,126 | +0 | 1,126 |
+| skills/release-steps/SKILL.md | 3,288 | 1,096 | 3,288 | 1,096 | +0 | 1,200 |
+| skills/capture-findings/SKILL.md | 3,236 | 1,079 | 3,236 | 1,079 | +0 | 1,100 |
+| skills/claim-story/SKILL.md | 3,157 | 1,053 | 3,157 | 1,053 | +0 | 1,053 |
+| skills/push/SKILL.md | 3,005 | 1,002 | 3,005 | 1,002 | +0 | 1,100 |
+| skills/review-story/SKILL.md | 3,006 | 1,002 | 3,006 | 1,002 | +0 | 1,007 |
+| skills/story-lifecycle/SKILL.md | 2,867 | 956 | 2,867 | 956 | +0 | 956 |
+| skills/update-docs/SKILL.md | 2,614 | 872 | 2,614 | 872 | +0 | 900 |
+| skills/sync-knowledge-base/SKILL.md | 2,425 | 809 | 2,425 | 809 | +0 | 900 |
+| skills/lease-checkout/SKILL.md | 2,208 | 736 | 2,208 | 736 | +0 | 736 |
+| skills/post-deploy/SKILL.md | 2,203 | 735 | 2,203 | 735 | +0 | 735 |
+| skills/local-environment/SKILL.md | 2,083 | 695 | 2,083 | 695 | +0 | 700 |
+| skills/return-checkout/SKILL.md | 1,837 | 613 | 1,837 | 613 | +0 | 613 |
+| skills/sync-base/SKILL.md | 1,652 | 551 | 1,652 | 551 | +0 | 551 |
+| skills/pre-merge-check/SKILL.md | 1,589 | 530 | 1,589 | 530 | +0 | 600 |
+| skills/write-release-notes/SKILL.md | 1,563 | 521 | 1,563 | 521 | +0 | 600 |
+| skills/classify-release/SKILL.md | 1,423 | 475 | 1,423 | 475 | +0 | 500 |
+| alwaysOn.context (skill listing) | 6,560 | 2,187 | 6,560 | 2,187 | +0 | 2,200 |
+| **total (bodies)** | 285,518 | 95,188 | 286,269 | 95,438 | +250 | |
+
 ## [7.5.0] — 2026-12-09
 
 ### Changed
@@ -10452,7 +10658,8 @@ holes found while fixing them.
 - Initial scaffold: plugin manifest, marketplace entry, MIT license, and repository conventions.
   Installed an empty plugin — no skills yet.
 
-[unreleased]: https://github.com/devstride/claude-plugin/compare/devstride--v7.5.0...HEAD
+[unreleased]: https://github.com/devstride/claude-plugin/compare/devstride--v7.6.0...HEAD
+[7.6.0]: https://github.com/devstride/claude-plugin/compare/devstride--v7.5.0...devstride--v7.6.0
 [7.5.0]: https://github.com/devstride/claude-plugin/compare/devstride--v7.4.0...devstride--v7.5.0
 [7.4.0]: https://github.com/devstride/claude-plugin/compare/devstride--v7.3.0...devstride--v7.4.0
 [7.3.0]: https://github.com/devstride/claude-plugin/compare/devstride--v7.2.0...devstride--v7.3.0

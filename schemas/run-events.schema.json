@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "A run event, as the step runner sends it",
-  "description": "One entry of a run's add-only history, as skills/run-workflow/scripts/workflow.py journals it and sends it with the record_workflow_run_events tool. The tracker checks the same shape when it receives one. The tracker assigns the order (sequence), the time it recorded the event and who sent it; none of those is ever sent. Four more types, hold-lapsed, stop-requested, command-sent and command-settled, and the actor devstride are written only by the tracker and are refused from a client, so they are not listed here. Unknown payload keys are allowed and kept, so a newer runner can add an observation an older tracker stores without reading. Every number is a whole number.",
+  "description": "One entry of a run's add-only history, as skills/run-workflow/scripts/workflow.py journals it and sends it with the record_workflow_run_events tool. The tracker checks the same shape when it receives one. The tracker assigns the order (sequence), the time it recorded the event and who sent it; none of those is ever sent. Eight more types, hold-lapsed, stop-requested, command-sent, command-settled, run-interrupted, message-sent, permission-requested and permission-answered, and the actor devstride are written only by the tracker and are refused from a client, so they are not listed here. Unknown payload keys are allowed and kept, so a newer runner can add an observation an older tracker stores without reading. Every number is a whole number.",
   "type": "object",
   "required": ["clientSequence", "type", "occurredAt", "actor", "payload"],
   "additionalProperties": false,
@@ -127,6 +127,7 @@
         "leftOut": { "$ref": "#/$defs/leftOut" },
         "skillManifest": { "type": "array", "maxItems": 40 },
         "replacedRunId": { "type": ["string", "null"], "maxLength": 64 },
+        "commandId": { "description": "The command DevStride sent the machine that started this session (DEVSTRIDE_COMMAND_ID, set by the machine's supervisor): the run was started from DevStride. Shown only as wording; who started a session is read from DevStride's own record.", "type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$" },
         "context": {
           "description": "The run's context: item, goal, profile, workingBase, oneOff, route, releaseUnit, reviewMoment, branchSlug, mode, trigger, repository and the rollup verdict. Never cwd, a path on the machine.",
           "type": "object",
@@ -187,6 +188,19 @@
         },
         "repaired": { "type": "boolean" },
         "accepted": { "description": "A confirm verdict the person answered: true for yes, false for no.", "type": "boolean" },
+        "question": {
+          "description": "On a step that now waits on its person: what they are asked, so the tracker can tell them and take their answer. The tracker files it as a question of its own and stores this event without it; the run-stopped event that follows still gives the runner's reason for the stop, which is the same text. text is at most 1,000 characters (withheld whole when it looks like a credential); whole is false when text is not all of what was asked; choices are the answers offered, at most four; freeText is false when only one of the choices answers it (a confirm's yes or no); unattended is true when nobody is at the session's terminal to answer there.",
+          "type": "object",
+          "required": ["text"],
+          "additionalProperties": false,
+          "properties": {
+            "text": { "type": "string", "minLength": 1, "maxLength": 1000 },
+            "whole": { "type": "boolean" },
+            "choices": { "type": "array", "maxItems": 4, "items": { "type": "string", "minLength": 1, "maxLength": 200 } },
+            "freeText": { "type": "boolean" },
+            "unattended": { "type": "boolean" }
+          }
+        },
         "leftOut": { "$ref": "#/$defs/leftOut" },
         "gate": {
           "type": ["object", "null"],
@@ -241,9 +255,11 @@
         "command": { "$ref": "#/$defs/command" },
         "observed": { "$ref": "#/$defs/observed" },
         "answer": { "type": ["string", "null"], "maxLength": 2000 },
+        "answeredIn": { "description": "The person answered in the tracker: the answer stays with the tracker's question, so answer is null, and the event is still the person's (actor person).", "const": "devstride" },
         "confirm": { "enum": [null, "yes", "no"] },
         "landed": { "const": false },
-        "close": { "type": "boolean" }
+        "close": { "type": "boolean" },
+        "commandId": { "description": "The command DevStride sent the machine that carried this run on (DEVSTRIDE_COMMAND_ID): the run was carried on from DevStride.", "type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$" }
       }
     },
     "runRewound": {

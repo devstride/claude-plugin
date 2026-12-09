@@ -843,6 +843,20 @@ def section_proofs():
     answer = run.done()
     check("then the merge, since the review was of the patch as it now is", is_run(answer, "merge", 1), answer)
 
+    # a reply kept on a step is not carried into its reissue for another cause (its proof gone stale)
+    kept = Driver()
+    kept.until("review")
+    state = kept.state()
+    state["steps"]["local-checks"]["answer"] = "run the unit suite only"
+    with open(kept.state_path(), "w") as out:
+        json.dump(state, out)
+    commit(kept.repo, "export.txt", "export\nmore\n", "a review fix")
+    kept.done()
+    answer = kept.done()
+    check("a step issued again because its proof went stale or was superseded is not handed a reply given to an "
+          "earlier attempt", is_run(answer, "local-checks", 2) and "answer" not in answer["payload"]
+          and kept.state()["steps"]["local-checks"]["answer"] is None, answer.get("payload"))
+
     # REFRESHED: a base refresh that leaves the patch alone
     commit_on_main = lambda text: (git(run.repo, "checkout", "-q", "main"), commit(run.repo, "readme.txt", text, "base moves"), git(run.repo, "checkout", "-q", "feature"))
     commit_on_main("one\ntwo\n")
@@ -1415,6 +1429,22 @@ def section_state():
     rc, answer, _, _ = cli(run.root, "resume", {"item": "I123"}, cache, cwd=cwd, session="s11")
     check("a link or a stray file in the folder is never adopted", rc == 0 and answer["runId"] == newer and older != newer and os.path.exists(run.state_path("old")), answer["runId"])
 
+    # the same item number in another organization is another item: its run is never adopted here
+    run = Driver(definition="claim-only", plain=True)
+    kept = run.state()
+    kept["historyOrg"] = "org-a"
+    with open(run.state_path(), "w") as out:
+        json.dump(kept, out)
+    refusal = cli(run.root, "resume", {"item": "I123"}, run.cache, cwd=run.cwd, session="s2",
+                  env={"DEVSTRIDE_SUPERVISED_ORG_ID": "org-b"})
+    check("a session working in another organization is refused adopting a run of an item numbered the same, "
+          "and the run is left where it was", refused(refusal, "run-other-organization")
+          and os.path.exists(run.state_path("s1")) and not os.path.exists(run.state_path("s2")), refusal[3])
+    rc, answer, _, err = cli(run.root, "resume", {"item": "I123"}, run.cache, cwd=run.cwd, session="s2",
+                             env={"DEVSTRIDE_SUPERVISED_ORG_ID": "org-a"})
+    check("... and a session working in the run's own organization adopts it",
+          rc == 0 and answer["runId"] == kept["runId"] and answer["adoptedFrom"]["sessionId"] == "s1", err)
+
     # a run is carried on only by a plugin at least as new as the one that started it
     run = Driver(definition="claim-only", plain=True)
     started = run.state()["pluginVersion"]
@@ -1570,7 +1600,8 @@ class Sent:
                 json.dump(config, out)
         self.world = SC.scripted_world(module, self.tracker, self.cache, environ=environ)
         self.session, self.clock, self.said = session, clock, []
-        self.answer = self.call("start", dict({"definition": FIX["definitions"][definition], "context": dict(FIX["context"], cwd=self.repo)}, **(start or {})))
+        definition = definition if isinstance(definition, dict) else FIX["definitions"][definition]
+        self.answer = self.call("start", dict({"definition": definition, "context": dict(FIX["context"], cwd=self.repo)}, **(start or {})))
         self.run_id = self.answer["runId"]
 
     def call(self, command, request, after=1):
@@ -1688,6 +1719,177 @@ def section_history():
     secret = run.call("wait", {"item": "I123", "stepId": "build", "attempt": 3, "reason": "waiting on token ghp_" + "a1B2" * 9})
     last = run.tracker.events(run.run_id)[-1]
     check("a wait reason that looks like a credential is withheld from the history", last["type"] == "step-waiting" and "ghp_" not in json.dumps(last), last["payload"])
+
+    # a step that waits on its person hands DevStride the question; resume reads the person's answer back
+    run = Sent(module)
+    run.done()
+    run.done()
+    run.done()
+    run.done("BUILD: NEEDS DECISION keep the old export format, or move to the new one?\n")
+    asked = [event for event in run.tracker.events(run.run_id) if event["type"] == "step-answered" and event["payload"]["status"] == "waiting"][-1]
+    check("a step that waits on its person carries what it asks: the question, whole, no choices, a person at the terminal",
+          asked["payload"].get("question") == {"text": "keep the old export format, or move to the new one?", "whole": True,
+                                                "choices": [], "freeText": True, "unattended": False}, asked["payload"].get("question"))
+    before = len(run.tracker.calls)
+    run.tracker.answers[(run.run_id, "build", 1)] = "switch it over this week"
+    run.answer = run.call("resume", {"item": "I123"})
+    read = [arguments for tool, arguments in run.tracker.calls[before:] if tool == SC.ANSWER_TOOL]
+    check("resume with no answer reads the one the person gave in DevStride, once, for the waiting step and attempt",
+          read == [{"runId": run.run_id, "stepId": "build", "attempt": 1}], read)
+    check("... and hands it to the step, issued again", run.answer["action"] == "run" and run.answer["step"]["id"] == "build"
+          and run.answer["payload"].get("answer") == "switch it over this week", run.answer)
+    resumed = [event for event in run.tracker.events(run.run_id) if event["type"] == "run-resumed"][-1]
+    check("... while the history's resume never repeats the person's words", resumed["payload"]["answer"] is None
+          and "switch it over this week" not in json.dumps(run.tracker.events(run.run_id)), resumed["payload"])
+    check("... and is still the person's, saying they answered in DevStride, which the tracker takes: the history is not stuck",
+          resumed["actor"] == "person" and resumed["payload"].get("answeredIn") == "devstride" and run.tracker.refusals == []
+          and run.unsent() == [], (resumed, run.tracker.refusals))
+    run.done("BUILD: NEEDS DECISION which export folder?\n")
+    run.answer = run.call("resume", {"item": "I123"})
+    check("a question nobody has answered yet is issued again with no answer, as before",
+          run.answer["action"] == "run" and run.answer["payload"].get("answer") is None, run.answer)
+    run.done("BUILD: NEEDS DECISION which export folder?\n")
+    run.tracker.answers[(run.run_id, "build", 3)] = "ignored"
+    before = len(run.tracker.calls)
+    run.answer = run.call("resume", {"item": "I123", "answer": "the shared one"})
+    check("an answer given to resume itself wins, and DevStride is not asked",
+          run.answer["payload"].get("answer") == "the shared one"
+          and [tool for tool, _ in run.tracker.calls[before:]].count(SC.ANSWER_TOOL) == 0, run.answer)
+    run.done("BUILD: NEEDS DECISION use token ghp_" + "a1B2" * 9 + "?\n")
+    asked = [event for event in run.tracker.events(run.run_id) if event["type"] == "step-answered"][-1]
+    check("a question that looks like a credential is withheld whole and marked not whole",
+          asked["payload"]["question"]["text"] == "[withheld]" and asked["payload"]["question"]["whole"] is False
+          and "ghp_" not in json.dumps(asked), asked["payload"]["question"])
+    run.tracker.down = True
+    run.answer = run.call("resume", {"item": "I123"})
+    check("a DevStride that cannot be reached reads as no answer: the step is issued again",
+          run.answer["action"] == "run" and run.answer["payload"].get("answer") is None, run.answer)
+    run = Sent(module, environ={"DEVSTRIDE_UNATTENDED": "1"})
+    run.done()
+    run.done()
+    run.done()
+    step = run.answer["step"]
+    handed = run.call("hand-back", {"item": "I123", "stepId": step["id"], "attempt": step["attempt"],
+                                    "reason": "The session ended its turn with this step still open: which spec?", "question": True})
+    asked = [event for event in run.tracker.events(run.run_id) if event["type"] == "step-answered"][-1]
+    check("a hand-back the launcher marks as a question carries its reason as the question, and says nobody is at the terminal",
+          handed["action"] == "stopped" and asked["payload"].get("question") == {
+              "text": "The session ended its turn with this step still open: which spec?", "whole": True, "choices": [],
+              "freeText": True, "unattended": True}, asked["payload"])
+    run = Sent(module, environ={"DEVSTRIDE_UNATTENDED": "1"})
+    run.done()
+    run.done()
+    run.done()
+    step = run.answer["step"]
+    whole = "Built the parser; the tests pass.\n\nShould the importer read the v2 format\tor the v1?\x07"
+    run.call("hand-back", {"item": "I123", "stepId": step["id"], "attempt": step["attempt"], "question": True,
+                           "reason": "The session ended its turn with this step still open: Built the parser; the tests pass.",
+                           "questionText": whole})
+    asked = [event for event in run.tracker.events(run.run_id) if event["type"] == "step-answered"][-1]
+    check("a hand-back with the session's last message asks the person that whole message, line breaks and tabs kept",
+          (asked["payload"].get("question") or {}).get("text") == whole[:-1].strip()
+          and asked["payload"]["question"]["whole"] is True, asked["payload"].get("question"))
+    run = Sent(module, environ={"DEVSTRIDE_UNATTENDED": "1"})
+    run.done()
+    run.done()
+    run.done()
+    step = run.answer["step"]
+    run.call("hand-back", {"item": "I123", "stepId": step["id"], "attempt": step["attempt"], "question": True,
+                           "reason": "The session ended its turn with this step still open: Report.", "questionText": "Report. " + "y" * 1400})
+    asked = [event for event in run.tracker.events(run.run_id) if event["type"] == "step-answered"][-1]
+    check("... cut to the tracker's 1,000 characters and marked not whole when it is longer",
+          len((asked["payload"].get("question") or {}).get("text") or "") == 1000 and asked["payload"]["question"]["whole"] is False,
+          asked["payload"].get("question"))
+    for label, said, expected, whole_ in (
+            ("a credential past the part shown withholds nothing: the shown part is asked, marked not whole",
+             "Report. " + "y" * 1400 + " AKIAIOSFODNN7EXAMPLE", "Report. " + "y" * 992, False),
+            ("a credential the cut would split in two: the step's one-line reason is asked, none of it shown",
+             "Report. " + "y" * 982 + " AKIAIOSFODNN7EXAMPLE and more", "The session ended its turn with this step still open: Use it?", False),
+            ("a credential in the part shown: the step's one-line reason is asked instead of a bare withheld",
+             "Use AKIAIOSFODNN7EXAMPLE to deploy?", "The session ended its turn with this step still open: Use it?", False)):
+        other = Sent(module, environ={"DEVSTRIDE_UNATTENDED": "1"})
+        other.done()
+        other.done()
+        other.done()
+        at = other.answer["step"]
+        other.call("hand-back", {"item": "I123", "stepId": at["id"], "attempt": at["attempt"], "question": True,
+                                 "reason": "The session ended its turn with this step still open: Use it?",
+                                 "questionText": said})
+        put = ([event for event in other.tracker.events(other.run_id) if event["type"] == "step-answered"][-1]["payload"]
+               .get("question") or {})
+        check("... " + label, put.get("text") == expected and put.get("whole") is whole_, put)
+    try:
+        run.call("hand-back", {"item": "I123", "stepId": step["id"], "attempt": step["attempt"], "question": True,
+                               "reason": "x", "questionText": 7})
+        code = None
+    except module.Refuse as refusal:
+        code = refusal.code
+    check("... and a question text that is not text is refused", code == "bad-request", code)
+    for flag in ({}, {"question": False}):
+        other = Sent(module, environ={"DEVSTRIDE_UNATTENDED": "1"})
+        other.done()
+        other.done()
+        other.done()
+        step = other.answer["step"]
+        handed = other.call("hand-back", dict({"item": "I123", "stepId": step["id"], "attempt": step["attempt"],
+                                             "reason": "Reached the turn limit (40 turns) with nobody to ask"}, **flag))
+        asked = [event for event in other.tracker.events(other.run_id) if event["type"] == "step-answered"][-1]
+        check("a hand-back not marked as a question (%s) still stops the run for a person, but asks nothing" % (flag or "no flag"),
+              handed["action"] == "stopped" and asked["payload"]["status"] == "waiting" and "question" not in asked["payload"], asked["payload"])
+
+    # a confirm's question takes only its yes or no, and an answer given in DevStride is the person's
+    confirming = load(plugin_copy("plugin-confirm", confirm_catalog()))
+
+    def confirm_run():
+        run = Sent(confirming, tracker=SC.Tracker(SCHEMA, catalogs=[confirming.catalog_hash()]), definition=confirm_definition())
+        run.done("CHECK: NOT RUN\nthe hook's file is missing\n```json\n{\"state\": \"not run\"}\n```\n")
+        return run
+
+    other = confirm_run()
+    asked = [event for event in other.tracker.events(other.run_id) if event["type"] == "step-answered"][-1]
+    check("a confirm asks with its yes and no as the only answers: no words are taken",
+          asked["payload"].get("question", {}).get("choices") == ["yes", "no"] and asked["payload"]["question"]["freeText"] is False,
+          asked["payload"].get("question"))
+    other.tracker.answers[(other.run_id, "check", 1)] = "yes"
+    other.answer = other.call("resume", {"item": "I123"})
+    resumed = [event for event in other.tracker.events(other.run_id) if event["type"] == "run-resumed"][-1]
+    check("a yes given in DevStride accepts the confirm: the resume is the person's, says where they answered, and the tracker takes it",
+          other.answer["action"] == "run" and other.answer["step"]["id"] == "after" and resumed["actor"] == "person"
+          and resumed["payload"]["answer"] is None and resumed["payload"]["answeredIn"] == "devstride" and resumed["payload"]["confirm"] == "yes"
+          and other.tracker.refusals == [] and other.unsent() == [], (other.answer, resumed, other.tracker.refusals))
+    other = confirm_run()
+    other.tracker.answers[(other.run_id, "check", 1)] = "maybe later"
+    other.answer = other.call("resume", {"item": "I123"})
+    check("an answer from DevStride a confirm cannot use is read as no answer: the step is asked again, nothing refused",
+          other.answer["action"] == "run" and other.answer["step"]["id"] == "check" and other.answer["step"]["attempt"] == 2
+          and other.tracker.refusals == [], (other.answer, other.tracker.refusals))
+
+    # a session a machine's supervisor started for a command from DevStride (DEVSTRIDE_COMMAND_ID)
+    def command_events(value):
+        if value is None:
+            os.environ.pop("DEVSTRIDE_COMMAND_ID", None)
+        else:
+            os.environ["DEVSTRIDE_COMMAND_ID"] = value
+        try:
+            run = Sent(module)
+            run.done()
+            run.done()
+            run.done()
+            run.done("BUILD: NEEDS DECISION keep the old export format?\n")
+            run.answer = run.call("resume", {"item": "I123", "answer": "yes"})
+            events = run.tracker.events(run.run_id)
+        finally:
+            os.environ.pop("DEVSTRIDE_COMMAND_ID", None)
+        return ([e["payload"] for e in events if e["type"] == "run-started"][0],
+                [e["payload"] for e in events if e["type"] == "run-resumed"][0])
+    started, resumed = command_events("cmd-0001")
+    check("run-started and run-resumed carry the command's id when the supervisor set it",
+          started.get("commandId") == "cmd-0001" and resumed.get("commandId") == "cmd-0001", (started, resumed))
+    started, resumed = command_events(None)
+    bad_started, bad_resumed = command_events("not an id!")
+    check("... and no command id otherwise, nor one that is not a command's id",
+          "commandId" not in started and "commandId" not in resumed and "commandId" not in bad_started
+          and "commandId" not in bad_resumed, (started, resumed, bad_started))
 
     # a refusal writes nothing
     held, state, calls = list(run.held()), open(os.path.join(run.folder(), "s1.I123.json")).read(), len(run.tracker.calls)
@@ -2102,8 +2304,9 @@ def section_static():
           and not re.search(r"\b(socket|urllib|http\.client|ssl|requests)\b", source))
     helpers = re.findall(r'for name in \(([^)]*)\):\n\s+spec = importlib\.util\.spec_from_file_location', source)
     check("the three helpers, the library skill cache, the branch matcher, the DevStride connection, the conversation reader, "
-          "the approved runners' reader and the step engine's client are loaded by file path, and nothing else is",
-          helpers == ['"workflow_report", "claim_record", "session_stop"'] and source.count("spec_from_file_location") == 7
+          "the approved runners' reader, the step engine's client and the unattended result are loaded by file path, and nothing else is",
+          helpers == ['"workflow_report", "claim_record", "session_stop"'] and source.count("spec_from_file_location") == 8
+          and 'spec_from_file_location("devstride_run_result", os.path.join(HERE, "run_result.py"))' in source
           and 'spec_from_file_location("library_skill", LIBRARY_PATH)' in source
           and 'spec_from_file_location("step_runner", os.path.join(HERE, "step_runner.py"))' in source
           and 'spec_from_file_location("run_conversation", os.path.join(HERE, "run_conversation.py"))' in source
@@ -2502,6 +2705,18 @@ def section_additions():
           and answer["payload"].get("answer") == "allowed it; go on", answer)
     check("hand-back of a step the run has already moved past is refused",
           refused(run.call("hand-back", {"item": "I123", "stepId": "build", "attempt": 1, "reason": reason}), "not-current-step"))
+    unmapped = Driver()
+    unmapped.until("local-checks")
+    check("(local-checks' contract maps no answer of its own)",
+          "answer" not in unmapped.answer["payload"], unmapped.answer["payload"])
+    unmapped.call("hand-back", {"item": "I123", "stepId": "local-checks", "attempt": 1, "question": True,
+                                "reason": "The session ended its turn with this step still open: which suite?"})
+    rc, answer, _, _ = unmapped.call("resume", {"item": "I123", "answer": "run the unit suite only"})
+    check("a step whose contract maps no answer is resumed with the person's answer in its payload all the same",
+          rc == 0 and is_run(answer, "local-checks", 2) and answer["payload"].get("answer") == "run the unit suite only", answer)
+    unmapped.answer = answer
+    answer = unmapped.done()
+    check("... for that attempt only", unmapped.state()["steps"]["local-checks"]["answer"] is None, (answer, unmapped.state()["steps"]["local-checks"]))
     for label, request in (("no reason", {"stepId": "build", "attempt": 2}), ("a blank reason", {"stepId": "build", "attempt": 2, "reason": "  "}),
                            ("an attempt that is not a whole number", {"stepId": "build", "attempt": "2", "reason": reason}),
                            ("no step", {"attempt": 2, "reason": reason})):

@@ -110,7 +110,9 @@ paths individually) rather than trusting a single root-level run.
   `stop-gate.py` (PreToolUse and UserPromptSubmit: a session a person stopped on the Agent Fleet
   runs no tool and takes no prompt) and `run-watch.py` (PreToolUse for Skill, Agent and Task, and
   Stop: a workflow run is driven only in the main conversation, step agents run in the foreground,
-  and a turn that leaves a run with a step nothing is running is held once) and `merge-guard.py`
+  and a turn that leaves a run with a step nothing is running is held once) and
+  `permission-request.py` (PermissionRequest: on a machine whose supervisor runs, a prompt left at
+  the terminal also waits in DevStride for its person's answer) and `merge-guard.py`
   (SessionStart and PreToolUse for Bash: in a repository with a `.claude/ds-config.json`, refuses
   pushes and merges that break the release rules, `skills/setup/references/merge-guard.md`). All
   fail open (the merge guard keeps three refusals when it cannot check) and never block a

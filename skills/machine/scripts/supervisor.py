@@ -60,14 +60,22 @@ No file holds a ticket, a key or a secret, and the log never prints one.
 
 Every five minutes it also runs the release backstop's schedule (backstop-schedule.py tick,
 beside it) on a thread of its own, for the repositories a person added on this machine
-(`backstop-schedule.py add`). That is the one thing that starts a Claude process from here: one
-unattended release session, and only when the backstop check says landed work has waited too long
-and no release holds it (skills/release/references/backstop.md). With no repository added it does
-nothing.
+(`backstop-schedule.py add`): one unattended release session, and only when the backstop check says
+landed work has waited too long and no release holds it (skills/release/references/backstop.md).
+With no repository added it does nothing.
+
+The other thing that starts a Claude process from here is a start-run command DevStride sent this
+machine: runs.py starts the plugin's launcher for it, in a directory its owner set aside
+(run_places.py), and nothing restarts one. At its start the supervisor settles what a supervisor that
+is gone left running (runs.recover); on every pass of its loop it reads its children's logs and settles
+the ones that ended (runs.tick); after each fetch it fails every acknowledged run DevStride names that
+it holds nothing for; and once at its start and after every change it sends DevStride the names of the
+repositories this machine may run (never a directory).
 
 Once a minute it also asks the launcher (supervisor-launcher.py, beside this file) which plugin copy
 it would start now; a different copy means the plugin was updated, so it leaves and the service
-manager starts the new one.
+manager starts the new one. With runs going it waits: a new start-run answers machine-updating, its
+children are served to their end, and it leaves when the last one has ended.
 
   run           what the launcher starts; runs until stopped.
   run --once    one check-in and one fetch of commands per enrollment, the status file written, then
@@ -100,6 +108,7 @@ import commands  # noqa: E402  the commands this machine acts on, and their chec
 import devstride_connection as connection  # noqa: E402  the one way the plugin calls DevStride
 import portable  # noqa: E402  the calls that differ on Windows
 import reporter_credential as store  # noqa: E402  the machine's own files
+import runs  # noqa: E402  the runs started for DevStride: their children, records and results
 
 FOLDER = "supervisor"
 STATUS_NAME = "status.json"
@@ -537,6 +546,9 @@ class Worker(threading.Thread):
                 if isinstance(command, dict):
                     self.act(command, key, folder)
             if answer.get("more") is not True:
+                if self.supervisor.runs is not None:
+                    self.supervisor.runs.settle_open(self.enrollment["organizationId"], self.machine_id(),
+                                                     answer.get("openRuns"))
                 return
 
     def act(self, command, key, folder):
@@ -546,11 +558,16 @@ class Worker(threading.Thread):
             return
         machine = self.machine_id()
         acted = commands.last_acted(store.load, folder, machine)
-        status, code, handled = commands.run(command, key, acted, self.environ)
+        status, code, handled = commands.run(command, key, acted, self.environ,
+                                             context={"runs": self.supervisor.runs, "enrollment": self.enrollment})
         if handled:
             store.write_private(commands.sequence_path(folder, machine),
                                 {"sequence": command["sequence"], "id": ident, "status": status, "code": code})
         label = kind if isinstance(kind, str) and re.match(r"^[a-z0-9-]{1,64}$", kind) else "unknown"
+        if status == commands.DEFERRED:
+            # Acknowledged; the supervisor's runs settle it when its child ends.
+            self.note(lastCommand={"type": label, "at": time.time(), "status": "acknowledged", "code": None})
+            return
         body = {"status": status, "code": code}
         if isinstance(command.get("sessionId"), str):
             body["sessionId"] = command["sessionId"]
@@ -751,6 +768,23 @@ class Supervisor:
         self.started = time.time()
         self.note = None
         self.backstop = None  # the thread running the current backstop round
+        # The runs started for DevStride; none for `run --once`, which leaves at once.
+        self.runs = None if once else runs.Runs(environ, self.call, lambda line: log(line, environ))
+
+    def call(self, org, method, path, body):
+        """DevStride, with the machine credential of the enrollment in `org`."""
+        held = self.workers.get(org)
+        if not held:
+            raise connection.Unavailable("this machine is no longer enrolled there")
+        return connection.call_api(method, path, body, creds=held[1].creds(), timeout=15)
+
+    def report_repositories(self):
+        """To every enrollment, the repository names its runs could use, when they changed since last sent."""
+        for org, (_, worker) in list(self.workers.items()):
+            try:
+                self.runs.report(org, worker.machine_id(), worker.enrollment)
+            except Exception as error:  # never a value: the class name only
+                log("the repositories were not sent (%s)" % type(error).__name__, self.environ)
 
     def scan(self):
         try:
@@ -813,6 +847,8 @@ class Supervisor:
         except (ImportError, ValueError, OSError, AttributeError):
             pass
         next_scan, next_status, next_backstop = time.time() + SCAN, 0.0, time.time() + BACKSTOP_EVERY
+        next_report = 0.0
+        self.runs.recover()
         try:
             while not stopping.is_set():
                 now = time.time()
@@ -820,10 +856,22 @@ class Supervisor:
                     self.changed.clear()
                     self.write_status()
                     next_status = now + STATUS_EVERY
+                self.runs.tick(now)
+                if now >= next_report:
+                    next_report = now + runs.REPORT_EVERY
+                    self.report_repositories()
+                if self.runs.updating and not self.runs.busy():
+                    log("the plugin was updated and the last run has ended: leaving, so the service starts the new copy",
+                        self.environ)
+                    break
                 if now >= next_scan:
                     next_scan = now + SCAN
                     self.scan()
-                    if self.moved():
+                    if not self.runs.updating and self.moved():
+                        if self.runs.busy():
+                            self.runs.updating = True
+                            log("the plugin was updated: waiting for its runs to end, taking no new one", self.environ)
+                            continue
                         log("the plugin was updated: leaving, so the service starts the new copy", self.environ)
                         break
                 if now >= next_backstop:

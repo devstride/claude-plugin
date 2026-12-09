@@ -16,7 +16,8 @@ FAKE_CLAUDE_SCRIPT names a JSON file:
 
   {"init": true, "record": true, "accepted": true, "plugins": [...]?, "turns": [[action, ...], ...]}
 
-"accepted": false writes a record whose report DevStride refused (exit 3).
+"accepted": false writes a record whose report DevStride refused (exit 3). "resumable": false makes a
+--resume fail as Claude Code does for a session it cannot find (its words on standard error, exit 1).
 
 Each message takes the next turn; a message with no turn left gets one plain `result`. Actions:
   {"start": true}       start a one-step run (the fixtures' claim-only workflow) for the item the
@@ -24,10 +25,25 @@ Each message takes the next turn; a message with no turn left gets one plain `re
   {"finish": true}      answer that step, so the run finishes
   {"deny": "<command>", "subagent": bool?}   a Bash call, then a permission_denied event
   {"deny-result": "<command>"}               a Bash call, then a result listing its denial
-  {"text": "..."}       an assistant message      {"raw": "..."}  a line as it is (not JSON)
+  {"ask": "<command>", "id": "toolu_..."?, "suggest": [...]?}   a Bash call, then a routed permission
+                        request (control_request can_use_tool), held until the launcher's
+                        control_response for it arrives, which is written to FAKE_CLAUDE_LOG as
+                        {"answered": ...}; a deny is listed in the turn's next result, as Claude Code does.
+                        With "on-interrupt": "end", an interrupt while it waits is answered success and
+                        ends the turn (error_during_execution) instead; otherwise it is ignored
+  {"whoami": {"org", "slug", "username"}}   a call of the plugin's own whoami that named them, kept as the
+                        plugin's PostToolUse hook keeps a session's whoami
+  {"text": "..."}       an assistant message (a list: one message of several text blocks; with
+                        "message": its id, as Claude Code gives each block of one message its own line)
+                        {"raw": "..."}  a line as it is (not JSON)
   {"result": {...}}     a result (default subtype success, 2 turns, $0.25), fields merged in
   {"background": true}  the record says a turn left work running in the background
   {"sleep": n}          {"hang": true} (until a signal)   {"exit": n}
+  {"until-interrupt": true}  read the input until a control_request interrupt arrives, acknowledge it,
+                        then end the turn as Claude Code does: a result with subtype error_during_execution
+                        ("then": fields merged into that result). "answer": "error" answers the interrupt
+                        with an error and ends nothing; "answer": "none" ends the turn with no answer at all
+With FAKE_CLAUDE_MESSAGES set, each user message's text is appended to that file, one JSON string a line.
 A terminate signal ends it with 143 after writing `terminated` to FAKE_CLAUDE_LOG; closing the
 input ends it with 0. A control_request interrupt is acknowledged.
 """
@@ -82,7 +98,8 @@ def main(args):
         print("%s (Claude Code)" % (os.environ.get("FAKE_CLAUDE_VERSION") or "2.1.332"))
         return 0
     sid = value(args, "--session-id") or value(args, "--resume")
-    log({"argv": args, "env": {name: os.environ.get(name) for name in (
+    given = [a.split("=", 1)[1] for a in args if a.startswith("--mcp-config=")]
+    log({"argv": args, "mcpConfig": json.load(open(given[0])) if given else None, "env": {name: os.environ.get(name) for name in (
         "DEVSTRIDE_SESSION", "DEVSTRIDE_UNATTENDED", "CLAUDE_CODE_SESSION_ID", "CLAUDE_PLUGIN_ROOT", "CLAUDECODE",
         "DEVSTRIDE_SUPERVISED_ORG_ID")}})
 
@@ -99,6 +116,9 @@ def main(args):
     if script.get("init", True) is False:
         sys.stderr.write("boom: no sign-in\n")
         return 5
+    if script.get("resumable", True) is False and value(args, "--resume"):
+        sys.stderr.write("No conversation found with session ID: %s\n" % sid)
+        return 1
     hook = presence()
     if script.get("record", True):
         hook.save(sid, {"schema": 1, "state": "working", "background": 0, "sent": 0, "owner": 0,
@@ -106,6 +126,7 @@ def main(args):
     fixtures = json.load(open(os.path.join(PLUGIN, "skills/run-workflow/scripts/workflow-fixtures.json"), encoding="utf-8"))
     step = {}
     greeted = False
+    denials = []
     for line in sys.stdin:
         if not greeted:
             greeted = True
@@ -120,6 +141,9 @@ def main(args):
             out({"type": "control_response", "response": {"subtype": "success", "request_id": message.get("request_id")}})
             continue
         text = str((message.get("message") or {}).get("content") or "")
+        if os.environ.get("FAKE_CLAUDE_MESSAGES"):
+            with open(os.environ["FAKE_CLAUDE_MESSAGES"], "a", encoding="utf-8") as handle:
+                handle.write(json.dumps(text) + "\n")
         turn = turns.pop(0) if turns else [{"result": {}}]
         for action in turn:
             if action.get("start"):
@@ -144,15 +168,71 @@ def main(args):
                     out({"type": "result", "subtype": "success", "is_error": False, "num_turns": 2, "total_cost_usd": 0.25,
                          "session_id": sid, "permission_denials": [{"tool_name": "Bash", "tool_use_id": "toolu_9",
                                                                     "tool_input": {"command": command}}]})
+            if "ask" in action:
+                call = action.get("id") or "toolu_ask"
+                given = {"command": action["ask"]}
+                out({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": call, "name": "Bash", "input": given}]}})
+                asked = "ask-%s" % call
+                out({"type": "control_request", "request_id": asked, "request": {
+                    "subtype": "can_use_tool", "tool_name": "Bash", "input": given, "tool_use_id": call,
+                    "permission_suggestions": action.get("suggest") or []}})
+                for reply in sys.stdin:
+                    try:
+                        reply = json.loads(reply)
+                    except ValueError:
+                        continue
+                    response = reply.get("response") or {}
+                    if (reply.get("type") == "control_request" and action.get("on-interrupt") == "end"
+                            and (reply.get("request") or {}).get("subtype") == "interrupt"):
+                        log({"interrupted": asked})
+                        out({"type": "control_response",
+                             "response": {"subtype": "success", "request_id": reply.get("request_id")}})
+                        out({"type": "result", "subtype": "error_during_execution", "is_error": True, "num_turns": 1,
+                             "total_cost_usd": 0.1, "session_id": sid, "permission_denials": []})
+                        break
+                    if reply.get("type") == "control_response" and response.get("request_id") == asked:
+                        log({"answered": response.get("response")})
+                        if (response.get("response") or {}).get("behavior") == "deny":
+                            denials.append({"tool_name": "Bash", "tool_use_id": call, "tool_input": given})
+                        break
+            if "whoami" in action:
+                named = action["whoami"]
+                out({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "toolu_who",
+                                                                   "name": "mcp__plugin_devstride_devstride__whoami",
+                                                                   "input": {"include": ["identity"]}}]}})
+                sys.path.insert(0, os.path.join(PLUGIN, "skills/build-item/scripts"))
+                import reporter_credential
+                reporter_credential.note_session_org(sid, named["org"], named.get("slug") or "acme", named["username"])
             if "raw" in action:
                 sys.stdout.write(action["raw"] + "\n")
                 sys.stdout.flush()
             if "text" in action:
-                out({"type": "assistant", "message": {"content": [{"type": "text", "text": action["text"]}]}})
+                said = action["text"] if isinstance(action["text"], list) else [action["text"]]
+                message = {"content": [{"type": "text", "text": text} for text in said]}
+                if action.get("message"):
+                    message["id"] = action["message"]
+                out({"type": "assistant", "message": message})
             if action.get("background"):
                 record = hook.load(sid) or {"schema": 1}
                 record.update(state="working", background=int(time.time() * 1000))
                 hook.save(sid, record)
+            if action.get("until-interrupt"):
+                answer = action.get("answer", "success")
+                for waiting in sys.stdin:
+                    request = json.loads(waiting)
+                    if request.get("type") == "control_request":
+                        if answer == "error":
+                            out({"type": "control_response", "response": {
+                                "subtype": "error", "request_id": request.get("request_id"),
+                                "error": "No turn to interrupt"}})
+                            break
+                        if answer == "success":
+                            out({"type": "control_response",
+                                 "response": {"subtype": "success", "request_id": request.get("request_id")}})
+                        out(dict({"type": "result", "subtype": "error_during_execution", "is_error": True,
+                                  "num_turns": 1, "total_cost_usd": 0.1, "session_id": sid, "permission_denials": []},
+                                 **action.get("then", {})))
+                        break
             if "sleep" in action:
                 time.sleep(action["sleep"])
             if action.get("hang"):
@@ -162,7 +242,8 @@ def main(args):
                 return action["exit"]
             if "result" in action:
                 out(dict({"type": "result", "subtype": "success", "is_error": False, "num_turns": 2, "total_cost_usd": 0.25,
-                          "session_id": sid, "permission_denials": [], "result": "done"}, **action["result"]))
+                          "session_id": sid, "permission_denials": denials, "result": "done"}, **action["result"]))
+                denials = []
     return 0
 
 

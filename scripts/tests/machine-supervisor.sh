@@ -36,7 +36,8 @@ import os, sys
 sys.path.insert(0, os.path.join(sys.argv[1], "skills/build-item/scripts"))
 import reporter_credential as store
 store.write({"apiKey": sys.argv[2], "secret": sys.argv[3], "organizationId": "org-acme", "organizationSlug": "acme",
-             "username": "alice", "machine": "test-box", "machineId": "machine-1"})
+             "username": "alice", "machine": "test-box", "machineId": "machine-1", "ownerHasOtherOrganizations": False,
+             "checkedAt": 4102444800})
 PY
 
 mode() { printf '%s' "$1" > "$GW/mode"; }
@@ -103,6 +104,20 @@ if printf '%s\n' "$OUT" | grep -q "^SUPERVISOR: running, not installed as a serv
    && printf '%s\n' "$OUT" | grep -q '^CONNECTION: acme: connected, last pong [0-9]* s ago, last check-in [0-9]* s ago$'; then
   ok "(5) machine.py supervisor status reads the status file: running (pid, plugin) and acme connected with its last pong"
 else bad "(5) $OUT"; fi
+
+# (5b) a directory set aside for runs: the running supervisor sends the repository's name to DevStride (a PUT,
+# through the plugin's one API call), and only to the organization its runs could work in
+RUNDIR="$WORK/runs/widgets"; mkdir -p "$RUNDIR"; git init -q "$RUNDIR"
+git -C "$RUNDIR" remote add origin https://github.com/acme/widgets.git
+python3 - "$SCRIPTS" "$RUNDIR" <<'PY' >/dev/null
+import sys
+sys.path.insert(0, sys.argv[1])
+import run_places
+print(run_places.allow(sys.argv[2]))
+PY
+if until_count 'repositories \["github.com/acme/widgets"\]' 1 12; then
+  ok "(5b) a directory set aside for runs reaches DevStride as its repository's name, with the PUT the route takes"
+else bad "(5b) events=$(grep repositories "$EV") log=$(tail -3 "$LOG")"; fi
 
 # (6) a second supervisor leaves at once
 OUT="$(python3 "$SUP" run 2>&1)"; RC=$?
@@ -447,7 +462,7 @@ cat > "$GW/commands.json" <<'JSON'
  {"id": "c3", "sequence": 3, "type": "rename-session", "sessionId": "sess-a", "payload": {"sessionId": "sess-a", "name": "release driver", "at": "2026-01-02T03:04:06.000Z"}},
  {"id": "c4", "sequence": 4, "type": "rename-session", "badsig": true, "payload": {"sessionId": "sess-a", "name": "forged", "at": "2026-01-02T03:04:07.000Z"}},
  {"id": "c5", "sequence": 5, "type": "rename-session", "expiresInSeconds": -5, "payload": {"sessionId": "sess-a", "name": "late", "at": "2026-01-02T03:04:08.000Z"}},
- {"id": "c6", "sequence": 6, "type": "start-run", "payload": {"x": 1}}]
+ {"id": "c6", "sequence": 6, "type": "not-a-command", "payload": {"x": 1}}]
 JSON
 python3 "$SUP" run --once >/dev/null 2>&1
 STOPREC="$XDG_CACHE_HOME/devstride-plugin/stop/sess-a.json"; RENAMEREC="$XDG_CACHE_HOME/devstride-plugin/session-title/sess-a.request.json"

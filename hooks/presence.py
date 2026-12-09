@@ -279,6 +279,8 @@ NOBODY_HERE = ("DevStride: /devstride:machine needs a person at this session to 
                "runs with nobody at it, so nothing was started.")
 NOBODY_HERE_SUPERVISOR = ("DevStride: /devstride:machine supervisor needs a person at this session, and this session runs "
                           "with nobody at it, so nothing was started.")
+NOBODY_HERE_RUNS = ("DevStride: /devstride:machine runs allow and remove need a person at this session, and this session "
+                    "runs with nobody at it, so nothing was changed.")
 STARTED = ("The DevStride plugin's hook has already handled this /devstride:machine command itself (started it, or "
            "refused it and said why) and shown the person its line. Do not run it again: run nothing for it but the "
            "skill's status step.")
@@ -289,7 +291,7 @@ STARTED = ("The DevStride plugin's hook has already handled this /devstride:mach
 SKILL_PROMPT = re.compile(r"\s*/devstride:(?!(?:setup|doctor|machine)\b)[a-z][a-z0-9-]*\b")
 # The line a person types to enroll or remove this machine, or to install or remove its supervisor: whole
 # and anchored, never a mention in a sentence (`supervisor status` only reads, so the skill runs it).
-MACHINE_COMMAND = re.compile(r"\s*/devstride:machine\s+(enroll|unenroll|supervisor\s+(?:install|remove))\b(.*)\Z", re.S)
+MACHINE_COMMAND = re.compile(r"\s*/devstride:machine\s+(enroll|unenroll|supervisor\s+(?:install|remove)|runs\s+(?:allow|remove))\b(.*)\Z", re.S)
 MACHINE_ARGS = re.compile(r"^\s*(?:--organization\s+([A-Za-z0-9][A-Za-z0-9_-]{0,99}))?\s*\Z")
 # A person's typed /devstride:setup or /devstride:doctor, with or without arguments: anchored and whole-word,
 # never a mention in a sentence. The skill still runs; the hook only enrolls the machine or sets up its
@@ -528,12 +530,18 @@ def machine_command(event, payload):
         return
     word = " ".join(match.group(1).split())
     supervisor = word.startswith("supervisor")
+    places = word.startswith("runs")
     if unattended(owner_pid()):
-        say(system=NOBODY_HERE_SUPERVISOR if supervisor else NOBODY_HERE, context=NOBODY_HERE_SUPERVISOR if supervisor else NOBODY_HERE)
+        refusal = NOBODY_HERE_RUNS if places else NOBODY_HERE_SUPERVISOR if supervisor else NOBODY_HERE
+        say(system=refusal, context=refusal)
         return
     try:
         machine = machine_scripts()
-        if supervisor:
+        if places:
+            # A directory set aside for runs is changed only by a line a person typed:
+            # never by an agent's tool call, so nothing DevStride sends a session can widen it.
+            line = machine.begin_runs(word.split()[1], match.group(2))
+        elif supervisor:
             action = word.split()[1]
             line = (machine.begin_supervisor(action) if not match.group(2).strip() else
                     "DevStride: type /devstride:machine supervisor %s on its own." % action)

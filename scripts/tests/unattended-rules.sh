@@ -113,6 +113,26 @@ for workflow in ("release", "build"):
     check("%s: a variable typed in front of a command is matched by nothing (why the runner carries it)" % workflow,
           verdict == "ask", verdict)
 
+# The DevStride lookups the build loop's selection and working base make (build-item step 0 and its
+# "Working base", next-unblocked.md, parallel-building.md, active-agents.md, story-lifecycle's start,
+# claim-story) in this fixture repository, whose configuration names no work types (no
+# `hierarchyRoles`, as straight after setup): each under both names the connection goes by, for every
+# workflow the launcher starts.
+SELECTION = ("get_item", "search_items", "get_item_hierarchy", "get_work_type_hierarchy", "list_claims", "get_claim",
+             "claim_work", "release_claim", "get_active_agents_settings", "get_workspace_context", "get_board",
+             "list_boards", "get_organization_metadata", "list_comments", "whoami")
+for workflow in ("build", "release"):
+    allowed, denied = rules(workflow)
+    for tool in SELECTION:
+        for server in ("mcp__plugin_devstride_devstride__", "mcp__devstride__"):
+            verdict = rule_match.decide(allowed, denied, server + tool)
+            check("%s with no named work types: may use %s%s" % (workflow, server, tool), verdict == "allow", verdict)
+    # Code is searched with the Grep and Glob tools: no command rule may read, write or run past the
+    # working folders (`grep -r` over the home folder, `grep x > f`, `rg --pre <program>`).
+    for command in ("grep -rn token ~/.config", "rg -n x", "rg --pre ./x.sh x", "grep x y > z", "find . -name x"):
+        verdict = rule_match.decide(allowed, denied, "Bash", command)
+        check("%s: no command rule lets `%s` run" % (workflow, command), verdict != "allow", verdict)
+
 # The stand-in itself, on the two rules it must read as Claude Code does.
 check("the stand-in reads quotes: `'+main'` is refused as `+main`",
       rule_match.decide(["Bash(git push *)"], ["Bash(git push * +*)"], "Bash", "git push origin '+main'") == "deny")

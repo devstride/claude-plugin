@@ -39,6 +39,7 @@ SCENARIOS = "skills/run-workflow/scripts/run-scenarios.json"
 FIXTURES = "skills/run-workflow/scripts/workflow-fixtures.json"
 SCHEMA = "schemas/run-events.schema.json"
 RECORD_TOOL, CATALOG_TOOL = "record_workflow_run_events", "put_step_contract_catalog"
+ANSWER_TOOL = "get_workflow_run_answer"
 ARGUMENT_KEYS = ("runId", "sessionId", "itemNumber", "repository", "machine", "definition", "events")
 PAYLOAD_MAX_BYTES, RESULT_MAX_BYTES, DEFINITION_MAX_BYTES, BATCH_MAX, HISTORY_MAX = 32 * 1024, 16 * 1024, 64 * 1024, 50, 5000
 # A git that reads no setting of this machine's: the same repository, byte for byte, everywhere.
@@ -160,17 +161,32 @@ class Refused(Exception):
     """A tool error: a validation refusal, an unknown tool, a server that is down."""
 
 
+def may_name_a_person(event):
+    """The tracker's own rule for the actor `person` (mayNameAPerson in its request schema): a
+    run-resumed that carries a person's answer, or says they answered in DevStride, and a
+    step-answered that carries a gate answer."""
+    payload = event["payload"]
+    if event["type"] == "run-resumed":
+        return isinstance(payload.get("answer"), str) or payload.get("answeredIn") == "devstride"
+    if event["type"] == "step-answered":
+        return isinstance(payload.get("gate"), dict) and isinstance(payload["gate"].get("status"), str)
+    return False
+
+
 class Tracker:
-    """Answers the runner's two tools as the tracker does, and refuses what the tracker refuses: an
+    """Answers the runner's tools as the tracker does, and refuses what the tracker refuses: an
     event its schema does not allow, a run that does not open with run-started numbered 1, a batch
     out of order or too large. `tools`: the tools this server has (an older one has neither);
     `catalogs`: the catalog hashes it already holds; `limit`: how many events a run may keep;
     `down`: every call fails."""
 
-    def __init__(self, schema=None, tools=(RECORD_TOOL, CATALOG_TOOL), catalogs=(), limit=HISTORY_MAX):
+    def __init__(self, schema=None, tools=(RECORD_TOOL, CATALOG_TOOL, ANSWER_TOOL), catalogs=(), limit=HISTORY_MAX):
         self.schema = schema or read_json(SCHEMA)
         self.tools, self.catalogs, self.limit = tuple(tools), set(catalogs), limit
         self.runs, self.calls, self.down, self.refusals = {}, [], False, []
+        # The answers people gave to what runs asked them, by (runId, stepId, attempt): what
+        # get_workflow_run_answer reads back. Nothing answered reads as no question filed.
+        self.answers = {}
 
     def refuse(self, reason):
         self.refusals.append(reason)
@@ -189,6 +205,13 @@ class Tracker:
                     "engine": "devstride", "action": None, "hold": None}
         if tool not in self.tools:
             self.refuse("Unknown tool: %s" % tool)
+        if tool == ANSWER_TOOL:
+            if not isinstance(arguments, dict) or sorted(arguments) != ["attempt", "runId", "stepId"]:
+                self.refuse("the answer call is {runId, stepId, attempt}")
+            given = self.answers.get((arguments["runId"], arguments["stepId"], arguments["attempt"]))
+            if given is None:
+                return {"status": "none", "answer": None, "answerKind": None}
+            return {"status": "answered", "answer": given, "answerKind": "text"}
         if tool == CATALOG_TOOL:
             if (not isinstance(arguments, dict) or sorted(arguments) != ["catalog", "pluginVersion"] or not isinstance(arguments["catalog"], dict)
                     or not re.match(r"^[0-9]+\.[0-9]+\.[0-9]+$", str(arguments["pluginVersion"])) or not whole_numbers(arguments["catalog"])):
@@ -217,6 +240,9 @@ class Tracker:
                 self.refuse("an event's payload holds a number that is not whole, or is over its size limit")
             if event["payload"].get("result") is not None and len(canonical(event["payload"]["result"])) > RESULT_MAX_BYTES:
                 self.refuse("a result over its size limit")
+            if event["actor"] == "person" and not may_name_a_person(event):
+                self.refuse("person is only for a run-resumed that carries a person's answer or says they answered in "
+                            "DevStride, and a step-answered that carries a gate answer")
         numbers = [event["clientSequence"] for event in events]
         if numbers != sorted(set(numbers)):
             self.refuse("a batch's events are in ascending order")

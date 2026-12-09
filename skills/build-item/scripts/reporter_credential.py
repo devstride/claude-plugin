@@ -322,9 +322,11 @@ def copy_legacy(environ=None):
     write_private(os.path.join(base, LEGACY_COPIED), {"copiedAt": int(time.time())})
 
 
-def read_all(environ=None):
+def read_all(environ=None, strict=False):
     """Every enrollment this machine holds, ordered by organization slug. Raises
-    devstride_connection.UnsafeFile for a file or folder that cannot be read safely."""
+    devstride_connection.UnsafeFile for a file or folder that cannot be read safely. With `strict`,
+    a folder that is there but cannot be listed raises OSError instead of reading as none: for a
+    caller that acts on an organization being absent."""
     try:
         copy_legacy(environ)
     except (Refused, OSError, devstride_connection.Problem):
@@ -336,7 +338,11 @@ def read_all(environ=None):
             raise devstride_connection.UnsafeFile("machine", place, why)
     try:
         names = sorted(os.listdir(where))
+    except FileNotFoundError:
+        return []
     except OSError:
+        if strict:
+            raise
         return []
     found = []
     for name in names:
@@ -518,6 +524,20 @@ def session_org(session, environ=None):
                                                for n in ("organizationId", "organizationSlug", "username")):
         return None
     return {n: values[n] for n in ("organizationId", "organizationSlug", "username")}
+
+
+def forget_session_org(session, environ=None):
+    """Remove what a session's whoami named, so the next one read is from a later call; False when
+    it could not be removed."""
+    if not (isinstance(session, str) and SESSION_RULE.match(session)):
+        return False
+    try:
+        os.unlink(session_org_path(session, environ))
+    except FileNotFoundError:
+        pass
+    except OSError:
+        return False
+    return True
 
 
 def asked_path(session, environ=None):

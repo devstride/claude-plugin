@@ -22,3 +22,7 @@ push.default          git's own setting for where a push with no refspec goes (t
 HTTP.extraheader      the same git setting spelled in capitals (unattended.md names it as what the floor does not refuse), not a ds-config key
 git.exe               the Windows name of the git program, not a ds-config key
 gh.exe                the Windows name of the GitHub CLI program, not a ds-config key
+holds.claims          a field of the result an unattended launch leaves, not a ds-config key
+holds.checkout        a field of the result an unattended launch leaves, not a ds-config key
+next.action           a field of the result an unattended launch leaves, not a ds-config key
+next.reason           a field of the result an unattended launch leaves, not a ds-config key

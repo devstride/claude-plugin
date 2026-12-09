@@ -638,7 +638,7 @@ def call_api(method, path, body=None, creds=None, timeout=15, attempts=1, enviro
     import http.client
     import urllib.error
     import urllib.request
-    if method not in ("GET", "POST", "DELETE") or not isinstance(path, str) or not API_PATH_RULE.match(path) or ".." in path:
+    if method not in ("GET", "POST", "PUT", "DELETE") or not isinstance(path, str) or not API_PATH_RULE.match(path) or ".." in path:
         raise Unavailable("not a DevStride API route")
     target = creds if creds else api_base(os.environ if environ is None else environ)
     headers = {"Accept": "application/json"}

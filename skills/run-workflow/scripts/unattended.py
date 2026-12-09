@@ -2,7 +2,9 @@
 """Run one workflow with nobody at the terminal, and prove the headless controls it relies on.
 
   python3 -B unattended.py run --workflow <id> --item <item> [--cwd <dir>] [--session-id <uuid>] [--plugin-dir <dir>]
+                              [--resume-session <uuid>] [--control-stdin [--route-prompts]]
   python3 -B unattended.py run --workflow release [--cwd <dir>] [--session-id <uuid>] [--plugin-dir <dir>]
+  python3 -B unattended.py settle --session-id <uuid> --item <item> --cwd <dir> [--workflow <id>]
   python3 -B unattended.py rules --workflow <id> [--cwd <dir>]
   python3 -B unattended.py probe [--only <control>,<control>]
 
@@ -11,11 +13,13 @@ Claude Code, and starts nothing. The contract is `skills/run-workflow/references
 the one rule for a workflow definition's `unattended` block, which `scripts/check-workflows.py`
 loads by file path.
 """
+import atexit
 import collections
 import datetime
 import importlib.util
 import json
 import os
+import queue
 import re
 import shlex
 import shutil
@@ -23,6 +27,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import uuid
 
@@ -105,10 +110,11 @@ FOREIGN = ("CLAUDE_CODE_SESSION_ID", "CLAUDE_PID", "CLAUDE_CODE_ENTRYPOINT", "CL
 INIT_WAIT, REPORT_WAIT, TICK, KEEP_CALLS = 120, 60, 60, 200
 RULES = (
     "Nobody is at this terminal: nobody can answer a question or approve a tool. "
-    "Work only on what the first message names. Never ask a question and wait for the answer. "
+    "Work only on what the message that gives you your work names (it names the item or the workflow to run). "
+    "Never ask a question and wait for the answer. "
     "When a tool call is refused, do not retry it and do not reach the same thing another way: "
     "say in one line what was refused and end your turn. "
-    "When the run the first message opened has finished or stopped, do its own close-out and end your turn: "
+    "When the run that message opened has finished or stopped, do its own close-out and end your turn: "
     "do not pick another item, start a release or start another workflow. "
     "The tools and commands listed below run without asking, and so does whatever this repository's or this "
     "machine's own Claude Code settings allow, and the repository's own list (`unattended.allowedTools` in its "
@@ -116,11 +122,13 @@ RULES = (
     "command the repository's configuration names (its checks, its tests) exactly as written there, even when it "
     "is not listed: whether it may run is decided by those settings, not by you. Otherwise call a command exactly as listed: a script by its full path (never `cd` first), one "
     "command at a time (never joined with `&&`, `;` or a pipe, and never with a redirect to another file), and "
-    "read a file with the Read tool and change one with the Edit or Write tool (a Markdown file in the checkout's "
+    "read a file with the Read tool, search files with the Grep and Glob tools, and change one with the Edit or "
+    "Write tool (a Markdown file in the checkout's "
     "`.claude/` folder or under its `skills/` or `rules/` with `python3 -B "
     "\"${{CLAUDE_PLUGIN_ROOT}}/skills/build-item/scripts/claude_store.py\" write <path under .claude> < \"{scratch}/<name>\"`; "
     "nothing else there is yours to change), never with a shell command "
-    "(`cat`, `ls`, `sed`, `echo`, `cd`, `git grep` and their like are all refused). Run git in the working "
+    "(`cat`, `ls`, `sed`, `echo`, `cd`, `grep`, `rg`, `find`, `git grep` and their like are all refused). "
+    "Run git in the working "
     "folder, never with `-C`. To learn how a plugin script is called, read it with the Read tool or run it with "
     "`--help`. A here-document is always refused: give a script "
     "its input in a file instead, written with the Write tool in {scratch} and passed as `< {scratch}/<name>.json`, "
@@ -141,10 +149,29 @@ def shared_git_folder(cwd):
     return None if not common or inside else common
 
 
-def rules_for(tools, scratch, denied=()):
+# With --route-prompts a call nothing allows is put to the session's person instead of refused, and
+# a person's Deny ends nothing: the session carries on without that call. Every source phrase must be
+# in RULES (scripts/tests/machine-permissions.sh fails a swap that changes nothing).
+ROUTED = (("nobody can answer a question or approve a tool", "nobody can answer a question"),
+          ("When a tool call is refused, do not retry it and do not reach the same thing another way: "
+           "say in one line what was refused and end your turn.",
+           "When a person denies a tool call, do not retry it and do not reach the same thing another way: "
+           "carry on with the rest of the work without it; if the work cannot be done without it, say so in "
+           "one line and end your turn. When a tool call is refused with no person asked, do not retry it "
+           "either: say in one line what was refused and end your turn."),
+          ("anything else is refused at once and ends this session",
+           "anything else is put to this session's person in DevStride and waits for their answer: an approved "
+           "call runs, a denied one does not (do not retry it or reach the same thing another way), and one "
+           "nobody answers in time ends this session"))
+
+
+def rules_for(tools, scratch, denied=(), routed=False):
     """The text appended to the session's system prompt: the rules, the list it may use, then the
     list it may never use, whatever any list or setting allows."""
-    text = RULES.format(scratch=scratch).replace("${CLAUDE_PLUGIN_ROOT}", PLUGIN_ROOT)
+    rules = RULES
+    for old, new in ROUTED if routed else ():
+        rules = rules.replace(old, new)
+    text = rules.format(scratch=scratch).replace("${CLAUDE_PLUGIN_ROOT}", PLUGIN_ROOT)
     text += "\nAllowed without asking:\n" + "\n".join(tools)
     return text + ("\nNever allowed, whatever allows it:\n" + "\n".join(denied) if denied else "")
 REASONS = {
@@ -156,9 +183,33 @@ REASONS = {
     "open": "The session ended its turn with this step still open: {line}",
     "exited": "The session's process ended (exit code {n}) with this step still open",
     "stopped": "The launcher was stopped on this machine with this step still open",
+    "gone": "The session's process ended with this step still open",
+    "held": "Interrupted from DevStride, and no message followed",
+    "unanswered": "Nobody answered a permission request in {n} minutes: {tool}",
 }
+# Claude Code's words when a session to resume does not exist on this machine.
+NOT_FOUND = re.compile(r"no conversation found", re.I)
 NEVER_OPENED = "The session ended without its run reaching an end or a person"
+# The most of the session's last message handed back as its question: past the tracker's 1,000, so the
+# runner can tell a message it had to cut.
+QUESTION_TEXT_MAX = 4000
+TEXT_KEPT = 4 * QUESTION_TEXT_MAX  # of the agent's last message, more than any question shows
 NO_RECORD = "The session wrote no live-status record"
+# A run with only the plugin's signed-in connection (--sign-in-connection-only) confirms whose that is
+# before the item is named: its first turn is this one identity call, nothing else.
+IDENTITY_TOOL = "mcp__plugin_devstride_devstride__whoami"
+IDENTITY_PROMPT = ("Call the tool %s once, with include set to [\"identity\"], and no other tool. "
+                   "Then end your turn with the single word: done. This message is not your work: "
+                   "your work follows in the next message." % IDENTITY_TOOL)
+IDENTITY_WAIT = 120
+UNCONFIRMED = ("The session's own DevStride sign-in did not name this organization as the person who "
+               "enrolled this machine there")
+# The organization's limits a start-run command carried (the supervisor passes them on): checked as
+# a fetched block is, and used when the organization's workflow cannot be fetched with a key.
+RUN_UNATTENDED = "DEVSTRIDE_RUN_UNATTENDED"
+# How long a turn that ended with a person's message sent during it waits for the session to take
+# that message as its next turn, before its step is handed back.
+MESSAGE_GRACE = 10
 NOT_ACCEPTED = "DevStride did not accept the session's live status, so it would not show on the Fleet"
 REFUSALS = ("bad-request", "nested", "no-workflow", "no-claude", "claude-too-old", "cannot-report",
             "no-unattended-block", "bad-unattended-block")
@@ -203,6 +254,16 @@ def headless():
     return _load("headless_session", os.path.join(HERE, "headless_session.py"))
 
 
+def permissions():
+    """What a routed permission request sends, and how its answer is built (the machine skill's module)."""
+    folder = os.path.join(PLUGIN_ROOT, "skills/machine/scripts")
+    return _load("devstride_permission_requests", os.path.join(folder, "permission_requests.py"), folder)
+
+
+def results():
+    return _load("devstride_run_result", os.path.join(HERE, "run_result.py"))
+
+
 def shown(text):
     """Free text as the runner lets it leave: one line, never an echoed credential."""
     return _load("devstride_workflow", WORKFLOW).shown(str(text))
@@ -235,17 +296,81 @@ def plugin_version():
         return None
 
 
+SWITCHES = {"--control-stdin": "controlStdin", "--route-prompts": "routePrompts", "--leased": "leased",
+            "--key-connection-only": "keyConnectionOnly", "--sign-in-connection-only": "signInConnectionOnly"}
+# As a rule, every tool of a server: the plugin's own DevStride connection, signed in as a person,
+# and a connection named devstride that a settings or repository file gives the session.
+OWN_SERVER = "mcp__plugin_devstride_devstride"
+NAMED_SERVER = "mcp__devstride"
+
+
+def key_connection_only(tools, denied):
+    """The rules for a session that may use only the keyed DevStride connection: no tool of the
+    plugin's own signed-in connection is allowed, and the whole server is denied (a deny rule wins
+    over any allow rule a settings file adds)."""
+    return [rule for rule in tools if not rule.startswith(OWN_SERVER + "__")], list(denied) + [OWN_SERVER]
+
+
+def sign_in_connection_only(tools, denied):
+    """The rules for a session that may use only the plugin's own signed-in DevStride connection:
+    no tool of a server named devstride is allowed, and that whole server is denied. For a folder
+    whose key the starting program could not read: such a server may still be loaded from a file
+    it does not check."""
+    return [rule for rule in tools if not rule.startswith(NAMED_SERVER + "__")], list(denied) + [NAMED_SERVER]
+
+
+def keyed_connection(cwd, env):
+    """(a private folder, the connection file in it) for a session that gets ONE DevStride connection:
+    the key this folder resolves to, by the rule the starting program checked, written as the only
+    server Claude Code is given. So what was checked is what runs: a server a repository file or
+    another settings file names under the same name is never loaded. Refused when no key resolves,
+    or when it is not for the organization the starting program names (DEVSTRIDE_SUPERVISED_ORG_ID)."""
+    connection = helper("devstride_connection")
+    try:
+        values = connection.credentials(env, connection.config_file(env), connection.project_places(cwd, cwd))
+    except connection.Problem as problem:
+        raise Refusal("organization-unconfirmed", "--key-connection-only: this folder resolves no DevStride key (%s)" % problem.text)
+    wanted = env.get("DEVSTRIDE_SUPERVISED_ORG_ID")
+    if wanted and values.get("DEVSTRIDE_ORG_ID") != wanted:
+        raise Refusal("organization-unconfirmed", "--key-connection-only: this folder's DevStride key is for another organization")
+    entry = {"type": "http", "url": values["base"] + "/mcp",
+             "headers": {header: values[name] for name, header in connection.HEADERS.items() if values.get(name)}}
+    folder = tempfile.mkdtemp(prefix="devstride-connection-")  # the owner's alone, and never one the session may read
+    path = os.path.join(folder, "mcp.json")
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        json.dump({"mcpServers": {connection.SERVER_NAME: entry}}, handle)
+    return folder, path
+
+
 def parse_run(argv):
-    request = {"cwd": os.getcwd(), "sessionId": None, "pluginDir": None}
+    request = {"cwd": os.getcwd(), "sessionId": None, "pluginDir": None, "resumeSession": None,
+               "controlStdin": False, "routePrompts": False, "leased": False, "keyConnectionOnly": False,
+               "signInConnectionOnly": False}
     flags = {"--workflow": "workflow", "--item": "item", "--cwd": "cwd", "--session-id": "sessionId",
-             "--plugin-dir": "pluginDir"}
+             "--plugin-dir": "pluginDir", "--resume-session": "resumeSession"}
     argv = list(argv)
     while argv:
         flag = argv.pop(0)
+        if flag in SWITCHES:
+            request[SWITCHES[flag]] = True
+            continue
         if flag not in flags or not argv:
             raise Refusal("bad-request", "usage: unattended.py run --workflow <id> --item <item> [--cwd <dir>] "
-                                         "[--session-id <uuid>] [--plugin-dir <dir>]")
+                                         "[--session-id <uuid>] [--plugin-dir <dir>] [--resume-session <uuid>] "
+                                         "[--control-stdin [--route-prompts]] [--leased] "
+                                         "[--key-connection-only | --sign-in-connection-only]")
         request[flags[flag]] = argv.pop(0)
+    if request["routePrompts"] and not request["controlStdin"]:
+        raise Refusal("bad-request", "--route-prompts needs --control-stdin: an answer arrives on the launcher's input")
+    if request["keyConnectionOnly"] and request["signInConnectionOnly"]:
+        raise Refusal("bad-request", "--key-connection-only and --sign-in-connection-only: one connection, not both")
+    if request["resumeSession"] is not None:
+        if not UUID.match(request["resumeSession"]):
+            raise Refusal("bad-request", "--resume-session is a UUID")
+        if request["sessionId"] not in (None, request["resumeSession"]):
+            raise Refusal("bad-request", "--resume-session carries the session --session-id names on")
+        request["sessionId"] = request["resumeSession"]
     if not request.get("workflow") or not re.match(r"^[a-z0-9][a-z0-9-]{0,99}$", request["workflow"]):
         raise Refusal("bad-request", "--workflow is a workflow id")
     if request["workflow"] in NO_ITEM_NAME:
@@ -316,10 +441,33 @@ def start_checks(cwd, env):
     return top
 
 
-def resolve_block(builtin, item, cwd, env, top):
+def carried_block(text):
+    """(block, workflow) from the limits a start-run command carried, or None when it carried none.
+    Refused bad-unattended-block when they are not the shape the server sends, or not a sound block."""
+    if not text:
+        return None
+    try:
+        given = json.loads(text)
+    except ValueError:
+        given = None
+    if not (isinstance(given, dict) and isinstance(given.get("block"), dict)
+            and isinstance(given.get("workflowId"), str) and given["workflowId"]
+            and isinstance(given.get("name"), str) and isinstance(given.get("version"), int)
+            and not isinstance(given.get("version"), bool)):
+        raise Refusal("bad-unattended-block", "the limits the start-run carried are not readable")
+    faults = check_block(given["block"])
+    if faults:
+        raise Refusal("bad-unattended-block", "%s %s" % faults[0])
+    return given["block"], {"id": given["workflowId"], "name": given["name"], "version": given["version"],
+                            "source": "organization", "fallback": None}
+
+
+def resolve_block(builtin, item, cwd, env, top, carried=None):
     """(block, workflow, fallback): the `unattended` block that governs, from the workflow the
-    organization published for the item when DevStride sends one whole and sound, else from the
-    built-in definition. The one place a later change hands the block over with the start."""
+    organization published for the item when DevStride sends one whole and sound, else, when it
+    could not be asked (no key), did not answer or sent one this launcher cannot use, from the limits
+    the start-run command carried (`carried`, the text of RUN_UNATTENDED), else from the built-in
+    definition."""
     report = helper("workflow_report")
     connection = helper("devstride_connection")
     trigger = builtin.get("startsWhen")
@@ -327,6 +475,7 @@ def resolve_block(builtin, item, cwd, env, top):
     if item is None:
         # A repository-wide run has no item to ask DevStride about: the built-in block governs.
         return builtin_block(builtin, "no-item")
+    from_command = carried_block(carried)
     try:
         creds = connection.credentials(env, connection.config_file(env), connection.project_places(top, cwd), reporter=False)
     except Exception:
@@ -344,6 +493,11 @@ def resolve_block(builtin, item, cwd, env, top):
             answer = answer["data"]
         if isinstance(answer, dict) and "match" in answer:
             fallback, chosen = judge_match(answer["match"], trigger, report)
+    if not chosen and from_command:
+        # A run signed in through the browser holds no key to ask with, and a fetched workflow may
+        # not be usable here (one that needs a newer plugin): the limits DevStride sent with the
+        # start, from the workflow it matched, govern then, never the built-in's.
+        return from_command
     if chosen:
         definition, match = chosen
         block = definition.get("unattended")
@@ -363,11 +517,12 @@ def pinned_block(workflow_id, item, cwd, sid, fresh):
     """(block, workflow) for the run this launch would carry on, given `fresh`, the block that would
     govern a new run. The session's entry resumes the session's own open run for the item, else
     adopts the newest unfinished one another session left here; that run keeps the definition it
-    pinned when it started. Its block governs only when it is no looser than `fresh`: each of its
-    allow rules is one of fresh's and each limit is no higher. A run's state is written by the step
-    runner on whatever definition it was handed, so a looser pinned block (an older version, or one
-    a session wrote itself) never widens what a later session may do; fresh governs then, and the
-    answer says why. Found exactly as the step runner finds it, and read only: nothing is taken over."""
+    pinned when it started. Its block governs when it is no looser than `fresh`: each of its allow
+    rules is one of fresh's and each limit is no higher. Otherwise each limit is the lower of the two
+    and the allow rules are those both list: a run's state is written by the step runner on whatever
+    definition it was handed, so a looser pinned block (an older version, or one a session wrote
+    itself) never widens what a later session may do, and the newest never widens a stricter pinned
+    one either. Found exactly as the step runner finds it, and read only: nothing is taken over."""
     block, workflow = fresh
     if item is None:
         return fresh
@@ -389,7 +544,11 @@ def pinned_block(workflow_id, item, cwd, sid, fresh):
         return block, dict(workflow, pinned="no-block", runId=state.get("runId"))
     if not (set(pinned["allowedTools"]) <= set(block["allowedTools"])
             and all(pinned[key] <= block[key] for key in BLOCK_LIMITS)):
-        return block, dict(workflow, pinned="looser", runId=state.get("runId"))
+        # Neither block governs whole: each measure is the stricter of the two, and only the allow
+        # rules both list, so a pinned block never widens the newest nor the newest the pinned.
+        both = dict(block, allowedTools=[rule for rule in block["allowedTools"] if rule in pinned["allowedTools"]],
+                    **{key: min(pinned[key], block[key]) for key in BLOCK_LIMITS})
+        return both, dict(workflow, pinned="stricter-of-both", runId=state.get("runId"))
     return pinned, {"id": definition.get("id"), "name": definition.get("name"), "version": definition.get("version"),
                     "source": "run", "fallback": None, "runId": state.get("runId"), "pinned": "governs"}
 
@@ -429,11 +588,16 @@ def judge_match(match, trigger, report):
 # Every unattended session may read the plugin's own folder, whatever its workflow lists: its step
 # instructions and their references live there, and a read it must ask for stops a run nobody watches.
 PLUGIN_READ = "Read(/${CLAUDE_PLUGIN_ROOT}/**)"
+# The read-only DevStride lookups the plugin's own steps make in any repository, whatever the
+# workflow lists, under both names the connection goes by: in a repository whose configuration
+# names no work types (no `hierarchyRoles`, as straight after setup), the build loop's selection and
+# working base ask for the work-type hierarchy, and a lookup it must ask for ends a run nobody watches.
+LOOKUPS = ("mcp__plugin_devstride_devstride__get_work_type_hierarchy", "mcp__devstride__get_work_type_hierarchy")
 # What every unattended session needs whatever its workflow lists: the plugin's folder read, its
 # scripts run by their own path, the step runner's wait (a step agent's stall timer, a 60-second
-# retry) and a notice to the person.
+# retry), the lookups above and a notice to the person.
 RUNTIME_TOOLS = (PLUGIN_READ, "Bash(${CLAUDE_PLUGIN_ROOT}/*)", "Bash(\"${CLAUDE_PLUGIN_ROOT}/*)", "Bash(sleep *)",
-                 "PushNotification")
+                 *LOOKUPS, "PushNotification")
 REPOSITORY_LIST = ".claude/ds-config.json unattended.allowedTools"
 
 
@@ -570,7 +734,7 @@ def deny_list(cwd, top):
 
 
 def child_environment(name):
-    env = {key: value for key, value in os.environ.items() if key not in FOREIGN}
+    env = {key: value for key, value in os.environ.items() if key not in FOREIGN and key != RUN_UNATTENDED}
     env["DEVSTRIDE_SESSION"] = name
     env["DEVSTRIDE_UNATTENDED"] = "1"
     return env
@@ -607,14 +771,20 @@ class Watch:
     def __init__(self):
         self.calls = collections.OrderedDict()
         self.text = ""
+        self.text_id = None  # the message id of the text kept, when Claude Code gave one
         self.turns = 0
         self.cost = 0.0
         self.costed = False
         self.denied = False
+        self.person_denied = set()  # the calls a person denied through a routed prompt: they end no step
+        self.cause = None  # why the launcher ended the session: a key of REASONS, or None when it ended by itself
+        self.held = False  # ended because an interrupt's hold ran out: handed back, but nothing was asked
 
     def see(self, event):
         if event.get("type") == "assistant":
-            for part in (event.get("message") or {}).get("content") or []:
+            message = event.get("message") or {}
+            said = []
+            for part in message.get("content") or []:
                 if not isinstance(part, dict):
                     continue
                 if part.get("type") == "tool_use" and isinstance(part.get("id"), str):
@@ -622,7 +792,14 @@ class Watch:
                     while len(self.calls) > KEEP_CALLS:
                         self.calls.popitem(last=False)
                 elif part.get("type") == "text" and isinstance(part.get("text"), str) and part["text"].strip():
-                    self.text = part["text"]
+                    said.append(part["text"])
+            if said:
+                # The agent's last message is all of its text blocks, which Claude Code may print on
+                # lines of their own under one message id: a block of the same message adds to it.
+                ident = message.get("id") if isinstance(message.get("id"), str) else None
+                joined = "\n\n".join(said)
+                self.text = (self.text + "\n\n" + joined if ident and ident == self.text_id else joined)[:TEXT_KEPT]
+                self.text_id = ident
         elif event.get("type") == "result":
             if isinstance(event.get("num_turns"), int):
                 self.turns += event["num_turns"]
@@ -697,11 +874,13 @@ def record_shows_background(sid):
         time.sleep(0.5)
 
 
-def after_end(sid, item, reason, env, cwd, last_text=""):
-    """(outcome, run id, step id, reason) once the session has ended; hands back each issued step.
-    `reason` is the ending's, or None when the session ended by itself with nothing to say."""
+def after_end(sid, item, reason, env, cwd, last_text="", asks=False):
+    """(outcome, run id, step id, reason, the run as its status told it or None) once the session
+    has ended; hands back each issued step (`handedBack` in that last value). `reason` is the ending's, or None when the session ended by itself with nothing to say.
+    `asks`: the session ended its turn by itself with the step still open, so its last words ask its
+    person something, and each hand-back is a question for them."""
     if helper("session_stop").read(sid):
-        return "stopped", None, None, "A person stopped this session"
+        return "stopped", None, None, "A person stopped this session", None
     handed = {}
     answer = runner("status", {"all": True, "session": sid}, env, cwd) or {}
     for run in answer.get("runs") or []:
@@ -712,9 +891,18 @@ def after_end(sid, item, reason, env, cwd, last_text=""):
         attempt = next((row.get("attempt") for row in detail.get("rows") or [] if row.get("stepId") == step), None)
         if not isinstance(attempt, int):
             continue
-        said = runner("hand-back", {"runId": run["runId"], "stepId": step, "attempt": attempt,
-                                    "reason": reason or REASONS["open"].format(line=first_line(last_text) or "no message"),
-                                    "session": sid}, env, cwd) or {}
+        # Only a session that ended its turn by itself, step still open, was asking its person
+        # something (its last words): that hand-back is a question. An error, an exit, a limit, a
+        # refusal or a stop is not.
+        asking = bool(asks or not reason)
+        request = {"runId": run["runId"], "stepId": step, "attempt": attempt,
+                   "reason": reason or REASONS["open"].format(line=first_line(last_text) or "no message"),
+                   "question": asking, "session": sid}
+        if asking and str(last_text or "").strip():
+            # The person is asked the session's whole last message, not only its first line: agents
+            # tend to open with a summary and ask at the end. The runner cuts it to the tracker's limit.
+            request["questionText"] = str(last_text)[:QUESTION_TEXT_MAX]
+        said = runner("hand-back", request, env, cwd) or {}
         if said.get("action") == "stopped":
             handed[run["runId"]] = said.get("reason") or reason
             emit("handed-back", run=run["runId"], step=step, reason=shown(handed[run["runId"]]))
@@ -724,22 +912,61 @@ def after_end(sid, item, reason, env, cwd, last_text=""):
         # The backstop check opened no run: nothing was waiting long enough, or another machine
         # started the release. That is a normal end, said in the session's own last line.
         if reason:
-            return "failed", None, None, reason
-        return "finished", None, None, first_line(last_text) or "The backstop check started no release"
+            return "failed", None, None, reason, None
+        return "finished", None, None, first_line(last_text) or "The backstop check started no release", None
     if mine is None:
         whole = runner("status", {"item": item, "session": sid}, env, cwd) or {}
         if whole.get("state") == "finished":
-            return "finished", whole.get("runId"), None, None
-        return "failed", whole.get("runId"), None, reason or NEVER_OPENED
+            return "finished", whole.get("runId"), None, None, None
+        return "failed", whole.get("runId"), None, reason or NEVER_OPENED, None
     run_id, step = mine["runId"], (mine.get("position") or {}).get("stepId")
     stopped = mine.get("stopped") or {}
+    # The run as its status tells it, for a run whose saved state is not on this machine (one whose
+    # steps DevStride hands out): what the result says is safe next is worked out from this.
+    seen = {"run": run_id, "runState": mine.get("state"), "stopKind": stopped.get("kind"),
+            "openStep": {"id": step, "attempt": None} if step else None, "lastCompletedStep": None}
     if run_id in handed:
-        return "waiting", run_id, step, handed[run_id]
+        return "waiting", run_id, step, handed[run_id], dict(seen, handedBack=True)
     if mine.get("state") == "parked":
-        return "waiting", run_id, step, "Waiting at an approval gate"
+        return "waiting", run_id, step, "Waiting at an approval gate", seen
     if mine.get("state") == "stopped" and stopped.get("kind") == "needs-person":
-        return "waiting", run_id, step, stopped.get("reason") or reason
-    return "failed", run_id, step, stopped.get("reason") or reason or NEVER_OPENED
+        return "waiting", run_id, step, stopped.get("reason") or reason, seen
+    return "failed", run_id, step, stopped.get("reason") or reason or NEVER_OPENED, seen
+
+
+def claims_of(sid, since, env, top, cwd):
+    """The claims the session took, as DevStride holds them now (run_result.claim_rows), or None
+    when this machine holds no key that may read them or DevStride did not answer."""
+    connection = helper("devstride_connection")
+    try:
+        creds = connection.credentials(env, connection.config_file(env), connection.project_places(top, cwd), reporter=False)
+        answer = connection.call_tool("list_claims", {"state": "all", "since": since, "limit": 500}, creds)
+    except Exception:
+        return None
+    rows = answer.get("data") if isinstance(answer, dict) else answer
+    return results().claim_rows(rows, sid) if isinstance(rows, list) else None
+
+
+def write_ending(result, ending, cause, env, top, leased=False, launched=True, **more):
+    """Write the launch's ending into its result: the one record the program that started it reads.
+    `ending` is after_end's answer; the run's own steps come from the step runner's saved state."""
+    outcome, run_id, step, said, seen = ending
+    handed = bool((seen or {}).get("handedBack"))
+    sid, item, cwd = result["sessionId"], result["item"], result["cwd"]
+    ask = {"describe": True, "session": sid, "item": item}
+    if run_id:
+        ask["runId"] = run_id
+    described = (runner("result", ask, env, cwd) or {}).get("described") or seen or {}
+    opened = described.get("openStep") if outcome != "finished" else None
+    module = results()
+    result.update(
+        state="ended", endedAt=now_iso(), launched=launched, outcome=outcome, reason=shown(said) if said else None,
+        run=run_id or described.get("run"), lastCompletedStep=described.get("lastCompletedStep"),
+        openStep=dict(opened, handedBack=handed) if opened else None,
+        holds={"claims": claims_of(sid, result["firstStartedAt"], env, top, cwd),
+               "checkout": module.checkout_of(cwd, leased and launched, outcome)},
+        next=module.next_for(outcome, cause, described, handed, launched, bool(more.get("resumeFailed"))), **more)
+    return module.write(result)
 
 
 NESTED = "this session itself runs with nobody at the terminal; it never starts another"
@@ -749,6 +976,24 @@ def command_run(argv):
     if os.environ.get("DEVSTRIDE_UNATTENDED") == "1":
         raise Refusal("nested", NESTED)
     request = parse_run(argv)
+    result = results().begin(request["sessionId"], request["workflow"], request["item"], request["cwd"], now_iso(),
+                             request["leased"])
+    try:
+        return run_session(request, result)
+    except Exception as error:
+        if result["state"] == "running":
+            # Refused before any session started, or the launcher itself failed: the result still says how.
+            refused = isinstance(error, Refusal)
+            said = "%s: %s" % (error.code, error) if refused else REASONS["error"].format(
+                line=first_line(str(error)) or type(error).__name__)
+            result["holds"]["checkout"] = results().checkout_of(result["cwd"], False, "failed")
+            result.update(state="ended", endedAt=now_iso(), outcome="failed", reason=shown(said),
+                          next=results().next_for("failed", "launch" if refused else "error", {}, launched=False))
+            results().write(result)
+        raise
+
+
+def run_session(request, result):
     builtin = builtin_definition(request["workflow"])
     program, claude_version = find_claude()
     name = NO_ITEM_NAME.get(request["workflow"]) or "%s %s" % (request["item"], builtin.get("name") or request["workflow"])
@@ -756,65 +1001,342 @@ def command_run(argv):
     top = start_checks(request["cwd"], env)
     sid = request["sessionId"]
     block, workflow = pinned_block(request["workflow"], request["item"], request["cwd"], sid,
-                                   resolve_block(builtin, request["item"], request["cwd"], env, top))
+                                   resolve_block(builtin, request["item"], request["cwd"], env, top,
+                                                 os.environ.get(RUN_UNATTENDED)))
     tools = tool_list(block, repository_tools(top, request["cwd"]))
     denied = deny_list(request["cwd"], top)
+    private, only = None, []
+    if request["keyConnectionOnly"]:
+        tools, denied = key_connection_only(tools, denied)
+        private, config = keyed_connection(request["cwd"], env)
+        atexit.register(shutil.rmtree, private, True)  # the key's file never outlives the launcher, however it ends
+        only = ["--strict-mcp-config", "--mcp-config=%s" % config]
+    elif request["signInConnectionOnly"]:
+        tools, denied = sign_in_connection_only(tools, denied)
+        if IDENTITY_TOOL not in tools:
+            tools = tools + [IDENTITY_TOOL]  # the first turn's one call, whatever the block lists
     # The session's own folder for the files it hands a script as input (a here-document is refused).
     scratch = tempfile.mkdtemp(prefix="devstride-unattended-")
+    resuming = request["resumeSession"] is not None
     session = headless().HeadlessSession(
-        request["cwd"], session_id=sid, name=name, allowed_tools=tools, denied_tools=denied, max_turns=block["maxTurns"],
-        max_budget_usd=block["maxBudgetUsd"], model=block.get("model"), effort=block.get("effort"), prompts="none",
-        append_system_prompt=rules_for(tools, scratch, denied), plugin_dir=request["pluginDir"],
-        extra_args=["--add-dir=%s" % folder for folder in (scratch, shared_git_folder(request["cwd"])) if folder],
+        request["cwd"], session_id=None if resuming else sid, resume=sid if resuming else None, name=name,
+        allowed_tools=tools, denied_tools=denied, max_turns=block["maxTurns"],
+        max_budget_usd=block["maxBudgetUsd"], model=block.get("model"), effort=block.get("effort"),
+        prompts="host" if request["routePrompts"] else "none",
+        append_system_prompt=rules_for(tools, scratch, denied, request["routePrompts"]), plugin_dir=request["pluginDir"],
+        extra_args=only + ["--add-dir=%s" % folder for folder in (scratch, shared_git_folder(request["cwd"])) if folder],
         env=env, claude=program)
     started = time.monotonic()
     watch = Watch()
 
+    live = {"session": True}
+
     def interrupted(signum, frame):
-        raise Interrupted()
+        # Once the session has ended, a signal changes nothing: what follows hands the step back.
+        if live["session"]:
+            raise Interrupted()
     for name_ in ("SIGTERM", "SIGINT", "SIGHUP"):
         number = getattr(signal, name_, None)
         if number is not None and signal.getsignal(number) is not signal.SIG_IGN:
             signal.signal(number, interrupted)
+    steer = Steer() if request["controlStdin"] else None
+    controls = queue.Queue() if request["routePrompts"] else None
+    if request["controlStdin"]:
+        read_controls(live, steer, controls)
 
-    reason, failure = None, None
+    reason, failure, resume_failed, cause, launched, unconfirmed = None, None, False, None, False, False
     try:
         session.start()
         stream = session.events(timeout=0.5)
         # The session's start hooks run before any message: nothing is sent until DevStride has
         # accepted its live status, so the item never reaches a session the Fleet cannot show.
         failed = check_reported(session, stream, sid, started, block)
-        if not failed:
+        if not failed and request["signInConnectionOnly"]:
+            # Only the plugin's own sign-in: whose it is is confirmed by one identity call before the
+            # item is named, so no item text reaches a session signed in to another organization. What
+            # an earlier whoami of a resumed session named is removed first: only this turn's counts.
+            if helper("reporter_credential").forget_session_org(sid, env):
+                session.send(IDENTITY_PROMPT)
+                failed = check_start(session, stream, started, block) or check_identity(
+                    session, stream, sid, started, block, watch, env)
+            else:
+                failed = UNCONFIRMED
+            unconfirmed = failed == UNCONFIRMED
+        elif not failed:
             # Claude Code says nothing more on a stream input until its first message arrives: send the
             # entry command, then check that the session came up as the launcher needs.
             session.send(ENTRY[request["workflow"]].format(item=request["item"]))
             failed = check_start(session, stream, started, block)
+        if not failed and request["signInConnectionOnly"]:
+            session.send(ENTRY[request["workflow"]].format(item=request["item"]))
         if failed:
             session.end(now=True)
-            reason = failed
+            reason, cause = failed, "start"
+            resume_failed = resuming and bool(NOT_FOUND.search(session.error_text() or ""))
         else:
-            emit("started", sessionId=sid, name=name, pid=session.pid, claudeCode=claude_version,
+            launched = True
+            result.update(launched=True, sessionPid=session.pid)
+            results().write(result)
+            emit("started", sessionId=sid, name=name, pid=session.pid, result=results().path(sid), claudeCode=claude_version,
                  signIn=(session.init or {}).get("apiKeySource"), workflow=workflow, allowedTools=tools,
                  deniedTools=denied, limits={key: block[key] for key in BLOCK_LIMITS}, model=block.get("model"),
                  effort=block.get("effort"), cwd=request["cwd"])
-            reason = watch_session(session, watch, block, started, sid, request["item"], env, request["cwd"])
+            if steer is not None:
+                steer.attach(session)
+            reason = watch_session(session, watch, block, started, sid, request["item"], env, request["cwd"],
+                                   steer, controls)
+            cause = watch.cause
     except Interrupted:
         session.end(now=True)
-        reason = REASONS["stopped"]
+        reason, cause = REASONS["stopped"], "stopped"
     except headless().SessionClosed:
         session.end(now=True)
-        reason = REASONS["exited"].format(n=session.returncode)
+        reason, cause = REASONS["exited"].format(n=session.returncode), "exited"
     except Exception as error:  # anything else: the session is never left running with nobody watching it
         session.end(now=True)
         failure = error
-        reason = REASONS["error"].format(line=first_line(str(error)) or type(error).__name__)
-    outcome, run_id, step, said = after_end(sid, request["item"], reason, env, request["cwd"], watch.text)
+        reason, cause = REASONS["error"].format(line=first_line(str(error)) or type(error).__name__), "error"
+    live["session"] = False
+    if steer is not None:
+        steer.detach()
+    if private:
+        shutil.rmtree(private, ignore_errors=True)  # before the slower work below: the session that read it is over
+    ending = after_end(sid, request["item"], reason, env, request["cwd"], watch.text, asks=cause == "open" and not watch.held)
+    outcome, run_id, step, said, _ = ending
     shutil.rmtree(scratch, ignore_errors=True)
+    extra = {"resumeFailed": True} if resume_failed else {"organizationUnconfirmed": True} if unconfirmed else {}
+    spent = {"turns": watch.turns if watch.turns else None, "costUsd": round(watch.cost, 4) if watch.costed else None,
+             "minutes": minutes_since(started)}
+    write_ending(result, ending, cause, env, top, request["leased"], launched, **dict(spent, **extra))
     emit("ended", outcome=outcome, run=run_id, step=step, reason=shown(said) if said else None,
-         turns=watch.turns if watch.turns else None, costUsd=round(watch.cost, 4) if watch.costed else None,
-         minutes=minutes_since(started), takeover=takeover(request["cwd"], sid))
+         takeover=takeover(request["cwd"], sid), result=results().path(sid), **dict(spent, **extra))
     if failure is not None:
         raise failure  # the launcher itself failed: cleaned up above, and still reported as a failure (exit 1)
+    return 0
+
+
+# The longest a session interrupted from DevStride waits for its person's message before it ends.
+HOLD_SECONDS = 600
+MESSAGE_MAX = 4000
+CONTROL_TEXT = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
+INTERRUPT_WAIT = 5
+
+
+def hold_seconds():
+    """The hold after an interrupt: HOLD_SECONDS, or DEVSTRIDE_UNATTENDED_HOLD_SECONDS when a test sets it."""
+    try:
+        value = int(os.environ.get("DEVSTRIDE_UNATTENDED_HOLD_SECONDS", ""))
+    except ValueError:
+        return HOLD_SECONDS
+    return value if value > 0 else HOLD_SECONDS
+
+
+class Steer:
+    """What the controls on the launcher's input and the session's watch share (--control-stdin): the
+    session once it has started its run, whether a turn is in progress, and the hold an interrupt asked
+    for. The control thread writes to the session; the watch alone reads it."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.session = None
+        self.busy = True  # the entry command is a turn
+        self.held_until = None  # monotonic seconds: the session waits for its person's message until then
+        self.own_result = False  # the interrupted turn's own result is still to come: skipped once, and only once
+        self.asked = {}  # interrupt request id: what its answer was, and the Event the watch sets on it
+        self.during = False  # a person's message was sent while the turn that ends next ran
+        self.ended_with = False  # ... and that turn has ended: the next may be the message's own
+
+    def attach(self, session):
+        with self.lock:
+            self.session = session
+
+    def detach(self):
+        with self.lock:
+            self.session = None
+            for pending in self.asked.values():
+                pending["heard"].set()
+
+    def answered(self, event):
+        """The watch saw `event`: an answer to an interrupt this launcher asked for wakes its control. A
+        success holds the session for its person (or holds it afresh), and, only when a turn was running
+        as the interrupt was sent, marks the next result as that turn's own. True for a success."""
+        response = event.get("response") if event.get("type") == "control_response" else None
+        if not isinstance(response, dict):
+            return False
+        with self.lock:
+            pending = self.asked.get(response.get("request_id"))
+            if pending is None or pending["overtaken"]:
+                return False
+            pending["response"] = response
+            success = response.get("subtype") == "success"
+            if success:
+                self.held_until = time.monotonic() + hold_seconds()
+                self.own_result = self.own_result or pending["turn"]
+        pending["heard"].set()
+        return success
+
+    def result(self, subtype):
+        """The watch saw a result: True when it is the interrupted turn's own, which the watch skips.
+        A turn or budget limit is never skipped: it ends the step as it always does."""
+        with self.lock:
+            self.busy = False
+            self.ended_with, self.during = self.during, False
+            own, self.own_result = self.own_result, False
+            # An interrupt still waiting for its answer when the turn ended had nothing left to interrupt.
+            for pending in self.asked.values():
+                if pending["response"] is None:
+                    pending["overtaken"] = True
+                    pending["heard"].set()
+        return own and subtype not in ("error_max_turns", "error_max_budget_usd")
+
+    def sent_during_turn(self):
+        """Whether the turn that just ended had a person's message sent during it (asked once)."""
+        with self.lock:
+            sent, self.ended_with = self.ended_with, False
+            return sent
+
+    def took_message(self):
+        """The session began a turn of its own after one ended: the message's, so a turn is running."""
+        with self.lock:
+            self.busy = True
+
+    def lapsed(self):
+        with self.lock:
+            return self.held_until is not None and time.monotonic() >= self.held_until
+
+    def interrupt(self, control_id):
+        """Interrupt the turn over the session's input. Only a success answer counts: the session is then
+        held open for its person (the watch holds it the moment the answer arrives)."""
+        refuse = lambda reason: emit("control-refused", id=control_id, control="interrupt", reason=reason)  # noqa: E731
+        with self.lock:
+            session = self.session
+            if session is None:
+                return refuse("not-running")
+            request_id = "req_steer_%s" % uuid.uuid4().hex[:12]
+            # Whether a turn was running as it was sent: an interrupt of a session already waiting has no
+            # turn to end, so no result of its own to skip.
+            pending = self.asked[request_id] = {"heard": threading.Event(), "response": None, "overtaken": False,
+                                                "turn": self.busy}
+        try:
+            session.ask_interrupt(request_id)
+            pending["heard"].wait(INTERRUPT_WAIT)
+        except headless().SessionClosed:
+            pass
+        with self.lock:
+            self.asked.pop(request_id, None)  # an answer arriving later holds nothing
+            running = self.session is not None
+            response, overtaken = pending["response"], pending["overtaken"]
+        if not running:
+            return refuse("not-running")
+        if overtaken:
+            return refuse("turn-ended")
+        if response is None:
+            return refuse("not-supported")
+        if response.get("subtype") != "success":
+            return refuse(first_line(response.get("error")) or "refused")
+        emit("interrupted", id=control_id)
+
+    def message(self, control_id, text):
+        """Send the person's message; `when` says whether the session takes it now or once its turn ends."""
+        text = text.strip() if isinstance(text, str) else ""
+        if not 1 <= len(text) <= MESSAGE_MAX or CONTROL_TEXT.search(text):
+            return emit("control-refused", id=control_id, control="message", reason="bad-message")
+        with self.lock:
+            session = self.session
+            if session is None:
+                return emit("control-refused", id=control_id, control="message", reason="not-running")
+            when = "end-of-turn" if self.busy else "now"
+            try:
+                session.send(text)
+            except headless().SessionClosed:
+                return emit("control-refused", id=control_id, control="message", reason="not-running")
+            # The hold ends here: nothing after it is an interrupted turn's own result.
+            self.during = self.during or when == "end-of-turn"
+            self.busy, self.held_until, self.own_result = True, None, False
+        emit("message-delivered", id=control_id, when=when)
+
+
+def read_controls(live, steer=None, controls=None):
+    """The launcher's own input, read on a thread of its own (--control-stdin): one JSON object a line.
+    {"control": "interrupt", "id"} interrupts the session's turn and holds it open for a message;
+    {"control": "message", "id", "text"} sends the session a message. Each is answered on the output
+    (interrupted, message-delivered or control-refused, naming the id; never the text). The answer to a
+    routed permission request ({"control": "permission-answer", "requestId", "answer"}) is kept for the
+    session's watcher, only with --route-prompts. Anything else is ignored. When the input closes, the
+    launcher ends its session as a terminate signal ends it, so a launcher never outlives the program
+    that holds its input."""
+    def act(control):
+        kind, control_id = control.get("control"), control.get("id")
+        if not isinstance(control_id, str) or not control_id:
+            return
+        if kind == "interrupt":
+            steer.interrupt(control_id)
+        elif kind == "message":
+            steer.message(control_id, control.get("text"))
+
+    def read():
+        for line in sys.stdin:
+            try:
+                control = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(control, dict):
+                continue
+            if control.get("control") == "permission-answer":
+                if controls is not None:
+                    controls.put(control)
+            elif steer is not None and live["session"]:
+                # Each on a thread of its own: an interrupt waiting for its answer never holds up a message,
+                # and neither ever holds up a permission answer, which the watcher takes from its queue.
+                threading.Thread(target=act, args=(control,), daemon=True).start()
+        if live["session"]:
+            os.kill(os.getpid(), signal.SIGTERM)
+    threading.Thread(target=read, daemon=True).start()
+
+
+def parse_settle(argv):
+    request = {"workflow": "build"}
+    flags = {"--session-id": "sessionId", "--item": "item", "--cwd": "cwd", "--workflow": "workflow"}
+    argv = list(argv)
+    while argv:
+        flag = argv.pop(0)
+        if flag not in flags or not argv:
+            raise Refusal("bad-request", "usage: unattended.py settle --session-id <uuid> --item <item> --cwd <dir> "
+                                         "[--workflow <id>]")
+        request[flags[flag]] = argv.pop(0)
+    if not UUID.match(request.get("sessionId") or ""):
+        raise Refusal("bad-request", "--session-id is a UUID")
+    if request["workflow"] not in ENTRY or request["workflow"] in NO_ITEM_NAME:
+        raise Refusal("bad-request", "--workflow is the id of a workflow that runs for an item")
+    if not request.get("item") or not helper("workflow_report").ITEM.match(request["item"]):
+        raise Refusal("bad-request", "--item is an item number")
+    if not request.get("cwd") or not os.path.isdir(request["cwd"]):
+        raise Refusal("bad-request", "--cwd must be a directory")
+    request["cwd"] = os.path.abspath(request["cwd"])
+    return request
+
+
+def command_settle(argv):
+    """After the session has ended, for a session whose launcher is gone (its process died): the same
+    rule `run` applies when its session ends. Nothing when a person's stop is on record; otherwise each
+    open run of the session with a step issued is handed back as waiting on a person. Prints the same
+    `ended` line `run` prints."""
+    request = parse_settle(argv)
+    builtin = builtin_definition(request["workflow"])
+    env = child_environment("%s %s" % (request["item"], builtin.get("name") or request["workflow"]))
+    sid = request["sessionId"]
+    ending = after_end(sid, request["item"], REASONS["gone"], env, request["cwd"])
+    outcome, run_id, step, said, _ = ending
+    # The launcher that is gone left its result `running`: this writes the ending it could not.
+    module = results()
+    result = module.read(sid)
+    if result is None or result.get("state") != "ended":
+        if result is None or module.alive(result):
+            result = module.begin(sid, request["workflow"], request["item"], request["cwd"], now_iso())
+        write_ending(result, ending, "gone", env, presence().repo_top(request["cwd"]),
+                     result["holds"]["checkout"]["lease"] == "held", bool(result.get("launched")))
+    emit("ended", outcome=outcome, run=run_id, step=step, reason=shown(said) if said else None, turns=None,
+         costUsd=None, minutes=None, takeover=takeover(request["cwd"], sid), result=module.path(sid))
     return 0
 
 
@@ -861,6 +1383,36 @@ def check_reported(session, stream, sid, started, block):
     return NOT_ACCEPTED if record else NO_RECORD
 
 
+def check_identity(session, stream, sid, started, block, watch, env):
+    """None once the identity turn has ended and the session's own whoami, called in that turn (the
+    record is removed before it), named the organization being supervised (DEVSTRIDE_SUPERVISED_ORG_ID), as the person this machine is enrolled there by;
+    else why not (UNCONFIRMED when it named anything else, or nothing)."""
+    deadline, is_limit = _deadline(started, block, IDENTITY_WAIT)
+    ended = False
+    while time.monotonic() < deadline:
+        event = next(stream, StopIteration)
+        if event is StopIteration:
+            return _ended(session)
+        if isinstance(event, dict):
+            watch.see(event)
+            if event.get("type") == "result":
+                ended = True
+                break
+    if not ended:
+        return REASONS["minutes"].format(n=block["maxMinutes"]) if is_limit else UNCONFIRMED
+    store = helper("reporter_credential")
+    wanted = env.get("DEVSTRIDE_SUPERVISED_ORG_ID") or ""
+    try:
+        seen = store.session_org(sid, env)
+        owner = next((one for one in store.read_all(env) if one["organizationId"] == wanted), None)
+    except Exception:
+        return UNCONFIRMED
+    if not (wanted and seen and owner and seen.get("organizationId") == wanted
+            and seen.get("username") == owner.get("username")):
+        return UNCONFIRMED
+    return None
+
+
 def check_start(session, stream, started, block):
     """None when the session came up as the launcher needs, else why not."""
     deadline, is_limit = _deadline(started, block, INIT_WAIT)
@@ -875,39 +1427,169 @@ def check_start(session, stream, started, block):
     return None
 
 
-def watch_session(session, watch, block, started, sid, item, env, cwd):
-    """Read the session until it has ended; the reason a step is handed back, or None."""
+class Routed:
+    """The permission requests a session raised that wait for a person (--route-prompts), held in
+    memory only: for each, the session's own id for the request, the call, its input and the rules
+    Claude Code suggested. Nothing of the input is ever printed."""
+
+    def __init__(self, session, watch):
+        self.session, self.watch, self.held = session, watch, collections.OrderedDict()
+        self.rules = permissions()
+        self.wait = self.rules.wait_seconds()
+
+    def ask(self, event):
+        """A request the session raised: kept, and said in one line for the supervisor to file."""
+        asked = event.get("request")
+        ident = str(uuid.uuid4())
+        tool, given = asked.get("tool_name"), asked.get("input")
+        tool = tool if isinstance(tool, str) and tool else "a tool"
+        suggestions = asked.get("permission_suggestions")
+        self.held[ident] = {"control": event.get("request_id"), "call": asked.get("tool_use_id"), "tool": tool,
+                            "input": given, "suggestions": suggestions, "since": time.monotonic()}
+        summary, whole = self.rules.describe(tool, given)
+        emit("permission-request", requestId=ident, tool=self.rules.tool_name(tool), summary=summary,
+             summaryComplete=whole, ruleLabel=self.rules.rule_label(suggestions))
+
+    def answer(self, control):
+        """One answer from the launcher's input. The reason the step ends, for the one answer that
+        ends it (`refuse`, which only the supervisor sends: DevStride takes no requests), else None."""
+        ident, answer = control.get("requestId"), control.get("answer")
+        held = self.held.pop(ident, None) if isinstance(ident, str) else None
+        if held is None or answer not in self.rules.ANSWERS + ("refuse",):
+            if held is not None:
+                self.held[ident] = held
+            emit("permission-not-waiting", requestId=ident if isinstance(ident, str) else None)
+            return None
+        if answer == "refuse":
+            emit("denied", tool=held["tool"], subagent=False)
+            self.watch.denied = True
+            self.session.end(now=True)
+            self.watch.cause = "refused"
+            return self.watch.refused(held["tool"], held["call"], held["input"])
+        if answer == "deny":
+            if isinstance(held["call"], str):
+                self.watch.person_denied.add(held["call"])
+            said = {"behavior": "deny", "message": self.rules.DENIED}
+        else:
+            said = {"behavior": "allow", "updatedInput": held["input"] if isinstance(held["input"], dict) else {}}
+            rules = self.rules.session_rules(held["suggestions"]) if answer == "approve-for-run" else []
+            if rules:
+                said["updatedPermissions"] = rules
+        self.session.respond(held["control"], said)
+        emit("permission-answered", requestId=ident, answer=answer)
+        return None
+
+    def withdraw(self):
+        """The turn was interrupted: none of its requests is waited on any more. Each is said, so the
+        supervisor closes it, and an answer that arrives for it later is not waiting."""
+        for ident in list(self.held):
+            emit("permission-withdrawn", requestId=ident)
+        self.held.clear()
+
+    def overdue(self):
+        """The reason the step ends once a request has waited its whole time with no answer, else None."""
+        for ident, held in self.held.items():
+            if time.monotonic() - held["since"] >= self.wait:
+                emit("permission-timed-out", requestId=ident)
+                self.session.end(now=True)
+                # Starting again would ask again: a person answers it or does the step, as for a refusal.
+                self.watch.cause = "refused"
+                call_input = held["input"] if isinstance(held["input"], dict) else {}
+                program = program_of(call_input.get("command")) if held["tool"] == "Bash" else ""
+                return REASONS["unanswered"].format(n=max(1, int(round(self.wait / 60.0))), tool=held["tool"]) + (
+                    ": " + program if program else "")
+        return None
+
+
+def watch_session(session, watch, block, started, sid, item, env, cwd, steer=None, controls=None):
+    """Read the session until it has ended; the reason a step is handed back, or None. With `steer`
+    (--control-stdin), a session interrupted from DevStride is held open for its person's message.
+    `controls` (--route-prompts) is the queue of permission answers read from the launcher's input."""
     limit = block["maxMinutes"] * 60
-    for event in session.events(timeout=TICK):
+    routed = Routed(session, watch) if controls is not None else None
+    tick = 0.5 if routed is not None else 1 if steer is not None else TICK
+    grace = None  # while set: a turn ended with the step open, and a message sent during it may start the next
+
+    def still_open():
+        session.end(now=True)
+        watch.cause = "open"
+        return REASONS["open"].format(line=first_line(watch.text) or "no message")
+    for event in session.events(timeout=tick):
         if time.monotonic() - started >= limit:
             session.end(now=True)
+            watch.cause = "minutes"
             return REASONS["minutes"].format(n=block["maxMinutes"])
+        if steer is not None and steer.lapsed():
+            session.end(now=True)
+            watch.cause = "open"
+            watch.held = True
+            return REASONS["held"]
+        if routed is not None:
+            ended = None
+            while ended is None:
+                try:
+                    ended = routed.answer(controls.get_nowait())
+                except queue.Empty:
+                    break
+            ended = ended or routed.overdue()
+            if ended:
+                return ended
+        if grace is not None:
+            if starts_turn(event):
+                grace = None  # the session took the person's message as its next turn: watched as any turn
+                steer.took_message()
+            elif time.monotonic() < grace:
+                if event is not None:
+                    watch.see(event)  # a notice between turns (a rate limit, a task's news) starts none
+                continue
+            else:
+                grace = None
+                if step_open(sid, item, env, cwd) is None:
+                    session.end()
+                    return None
+                return still_open()
         if event is None:
             continue
+        if steer is not None and steer.answered(event) and routed is not None:
+            routed.withdraw()  # an interrupted turn waits for no answer: its requests never end the session
         watch.see(event)
         kind, subtype = event.get("type"), event.get("subtype")
+        if routed is not None and kind == "control_request":
+            if isinstance(event.get("request"), dict) and event["request"].get("subtype") == "can_use_tool":
+                routed.ask(event)
+            continue
         if kind == "system" and subtype == "permission_denied":
             tool, call, subagent = denial_of(event)
+            if call in watch.person_denied:
+                continue  # a person's Deny: the session was told, and carries on
             emit("denied", tool=tool or "a tool", subagent=subagent)
             watch.denied = True
             session.end(now=True)
+            watch.cause = "refused"
             return watch.refused(tool, call)
         if kind != "result":
             continue
-        denials = [d for d in event.get("permission_denials") or [] if isinstance(d, dict)]
+        denials = [d for d in event.get("permission_denials") or [] if isinstance(d, dict)
+                   and d.get("tool_use_id") not in watch.person_denied]
         if denials and not watch.denied:
             first = denials[0]
             emit("denied", tool=first.get("tool_name") or "a tool", subagent=False)
             session.end(now=True)
+            watch.cause = "refused"
             return watch.refused(first.get("tool_name"), first.get("tool_use_id"), first.get("tool_input"))
+        if steer is not None and steer.result(subtype):
+            continue  # the turn a person interrupted: its session waits for their message
         if subtype == "error_max_turns":
             session.end(now=True)
+            watch.cause = "turns"
             return REASONS["turns"].format(n=block["maxTurns"])
         if subtype == "error_max_budget_usd":
             session.end(now=True)
+            watch.cause = "budget"
             return REASONS["budget"].format(n=block["maxBudgetUsd"])
         if event.get("is_error") or (isinstance(subtype, str) and subtype.startswith("error")):
             session.end(now=True)
+            watch.cause = "error"
             return REASONS["error"].format(line=first_line(event.get("result")) or subtype or "unknown")
         # The turn-end rule.
         if step_open(sid, item, env, cwd) is None:
@@ -915,9 +1597,25 @@ def watch_session(session, watch, block, started, sid, item, env, cwd):
             return None
         if record_shows_background(sid):
             continue
-        session.end(now=True)
-        return REASONS["open"].format(line=first_line(watch.text) or "no message")
+        if steer is not None and steer.sent_during_turn():
+            # A person's message sent while the turn ran is not lost when the turn ends: Claude Code
+            # answers it in that turn when the turn's work allows, and otherwise takes it as the next
+            # turn, which this waits for before handing the step back.
+            grace = time.monotonic() + MESSAGE_GRACE
+            continue
+        return still_open()
+    watch.cause = "exited"
     return REASONS["exited"].format(n=session.returncode)
+
+
+def starts_turn(event):
+    """Whether an event is the session at work on a turn: what the model says or does, a tool's
+    answer, or a new turn's init. A notice between turns (a rate limit, a background task's news)
+    is not; Claude Code 2.1.340 was seen to print those beside a turn's own events."""
+    if not isinstance(event, dict):
+        return False
+    kind = event.get("type")
+    return kind in ("assistant", "user") or (kind == "system" and event.get("subtype") == "init")
 
 
 # --- the probe -----------------------------------------------------------------------------------
@@ -1319,14 +2017,17 @@ def command_probe(argv):
 
 
 def main(argv):
-    if not argv or argv[0] not in ("run", "rules", "probe"):
+    if not argv or argv[0] not in ("run", "settle", "rules", "probe"):
         print(__doc__.strip().splitlines()[0], file=sys.stderr)
         print("usage: unattended.py run --workflow <id> --item <item> | run --workflow release | "
+              "settle --session-id <uuid> --item <item> --cwd <dir> | "
               "rules --workflow <id> [--cwd <dir>] | probe [--only <controls>]", file=sys.stderr)
         return 2
     try:
         if argv[0] == "run":
             return command_run(argv[1:])
+        if argv[0] == "settle":
+            return command_settle(argv[1:])
         if argv[0] == "rules":
             return command_rules(argv[1:])
         return command_probe(argv[1:])

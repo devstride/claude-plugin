@@ -283,6 +283,56 @@ machine credential aside: the presence report decides that.
   or rename also arrives as a command signed for that machine alone and is kept in about a second;
   the checks above still hear a stop that never arrives that way.
 
+## A permission prompt answered in DevStride
+
+On a machine whose supervisor is running, a permission prompt left at a terminal also waits in
+DevStride, where the session's person can Approve it, Approve it for the rest of the run, or Deny it.
+`hooks/permission-request.py` runs whenever Claude Code is about to ask for permission. It exits at
+once, with no output and no network call, unless the prompt is the main conversation's (a helper
+agent's is answered at the terminal, as before), the session's live-status record exists and does not
+say nobody is at it, and the supervisor's status file (`supervisor/status.json`, fresher than two
+minutes, its process alive) shows the machine enrolled in the session's organization with machine
+commands on. Then:
+
+- **It waits for the prompt to go unanswered.** Up to 15 seconds, until the live-status record says
+  the session is waiting on its person (Claude Code says so a few seconds after a prompt opens). A
+  prompt answered sooner never leaves the machine.
+- **It files the request** with the machine's credential: the tool's name, the one-line summary
+  (for a shell command the command itself, up to 4,000 characters), whether that summary is the whole
+  of the call, and the rule's label, built as the unattended reference says ("A request put to a
+  person"); never a file's content or the transcript. A request that is not whole (cut, or withheld
+  because something in it is shaped like a credential) can only be denied in DevStride, which says so;
+  it can still be approved at the terminal. Anyone but the session's person sees a tool other than a
+  command, file, address or query tool by its name only. It finds the call in the session's transcript
+  first, and files nothing when it cannot, since it could then never see the terminal answer.
+- **It waits for the first of:** an answer record the supervisor wrote for this session and request
+  (`${XDG_CACHE_HOME:-~/.cache}/devstride-plugin/permission/<session>.<request>.json`, owner-only,
+  taken and removed at once; one another user could write, or naming another request, is ignored),
+  printed as the hook's decision; the call's result in the transcript, or the hook being ended, which
+  means the terminal answered (closed as answered at the terminal); the session's process gone
+  (closed as session ended); thirty minutes (closed as timed out, nothing printed: the prompt stays).
+  At two minutes it files the same request again, which is when DevStride notifies the person.
+
+The prompt stays open and answerable at the terminal the whole time, and an answer there always
+stands. Found by hand on Claude Code 2.1.340 (macOS) before this was built: a Deny at the terminal
+ends the hook at once with a terminate signal; an Approve there runs the call while the hook keeps
+waiting until it is ended later, so the hook closes the request as soon as the call's result is in
+the transcript; an allow, an allow with a rule for the session, and a deny the hook prints are
+applied and close the prompt. Claude Code gives the hook 1,900 seconds, more than its longest run (15
+seconds' wait, a filing, 30 minutes and a close, each call at most 15 seconds).
+
+One side effect is Claude Code's own and reaches every machine with the plugin, the supervisor running
+or not: Claude Code keeps its prompt before removing a critical path (such as `rm -rf ~`) on while any
+permission-request hook is registered, whatever the hook answers. So a person who runs with permissions
+bypassed and had turned that prompt off with `CLAUDE_CODE_EVEN_MORE_DANGEROUSLY_SKIP_PERMISSIONS=1`
+sees it again. Nothing else changes where the hook exits at once: the prompt and its answer are Claude
+Code's as before.
+
+The supervisor writes the answer record when the answer arrives (a signed `answer-permission-request`
+command for this machine), waits up to 5 seconds for the hook to take it, and otherwise removes it and
+tells DevStride nothing was waiting. A session a run started from DevStride is answered through its
+launcher instead. Codex sessions are not handled.
+
 ## What a repository's command receives
 
 Run from the repository root through the shell, at most 20 seconds, never on the hook's own
@@ -332,6 +382,7 @@ name. Its exit code is kept in the session's local record; nothing reads it as a
 - `hooks/presence.py` and `hooks/presence-report.py` — their docstrings.
 - `hooks/stop-gate.py` and `skills/build-item/scripts/session_stop.py` — their docstrings (a stop
   asked for on the Agent Fleet).
+- `hooks/permission-request.py` — its docstring (a permission prompt answered in DevStride).
 - `skills/setup/SKILL.md` — the `connect` mode; `skills/doctor/SKILL.md` §3 and
   `skills/doctor/references/claims-checks.md` — "Ready for agents".
 - `README.md` — "Connect to DevStride" and "Live status on the Fleet".

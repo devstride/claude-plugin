@@ -21,8 +21,16 @@ Writes <state dir>/port, then serves until killed, on one port:
       the commands in <state dir>/commands.json not yet settled (or marked "again"), each signed as
       the real server signs: {id, sequence, type, payload (an object, sent as sorted compact text),
       expiresInSeconds (default 120), sessionId, badsig (signed with the wrong key)}.
+      The answer's openRuns is <state dir>/open-runs.json when there, else [].
+  POST /v1/organizations/<org>/agent-machines/<machine>/commands/<id>/acknowledge
+      records it (`ack id=<id> session=<session>`); an acknowledged command is not served again.
+      <state dir>/ack-mode `409` answers HTTP 409 instead.
   POST /v1/organizations/<org>/agent-machines/<machine>/commands/<id>/result
       records the result: one `result id=<id> status=<status> code=<code>` event.
+  PUT /v1/organizations/<org>/agent-machines/<machine>/repositories
+      records the list: `repositories <json list>`.
+  POST /v1/organizations/<org>/claims/presence/stop
+      records a machine's word that it heard a stop: `stopsync session=<id> acknowledged=<stop id>`.
   GET /test?ticket=<ticket> with Upgrade: websocket
       the gateway's side of RFC 6455. A ticket works once. By <state dir>/ws, read at each event:
         normal (default)  a pong for every ping
@@ -55,6 +63,7 @@ LOCK = threading.Lock()
 TICKETS = set()
 CONNECTS = [0]
 SETTLED = set()
+ACKED = set()
 MACHINE_KEY = "cd" * 32
 
 
@@ -161,9 +170,31 @@ class Handler(socketserver.BaseRequestHandler):
             except (OSError, ValueError):
                 entries = []
             with LOCK:
-                served = [signed(e, parts[3], parts[5]) for e in entries if e["id"] not in SETTLED or e.get("again")]
+                served = [signed(e, parts[3], parts[5]) for e in entries
+                          if (e["id"] not in SETTLED and e["id"] not in ACKED) or e.get("again")]
+            try:
+                with open(os.path.join(STATE, "open-runs.json")) as handle:
+                    open_runs = json.load(handle)
+            except (OSError, ValueError):
+                open_runs = []
             event("fetch n=%d" % len(served))
-            return reply(sock, 200, {"data": {"commands": served, "more": False}})
+            return reply(sock, 200, {"data": {"commands": served, "more": False, "openRuns": open_runs}})
+        if method == "POST" and len(parts) == 9 and parts[6] == "commands" and parts[8] == "acknowledge":
+            body = json.loads(rest or b"{}")
+            event("ack id=%s session=%s" % (parts[7], body.get("sessionId")))
+            if setting("ack-mode", "") == "409":
+                return reply(sock, 409, {"message": "This command has already ended"})
+            with LOCK:
+                ACKED.add(parts[7])
+            return reply(sock, 200, {"data": {"id": parts[7], "status": "acknowledged", "sessionId": body.get("sessionId")}})
+        if method == "PUT" and len(parts) == 7 and parts[6] == "repositories":
+            body = json.loads(rest or b"{}")
+            event("repositories %s" % json.dumps(body.get("repositories")))
+            return reply(sock, 200, {"data": {"repositories": body.get("repositories")}})
+        if method == "POST" and target.endswith("/claims/presence/stop"):
+            body = json.loads(rest or b"{}")
+            event("stopsync session=%s acknowledged=%s" % (body.get("sessionId"), body.get("acknowledged")))
+            return reply(sock, 200, {"data": {"stop": None}})
         if method == "POST" and len(parts) == 9 and parts[6] == "commands" and parts[8] == "result":
             body = json.loads(rest or b"{}")
             with LOCK:

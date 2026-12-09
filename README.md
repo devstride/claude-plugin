@@ -770,6 +770,18 @@ can read, ending with the command that picks the session up (`claude --resume <i
 start a run DevStride could not see. `unattended.py probe` checks each headless control on this
 machine's Claude Code. The contract is `skills/run-workflow/references/unattended.md`.
 
+**What a run that ended leaves behind.** Every unattended launch leaves one result file on the
+machine, however it ended: finished, waiting on a person, stopped, failed, or killed with no ending
+at all. `skills/run-workflow/scripts/workflow.py result` (with `{"session": …}`, `{"runId": …}` or
+`{"item": …}` on standard input) prints it as JSON: the outcome and a plain reason, the run and
+item, the last step it finished with that step's verdict, the step still open and whether it was
+handed back to a person, each claim the session took (held, released or expired) and the folder's
+lease, and `next`: `none`, `resume`, `rerun-step` with the step, or `needs-person`, each with its
+reason. A launch that was killed reads `interrupted`, naming the step that was issued and never
+answered and that running it again is safe. A program that starts runs can read this result instead of
+the launcher's output or the run's saved state, and the machine's supervisor settles a run started
+from DevStride from the same file. The fields are in `skills/run-workflow/references/run-result.md`.
+
 ### Agents that do not run these skills
 
 Codex, a script or a person can follow the same routing without Claude. `skills/build-item/scripts/routing.py`
@@ -808,7 +820,7 @@ jq -n --slurpfile c .claude/ds-config.json '{config: $c[0], heads: ["develop"], 
 under a committed token budget, with rationale moved to per-skill references loaded only at
 the step that needs them; the full before/after table is in the CHANGELOG.
 
-Current version: **7.5.0** — see [CHANGELOG.md](CHANGELOG.md) for what changed, and
+Current version: **7.6.0** — see [CHANGELOG.md](CHANGELOG.md) for what changed, and
 [RELEASING.md](RELEASING.md) for how releases are cut.
 
 The public repository, `devstride/claude-plugin`, is a published copy written only by the release

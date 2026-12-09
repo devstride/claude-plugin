@@ -89,6 +89,7 @@ class HeadlessSession:
         self._closed = False
         self._done = False
         self._requests = 0
+        self._writing = threading.Lock()  # one message at a time: several threads may write
 
     def command(self):
         """The argument list, program first. A value is always `--flag=value`, so a value is never
@@ -172,7 +173,8 @@ class HeadlessSession:
         if self._closed or self._process is None:
             raise SessionClosed("the session's input is closed")
         try:
-            self._process.stdin.write((json.dumps(message) + "\n").encode("utf-8"))  # unbuffered: nothing is left behind
+            with self._writing:  # unbuffered: nothing is left behind
+                self._process.stdin.write((json.dumps(message) + "\n").encode("utf-8"))
         except (BrokenPipeError, OSError, ValueError) as error:
             self._closed = True
             raise SessionClosed("the session's input is closed") from error
@@ -214,6 +216,11 @@ class HeadlessSession:
         for event in held + rest:
             self._queue.put(event)
         return acknowledged
+
+    def ask_interrupt(self, request_id):
+        """Ask over the input for the turn to be interrupted, and return at once: the caller reads the
+        answer, a control_response naming `request_id`, from events() itself."""
+        self._write({"type": "control_request", "request_id": request_id, "request": {"subtype": "interrupt"}})
 
     def signal_interrupt(self):
         """The interrupt signal, which ends the turn; False where there is none (Windows) or the
