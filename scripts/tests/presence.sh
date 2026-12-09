@@ -166,11 +166,11 @@ if [ "$A" = 1 ] && wait_sent 2 && [ "$(field 2 PRESENCE_EVENT)" = beat ] && [ "$
 else bad "(3) a=$A $(cat "$LOG")"; fi
 
 # (4) a finished turn is a state change: sent after 30 s, held before; a repeat Stop sends nothing
-fire Stop s1 "$R" >/dev/null; sleep 0.5; B="$(sent)"           # waiting, held
+fire Stop s1 "$R" >/dev/null; sleep 0.5; B="$(sent)"           # idle, held
 age s1 31; fire Stop s1 "$R" >/dev/null                           # the held change is sent now
 wait_sent 3; age s1 31; fire Stop s1 "$R" >/dev/null; sleep 0.5   # unchanged: nothing
-if [ "$B" = 2 ] && [ "$(sent)" = 3 ] && [ "$(field 3 PRESENCE_STATE)" = waiting ] && [ "$(field 3 PRESENCE_EVENT)" = beat ]; then
-  ok "(4) Stop within 30 s → held; the next Stop sends it (waiting); an unchanged state sends nothing more"
+if [ "$B" = 2 ] && [ "$(sent)" = 3 ] && [ "$(field 3 PRESENCE_STATE)" = idle ] && [ "$(field 3 PRESENCE_EVENT)" = beat ]; then
+  ok "(4) Stop within 30 s → held; the next Stop sends it (idle); an unchanged state sends nothing more"
 else bad "(4) b=$B $(cat "$LOG")"; fi
 
 # (5) session end sends `end` with the reason, once; a resumed session starts again
@@ -253,7 +253,7 @@ else bad "(11) rc=$RC out=$O"; fi
 fire SessionStart s13 "$R" >/dev/null; wait_sent 1
 age s13 31; fire Stop s13 "$M" >/dev/null; wait_sent 2
 fire SessionEnd s13 "$M" clear >/dev/null; wait_sent 3; sleep 0.3
-if [ "$(sent)" = 3 ] && [ "$(field 2 PRESENCE_STATE)" = waiting ] && [ "$(field 3 PRESENCE_EVENT)" = end ] \
+if [ "$(sent)" = 3 ] && [ "$(field 2 PRESENCE_STATE)" = idle ] && [ "$(field 3 PRESENCE_EVENT)" = end ] \
   && [ "$(field 3 PRESENCE_CHECKOUT)" = "$(cd "$R" && pwd -P)" ]; then
   ok "(13) moved to a checkout without the block → Stop and SessionEnd still sent, under the checkout it came from"
 else bad "(13) $(cat "$LOG")"; fi
@@ -316,8 +316,8 @@ K60="$(mkrepo keeper60 "$(config 60)")"   # the ordinary beat is 60 s away: only
 DEVSTRIDE_PRESENCE_MINUTE=1 CLAUDE_PID="$O19" fire SessionStart s19 "$K60" >/dev/null; wait_sent 1
 fire Stop s19 "$K60" >/dev/null; sleep 0.5; H="$(sent)"           # held: within 30 s of the start
 age s19 31; wait_sent 2; sleep 0.3
-if [ "$H" = 1 ] && [ "$(sent)" = 2 ] && [ "$(field 2 PRESENCE_EVENT)" = beat ] && [ "$(field 2 PRESENCE_STATE)" = waiting ]; then
-  ok "(19) Stop held within 30 s → the keeper sends it (beat, waiting) once 30 s pass"
+if [ "$H" = 1 ] && [ "$(sent)" = 2 ] && [ "$(field 2 PRESENCE_EVENT)" = beat ] && [ "$(field 2 PRESENCE_STATE)" = idle ]; then
+  ok "(19) Stop held within 30 s → the keeper sends it (beat, idle) once 30 s pass"
 else bad "(19) h=$H $(cat "$LOG")"; fi
 stop_keeper s19   # likewise: its next beat would land in a later case
 
@@ -442,15 +442,15 @@ OUT="$(fire PostToolUse s28 "$R28" 2>&1)"; sleep 0.3
 if [ -z "$OUT" ] && [ ! -e "$RECORDS/s28.json" ] && [ "$(s28 0)" = 0 ]; then
   CLAUDE_PID="$O28" fire SessionStart s28 "$R28" >/dev/null; wait28 1
   START_ACTIVE="$(s28 1 PRESENCE_ACTIVE_AT)"; T0="$(python3 -c 'import time; print(int(time.time()*1000))')"
-  age s28 31; fire Stop s28 "$R28" >/dev/null; wait28 2                     # waiting
+  age s28 31; fire Stop s28 "$R28" >/dev/null; wait28 2                     # idle
   sleep 0.05; age s28 31; fire PostToolUse s28 "$R28" >/dev/null; wait28 3  # back to working
   ACT3="$(s28 3 PRESENCE_ACTIVE_AT)"
   if [ "$(s28 3 PRESENCE_EVENT)" = beat ] && [ "$(s28 3 PRESENCE_STATE)" = working ] \
-     && [ -n "$START_ACTIVE" ] && [ "$ACT3" -ge "$T0" ] && [ "$ACT3" -gt "$START_ACTIVE" ] && [ "$(s28 2 PRESENCE_STATE)" = waiting ]; then
+     && [ -n "$START_ACTIVE" ] && [ "$ACT3" -ge "$T0" ] && [ "$ACT3" -gt "$START_ACTIVE" ] && [ "$(s28 2 PRESENCE_STATE)" = idle ]; then
     fire PostToolUse s28 "$R28" >/dev/null; sleep 0.4                           # same state, 0 s later: nothing sent
     STAMP="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("activeAt"))' "$RECORDS/s28.json")"
     if [ "$(s28 0)" = 3 ] && [ "$STAMP" -gt "$ACT3" ]; then
-      ok "(28) tool use → no report for an unknown session; stamps activity (PRESENCE_ACTIVE_AT on every report); waiting → working beat"
+      ok "(28) tool use → no report for an unknown session; stamps activity (PRESENCE_ACTIVE_AT on every report); idle → working beat"
     else bad "(28) repeat sent=$(s28 0) stamp=$STAMP act3=$ACT3"; fi
   else bad "(28) e3=$(s28 3 PRESENCE_EVENT) s3=$(s28 3 PRESENCE_STATE) start=$START_ACTIVE act3=$ACT3 t0=$T0"; fi
 else bad "(28) unknown session: out=$OUT sent=$(s28 0)"; fi
@@ -536,16 +536,47 @@ if [ "$(of s30b 3 PRESENCE_STATE)" = waiting ] && [ "$(of s30b 4 PRESENCE_STATE)
   ok "(30b) elicitation_dialog / _url_dialog → waiting; elicitation_response / _complete → working, the call still busy"
 else bad "(30b) $(grep '"s30b"' "$LOG")"; fi
 
-# (31) the idle prompt (about 60 s after an interrupt, which fires no hook): open calls dropped, waiting;
+# (31) the idle prompt (about 60 s after an interrupt, which fires no hook): open calls dropped, idle;
 #      the next prompt → working
 begin s31; age s31 31; fire UserPromptSubmit s31 "$R29" >/dev/null; upto s31 2
 fire PreToolUse s31 "$R29" "" "$(tool Bash i1)" >/dev/null
 age s31 31; fire Notification s31 "$R29" "" '{"notification_type":"idle_prompt"}' >/dev/null; upto s31 3
 age s31 31; fire UserPromptSubmit s31 "$R29" >/dev/null; upto s31 4
-if [ "$(of s31 2 PRESENCE_STATE)" = working ] && [ "$(of s31 3 PRESENCE_STATE)" = waiting ] && [ -z "$(of s31 3 PRESENCE_BUSY_SINCE)" ] \
+if [ "$(of s31 2 PRESENCE_STATE)" = working ] && [ "$(of s31 3 PRESENCE_STATE)" = idle ] && [ -z "$(of s31 3 PRESENCE_BUSY_SINCE)" ] \
    && [ "$(of s31 4 PRESENCE_STATE)" = working ] && [ "$(rec s31 'len(r["tools"])')" = 0 ]; then
-  ok "(31) working with an open call, then idle_prompt → beat waiting, busy-since empty; a prompt → working"
+  ok "(31) working with an open call, then idle_prompt → beat idle, busy-since empty; a prompt → working"
 else bad "(31) $(grep '"s31"' "$LOG")"; fi
+
+# (31b) the idle prompt while a question or a permission prompt is still open: still waiting, the
+#       question still open, its last activity unmoved, nothing sent; its answer → working
+begin s31b; age s31b 31; fire UserPromptSubmit s31b "$R29" >/dev/null; upto s31b 2
+age s31b 31; fire PreToolUse s31b "$R29" "" "$(tool AskUserQuestion q9)" >/dev/null; upto s31b 3
+A31B="$(rec s31b 'r["activeAt"]')"
+age s31b 31; fire Notification s31b "$R29" "" '{"notification_type":"idle_prompt"}' >/dev/null; sleep 0.4
+W31B="$(rec s31b 'r["state"], r["asking"]')"; N31B="$(of s31b 0)"; B31B="$(rec s31b 'r["activeAt"]')"
+age s31b 31; fire PostToolUse s31b "$R29" "" "$(tool AskUserQuestion q9)" >/dev/null; upto s31b 4
+age s31b 31; fire PreToolUse s31b "$R29" "" "$(tool Bash p9)" >/dev/null; sleep 0.2
+fire Notification s31b "$R29" "" '{"notification_type":"permission_prompt"}' >/dev/null; upto s31b 5
+T31B="$(rec s31b 'sorted((r.get("tools") or {}).items())')"
+age s31b 31; fire Notification s31b "$R29" "" '{"notification_type":"idle_prompt"}' >/dev/null; sleep 0.4
+P31B="$(rec s31b 'r["state"], sorted(r.get("tools") or {})')"; U31B="$(rec s31b 'sorted((r.get("tools") or {}).items())')"; M31B="$(of s31b 0)"
+if [ "$(of s31b 3 PRESENCE_STATE)" = waiting ] && [ "$W31B" = "('waiting', 'q9')" ] && [ "$N31B" = 3 ] && [ "$A31B" = "$B31B" ] \
+   && [ "$(of s31b 4 PRESENCE_STATE)" = working ] && [ "$(of s31b 5 PRESENCE_STATE)" = waiting ] \
+   && [ "$P31B" = "('waiting', ['p9'])" ] && [ "$U31B" = "$T31B" ] && [ "$M31B" = 5 ]; then
+  ok "(31b) idle_prompt while a question or a permission prompt is open → still waiting, last activity unmoved, the prompt's running call kept, nothing sent; the answer → working"
+else bad "(31b) t=$T31B u=$U31B a=$A31B b=$B31B w=$W31B n=$N31B p=$P31B m=$M31B $(grep '"s31b"' "$LOG")"; fi
+
+# (31c) the idle prompt after a finished turn is no sign of life: the state stays idle and the
+#       session's last activity stays at the finished turn
+begin s31c; age s31c 31; fire UserPromptSubmit s31c "$R29" >/dev/null; upto s31c 2
+age s31c 31; fire Stop s31c "$R29" >/dev/null; upto s31c 3
+A31C="$(rec s31c 'r["activeAt"]')"; sleep 0.05
+age s31c 31; fire Notification s31c "$R29" "" '{"notification_type":"idle_prompt"}' >/dev/null; sleep 0.4
+H31C="$(rec s31c 'r["state"], r["activeAt"]')"
+edit s31c 'r.pop("activeAt", None)'; fire Notification s31c "$R29" "" '{"notification_type":"idle_prompt"}' >/dev/null; sleep 0.2
+if [ "$(of s31c 3 PRESENCE_STATE)" = idle ] && [ "$H31C" = "('idle', $A31C)" ] && [ "$(rec s31c 'r.get("activeAt", 0) > 0')" = True ]; then
+  ok "(31c) the idle prompt after a finished turn → still idle, last activity unmoved; a record with none takes one"
+else bad "(31c) a=$A31C h=$H31C $(cat "$RECORDS/s31c.json") $(grep '"s31c"' "$LOG")"; fi
 
 # (32) the main conversation asking its person (AskUserQuestion, ExitPlanMode) waits; the answer → working;
 #      the same tool from a helper agent is an ordinary call
@@ -573,7 +604,7 @@ if [ "$(of s32 3 PRESENCE_STATE)" = waiting ] && [ "$Q1" = False ] && [ "$(of s3
 else bad "(32) $(grep '"s32"' "$LOG") $(cat "$RECORDS/s32.json")"; fi
 
 # (33) a finished turn that left its own background work running stays working, busy since the Stop;
-#      the idle prompt then changes nothing; a later Stop with none running → waiting
+#      the idle prompt then changes nothing; a later Stop with none running → idle
 begin s33; age s33 31; fire UserPromptSubmit s33 "$R29" >/dev/null; upto s33 2
 T1="$(now_ms)"; age s33 31
 fire Stop s33 "$R29" "" '{"background_tasks":[{"id":"b1","type":"shell","status":"running","command":"npm test"}]}' >/dev/null
@@ -582,8 +613,8 @@ age s33 31; fire Notification s33 "$R29" "" '{"notification_type":"idle_prompt"}
 AFTER="$(rec s33 'r["state"], r["background"], r["activeAt"]')"; B33="$(probe s33)"; N33B="$(of s33 0)"
 age s33 31; fire Stop s33 "$R29" "" '{"background_tasks":[{"id":"b1","type":"shell","status":"completed"},{"id":"t1","type":"teammate","status":"running"}]}' >/dev/null; upto s33 $((N33B + 1))
 if [ "$N33" = 2 ] && [ "$ST33" = working ] && [ "$BG" -ge "$T1" ] && [ "$AFTER" = "('working', $BG, $ACT33)" ] && [ "$B33" = "$BG" ] \
-   && [ "$(of s33 "$((N33B + 1))" PRESENCE_STATE)" = waiting ] && [ -z "$(of s33 "$((N33B + 1))" PRESENCE_BUSY_SINCE)" ]; then
-  ok "(33) Stop with background work running → working, busy since the Stop; idle_prompt → unchanged; Stop with none (an idle teammate is none) → waiting"
+   && [ "$(of s33 "$((N33B + 1))" PRESENCE_STATE)" = idle ] && [ -z "$(of s33 "$((N33B + 1))" PRESENCE_BUSY_SINCE)" ]; then
+  ok "(33) Stop with background work running → working, busy since the Stop; idle_prompt → unchanged; Stop with none (an idle teammate is none) → idle"
 else bad "(33) n=$N33 st=$ST33 bg=$BG t1=$T1 after=$AFTER b=$B33 $(grep '"s33"' "$LOG")"; fi
 
 # (34) a turn ended on an API error (a usage limit) stays working, not busy, with no new activity, so it
@@ -668,7 +699,7 @@ transcript() { printf '{"transcript_path":"%s"}' "$1"; }
 settle() { sleep 0.6; }   # three keeper checks at DEVSTRIDE_PRESENCE_MINUTE=1
 
 # (37) an interrupt (Esc) fires no hook: the keeper reads it from the end of the transcript. A working
-#      session whose transcript ends on the interrupt entry → waiting, open calls dropped, sent as a
+#      session whose transcript ends on the interrupt entry → idle, open calls dropped, sent as a
 #      held change; applied once: a helper's call with no prompt → working and its call kept, and the
 #      next prompt → working, even while the transcript still ends there
 : > "$LOG"; O37="$(owner)"; T37="$WORK/t37.jsonl"
@@ -682,16 +713,16 @@ HELD37="$(rec s37 'r["state"], len(r["tools"]), r["interrupt"], r["activeAt"]')"
 age s37 31; upto s37 3
 fire PreToolUse s37 "$K60" "" "$(tool Read h37 helper-37)" >/dev/null; settle   # a helper that outlived the Esc works on; no prompt
 HELPER37="$(rec s37 'r["state"], len(r["tools"]), r["interrupt"]')"            # the same interrupt is not applied a second time
-fire Stop s37 "$K60" >/dev/null                                               # the helper is done: waiting again, as reported
+fire Stop s37 "$K60" >/dev/null                                               # the helper is done: idle again, as reported
 age s37 31; DEVSTRIDE_PRESENCE_MINUTE=1 CLAUDE_PID="$O37" fire UserPromptSubmit s37 "$K60" "" "$(transcript "$T37")" >/dev/null; upto s37 4; settle
 AGAIN37="$(rec s37 'r["state"]')"
 M37B="$(entry "$T37" esc)"; settle; age s37 31; upto s37 5   # interrupted again, while Claude was writing
-if [ "$BEFORE37" = "('working', 1)" ] && [ "$HELD37" = "('waiting', 0, $M37, $M37)" ] && [ "$N37" = 2 ] \
-   && [ "$(of s37 3 PRESENCE_EVENT)" = beat ] && [ "$(of s37 3 PRESENCE_STATE)" = waiting ] && [ -z "$(of s37 3 PRESENCE_BUSY_SINCE)" ] \
+if [ "$BEFORE37" = "('working', 1)" ] && [ "$HELD37" = "('idle', 0, $M37, $M37)" ] && [ "$N37" = 2 ] \
+   && [ "$(of s37 3 PRESENCE_EVENT)" = beat ] && [ "$(of s37 3 PRESENCE_STATE)" = idle ] && [ -z "$(of s37 3 PRESENCE_BUSY_SINCE)" ] \
    && [ "$(of s37 3 PRESENCE_ACTIVE_AT)" = "$M37" ] && [ "$HELPER37" = "('working', 1, $M37)" ] \
    && [ "$(of s37 4 PRESENCE_STATE)" = working ] && [ "$AGAIN37" = working ] \
-   && [ "$(of s37 5 PRESENCE_STATE)" = waiting ] && [ "$(rec s37 'r["interrupt"]')" = "$M37B" ]; then
-  ok "(37) transcript ends on the interrupt entry (past a 300 KB entry, bookkeeping and a helper's entry) → the keeper sends waiting, not busy; a helper's call or a prompt → working, the old interrupt not applied again; a new interrupt → waiting"
+   && [ "$(of s37 5 PRESENCE_STATE)" = idle ] && [ "$(rec s37 'r["interrupt"]')" = "$M37B" ]; then
+  ok "(37) transcript ends on the interrupt entry (past a 300 KB entry, bookkeeping and a helper's entry) → the keeper sends idle, not busy; a helper's call or a prompt → working, the old interrupt not applied again; a new interrupt → idle"
 else bad "(37) before=$BEFORE37 held=$HELD37 m=$M37 n=$N37 helper=$HELPER37 again=$AGAIN37 m2=$M37B $(grep '"s37"' "$LOG") $(cat "$RECORDS/s37.json")"; fi
 stop_keeper s37
 
@@ -718,14 +749,30 @@ rm -f "$T38"; doubt missing
 fire Interrupt s38 "$K60" >/dev/null; doubt named
 N38="$(of s38 0)"; M38="$(entry "$T38" esc)"; settle; age s38 31; upto s38 3
 WANT38=" starting:starting"; for d in older older-by-time answered prompted helper untimed typed cut symlink missing named; do WANT38="$WANT38 $d:('working', None)"; done
-if [ "$D38" = "$WANT38" ] && [ "$N38" = 2 ] && [ "$(of s38 3 PRESENCE_STATE)" = waiting ] && [ "$(rec s38 'r["interrupt"]')" = "$M38" ]; then
-  ok "(38) an interrupt that is stale, answered, a helper's, untimed, typed, cut mid-line, behind a symlink or missing, or a session not working → nothing; a real one after them → waiting"
+if [ "$D38" = "$WANT38" ] && [ "$N38" = 2 ] && [ "$(of s38 3 PRESENCE_STATE)" = idle ] && [ "$(rec s38 'r["interrupt"]')" = "$M38" ]; then
+  ok "(38) an interrupt that is stale, answered, a helper's, untimed, typed, cut mid-line, behind a symlink or missing, or a session not working → nothing; a real one after them → idle"
 else bad "(38) got=$D38 n=$N38 $(grep '"s38"' "$LOG") $(cat "$RECORDS/s38.json")"; fi
 stop_keeper s38
 
+# (38c) an Esc on an open question (or permission prompt) ends the turn: the keeper reads the
+#       transcript's interrupt while the state is waiting too → idle, the question closed
+: > "$LOG"; O38C="$(owner)"; T38C="$WORK/t38c.jsonl"
+entry "$T38C" prompt >/dev/null
+DEVSTRIDE_PRESENCE_MINUTE=1 CLAUDE_PID="$O38C" fire SessionStart s38c "$K60" "" "$(transcript "$T38C")" >/dev/null; upto s38c 1
+age s38c 61; CLAUDE_PID="$O38C" fire UserPromptSubmit s38c "$K60" "" "$(transcript "$T38C")" >/dev/null; upto s38c 2
+# a keeper check may land between an age and the hook it was meant for, so wait for the state, not a count
+reported() { local i=0; while [ "$(of "$1" "$(of "$1" 0)" PRESENCE_STATE)" != "$2" ] && [ $i -lt 50 ]; do age "$1" 31; sleep 0.2; i=$((i + 1)); done; [ "$(of "$1" "$(of "$1" 0)" PRESENCE_STATE)" = "$2" ]; }
+CLAUDE_PID="$O38C" fire PreToolUse s38c "$K60" "" "$(tool AskUserQuestion q38)" >/dev/null; reported s38c waiting; W38C=$?
+M38C="$(entry "$T38C" esc)"; reported s38c idle; I38C=$?
+if [ "$W38C" = 0 ] && [ "$I38C" = 0 ] \
+   && [ "$(rec s38c 'r["interrupt"], r["asking"]')" = "($M38C, '')" ]; then
+  ok "(38c) an Esc on an open question → the keeper reads the transcript's interrupt while waiting → idle, the question closed"
+else bad "(38c) m=$M38C $(grep '"s38c"' "$LOG") $(cat "$RECORDS/s38c.json")"; fi
+stop_keeper s38c
+
 # (38b) an Esc while the model is still thinking writes no transcript entry and fires no hook, but
 #       Claude Code's own status file for the session's process turns "idle": a working session whose
-#       file says idle → waiting at that time, sent as a held change, and not applied again after the
+#       file says idle → idle at that time, sent as a held change, and not applied again after the
 #       next prompt; a busy file, an idle time before the last prompt or activity, another session or
 #       process, a symlink, background work left running or a failed turn → nothing
 status() { # status OWNER SESSION STATUS [AGE-MS] [PID] — write Claude Code's status file; prints its time
@@ -760,10 +807,10 @@ HELD38B="$(rec s38b 'r["state"], len(r["tools"]), r["interrupt"], r["activeAt"]'
 age s38b 31; DEVSTRIDE_PRESENCE_MINUTE=1 CLAUDE_PID="$O38B" fire UserPromptSubmit s38b "$K60" "" "$(transcript "$T38B")" >/dev/null; upto s38b 4; settle
 AGAIN38B="$(rec s38b 'r["state"]')"   # the file still says idle, from before this prompt
 WANT38B=""; for d in busy before-prompt other-session other-process background failed before-activity symlink missing; do WANT38B="$WANT38B $d:('working', None)"; done
-if [ "$D38B" = "$WANT38B" ] && [ "$N38B" = 2 ] && [ "$HELD38B" = "('waiting', 0, $M38B, $M38B)" ] \
-   && [ "$(of s38b 3 PRESENCE_STATE)" = waiting ] && [ "$(of s38b 3 PRESENCE_ACTIVE_AT)" = "$M38B" ] \
+if [ "$D38B" = "$WANT38B" ] && [ "$N38B" = 2 ] && [ "$HELD38B" = "('idle', 0, $M38B, $M38B)" ] \
+   && [ "$(of s38b 3 PRESENCE_STATE)" = idle ] && [ "$(of s38b 3 PRESENCE_ACTIVE_AT)" = "$M38B" ] \
    && [ "$(of s38b 4 PRESENCE_STATE)" = working ] && [ "$AGAIN38B" = working ]; then
-  ok "(38b) Claude Code's status file turns idle (an Esc mid-thought) → waiting at that time, once; busy, stale, another session or process, a symlink, background work or a failed turn → nothing"
+  ok "(38b) Claude Code's status file turns idle (an Esc mid-thought) → idle at that time, once; busy, stale, another session or process, a symlink, background work or a failed turn → nothing"
 else bad "(38b) got=$D38B n=$N38B held=$HELD38B m=$M38B again=$AGAIN38B $(grep '"s38b"' "$LOG") $(cat "$RECORDS/s38b.json")"; fi
 stop_keeper s38b
 
@@ -877,6 +924,33 @@ if [ -e "$WORK/held43" ] && [ "$INWAIT" = yes ] && [ "$UP43" = 0 ] && kill -0 "$
 else bad "(43) held=$([ -e "$WORK/held43" ] && echo yes || echo no) inwait=$INWAIT up=$UP43 alive=$(kill -0 "$K43" 2>/dev/null && echo yes || echo no) pid=$K43/$(keeper_pid s51)"; fi
 kill "$K43" 2>/dev/null; stop_keeper s51
 
+# (44) a rename fires no hook: the keeper reads the session's name at each check and reports a new
+#      one at once, long before the next beat; the same name again sends nothing
+: > "$LOG"; O44="$(owner)"; mkdir -p "$CLAUDE_CONFIG_DIR/sessions"
+printf '{"sessionId":"s52","pid":%s,"name":"First name"}' "$O44" > "$CLAUDE_CONFIG_DIR/sessions/$O44.json"
+DEVSTRIDE_PRESENCE_MINUTE=1 CLAUDE_PID="$O44" fire SessionStart s52 "$K60" >/dev/null; wait_sent 1
+i=0; while [ "$(rec s52 'r.get("named")')" != "First name" ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+N44A="$(sent)"
+printf '{"sessionId":"s52","pid":%s,"name":"Second name"}' "$O44" > "$CLAUDE_CONFIG_DIR/sessions/$O44.json"
+wait_sent 2; sleep 0.6
+if [ "$N44A" = 1 ] && [ "$(sent)" = 2 ] && [ "$(field 2 PRESENCE_EVENT)" = beat ] && [ "$(rec s52 'r.get("named")')" = "Second name" ]; then
+  ok "(44) the keeper notes the session's name without a report; a rename → one beat at once; the same name → nothing more"
+else bad "(44) a=$N44A n=$(sent) named=$(rec s52 'r.get("named")') $(cat "$LOG")"; fi
+stop_keeper s52; rm -f "$CLAUDE_CONFIG_DIR/sessions/$O44.json"
+
+# (44b) a session that started with no name takes its first one: reported at once too
+: > "$LOG"; O44B="$(owner)"
+printf '{"sessionId":"s53","pid":%s}' "$O44B" > "$CLAUDE_CONFIG_DIR/sessions/$O44B.json"
+DEVSTRIDE_PRESENCE_MINUTE=1 CLAUDE_PID="$O44B" fire SessionStart s53 "$K60" >/dev/null; wait_sent 1
+i=0; while [ "$(rec s53 'r.get("named")')" != "" ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+N44B="$(sent)"
+printf '{"sessionId":"s53","pid":%s,"name":"First given"}' "$O44B" > "$CLAUDE_CONFIG_DIR/sessions/$O44B.json"
+wait_sent 2; sleep 0.6
+if [ "$N44B" = 1 ] && [ "$(sent)" = 2 ] && [ "$(field 2 PRESENCE_EVENT)" = beat ] && [ "$(rec s53 'r.get("named")')" = "First given" ]; then
+  ok "(44b) a session with no name, then a first name → one beat at once"
+else bad "(44b) a=$N44B n=$(sent) named=$(rec s53 'r.get("named")') $(cat "$LOG")"; fi
+stop_keeper s53; rm -f "$CLAUDE_CONFIG_DIR/sessions/$O44B.json"
+
 # ── The built-in reporter (B1)-(B8): no repository command, the report goes to DevStride with the
 # key the machine's connection carries. A fake server stands in (it accepts any key and records the
 # digest of the one that arrived); every session's keeper is stopped once its case has its start.
@@ -959,7 +1033,7 @@ if [ "$K1" = "activeAt,event,intervalMinutes,machine,machineUid,pluginSource,plu
 else bad "(B2) keys=$K1 top=$TOP dir=$DIR1 a=$A n=$(got b2 0) $(got b2 2 keys)"; fi
 
 # (B3) what is sent: exactly the documented fields for a start, a working beat (busy since its open
-#      call), a waiting beat and an end; the checkout is a base name; the label is the session's own name
+#      call), a idle beat and an end; the checkout is a base name; the label is the session's own name
 BB="$(mkrepo b-body '{}' "phil/26-01-01/$ITEM_NO-built-in")"; O3="$(owner)"; mkdir -p "$CLAUDE_CONFIG_DIR/sessions"
 printf '{"sessionId":"b3","pid":%s,"name":"Fleet walk"}' "$O3" > "$CLAUDE_CONFIG_DIR/sessions/$O3.json"
 CLAUDE_PID="$O3" fire SessionStart b3 "$BB" >/dev/null 2>&1; reach b3 1; stop_keeper b3; edit b3 'r["owner"] = 0'
@@ -975,10 +1049,10 @@ if [ "$(got b3 1 keys)" = "$COMMON,state" ] && [ "$(got b3 1 state)" = starting 
    && [ "$(got b3 1 item)" = "$ITEM_NO" ] && [ "$(got b3 1 pluginVersion)" = "$OWNV" ] && [ "$(got b3 1 reportedAt)" -gt 1000000000000 ] \
    && [ "$(got b3 2 keys)" = "$COMMON,state" ] && [ "$(got b3 2 state)" = working ] \
    && [ "$(got b3 3 keys)" = "activeAt,branch,busySince,checkout,event,intervalMinutes,item,label,machine,machineUid,pluginSource,pluginVersion,reportedAt,sessionId,state" ] \
-   && [ "$(got b3 4 keys)" = "$COMMON,state" ] && [ "$(got b3 4 state)" = waiting ] \
+   && [ "$(got b3 4 keys)" = "$COMMON,state" ] && [ "$(got b3 4 state)" = idle ] \
    && [ "$(got b3 5 keys)" = "activeAt,branch,checkout,endReason,event,intervalMinutes,item,label,machine,machineUid,pluginSource,pluginVersion,reportedAt,sessionId" ] \
    && [ "$(got b3 5 event)" = end ] && [ "$(got b3 5 endReason)" = logout ]; then
-  ok "(B3) start, working beat (busySince only while a call is open), waiting beat and end carry exactly the documented fields; checkout is a base name"
+  ok "(B3) start, working beat (busySince only while a call is open), idle beat and end carry exactly the documented fields; checkout is a base name"
 else bad "(B3) 1=$(got b3 1 keys) 2=$(got b3 2 keys) 3=$(got b3 3 keys) 4=$(got b3 4 keys) 5=$(got b3 5 keys)"; fi
 if [ "$(got b3 1 label)" = "Fleet walk" ] && [ "$(got b2 1 label)" = "-" ]; then ok "(B3b) the label is the session's own name from Claude Code's session record; none → no label"
 else bad "(B3b) label=$(got b3 1 label) / $(got b2 1 label)"; fi
@@ -1310,7 +1384,7 @@ age b8 61; fire UserPromptSubmit b8 "$BO" >/dev/null 2>&1; reach b8 2           
 fire Stop b8 "$BO" >/dev/null 2>&1; sleep 0.5; B="$(got b8 0)"                                # (4) held
 age b8 31; fire Stop b8 "$BO" >/dev/null 2>&1; reach b8 3; age b8 31; fire Stop b8 "$BO" >/dev/null 2>&1; sleep 0.5
 if [ "$A" = 1 ] && [ "$(got b8 2 event):$(got b8 2 state)" = beat:working ] && [ "$B" = 2 ] && [ "$(got b8 0)" = 3 ] \
-   && [ "$(got b8 3 event):$(got b8 3 state)" = beat:waiting ] && [ "$(rec b8 'r["mode"]')" = builtin ] && [ "$(rec s1 'r["mode"]')" = command ]; then
+   && [ "$(got b8 3 event):$(got b8 3 state)" = beat:idle ] && [ "$(rec b8 'r["mode"]')" = builtin ] && [ "$(rec s1 'r["mode"]')" = command ]; then
   ok "(B8) built-in: a prompt within a minute waits, a minute later beats; a finished turn is held 30 s, then sent once; the record's mode is builtin (command for a repository that names one)"
 else bad "(B8) a=$A b=$B n=$(got b8 0) 2=$(got b8 2 event):$(got b8 2 state) 3=$(got b8 3 event):$(got b8 3 state) mode=$(rec b8 'r.get("mode")')/$(rec s1 'r.get("mode")')"; fi
 printf '0.4' > "$DS/delay"                                                                    # (16) a slow report
@@ -1598,7 +1672,7 @@ plan = {11: {"state": "waiting"}, 35: {"state": "starting"}, 404: {"state": "end
 asked, signalled, sent, left = run(dict(base, state="working", unattended=True), plan, answers={37: 3, 397: 4, 400: None})
 assert asked == [1, 4, 7, 10, 22, 34, 37, 397, 400, 403], asked
 assert signalled == [] and left["state"] == "ended" and session_stop.read(sid) is None, (signalled, left)
-assert m.QUIET_REFUSED // m.KEEPER_TICK == 360 and m.STOP_CHECK_TICKS == {"starting": 3, "working": 3, "waiting": 12}
+assert m.QUIET_REFUSED // m.KEEPER_TICK == 360 and m.STOP_CHECK_TICKS == {"starting": 3, "working": 3, "waiting": 12, "idle": 12}
 
 # while this machine keeps a stop, a waiting session is asked about every third wake too, so the
 # person's "allow to continue" is heard within 15 seconds; once the record goes, every twelfth again

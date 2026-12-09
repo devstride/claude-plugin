@@ -87,10 +87,13 @@ The contract: skills/setup/references/session-presence.md.
                                elicitation_complete (state "working": the person answered, the call
                                goes on; not while a question is open) and idle_prompt (about
                                60 seconds after a finished turn: every open call is dropped and the
-                               state is "waiting", unless the turn left background work running or
-                               ended on an API error, when the state is kept and no activity is
-                               stamped); any other type does nothing
-           Stop             -> every open call is dropped; state "waiting", or "working" when the
+                               state is "idle"; while a question or a permission prompt waits, the
+                               state stays "waiting" and its calls stay open), unless the turn left background work running or
+                               ended on an API error, when the state is kept; never a sign of
+                               activity); any other type does nothing
+           Stop             -> every open call is dropped; state "idle" (the turn ended and asked
+                               nothing: "waiting" is only a question, a plan approval or a
+                               permission or elicitation prompt), or "working" when the
                                payload's background_tasks holds one with status `running` that is not
                                a teammate (the turn left its own background work running; that moment
                                is the background mark)
@@ -103,8 +106,8 @@ The contract: skills/setup/references/session-presence.md.
            An interrupt (the person pressing Esc mid-turn, or refusing a permission prompt) fires no
            hook at all, not Stop and not the idle prompt, which follows only a finished turn or a
            local command: the keeper reads it from the session's transcript (below).
-           Every event but SessionEnd, StopFailure and an ignored idle_prompt stamps the session's last
-           activity (PRESENCE_ACTIVE_AT). SessionStart and UserPromptSubmit drop every open call, the
+           Every event but SessionEnd, StopFailure and idle_prompt stamps the session's last
+           activity (PRESENCE_ACTIVE_AT); an idle_prompt stamps it only on a record that has none. SessionStart and UserPromptSubmit drop every open call, the
            background mark and the failed-turn flag, and keep their own time and the payload's
            transcript_path for the keeper. At most 64 calls are open (the oldest dropped).
            Every event but SessionStart and UserPromptSubmit only updates a session already reported:
@@ -113,7 +116,8 @@ The contract: skills/setup/references/session-presence.md.
            While the main conversation's question is open, no other tool call changes the state (a
            background helper's calls go on while the person decides): only that question's own
            PostToolUse or PostToolUseFailure (any main-conversation one when it carried no
-           tool_use_id), a prompt, a finished turn or the idle prompt ends it.
+           tool_use_id), a prompt, a finished turn or an Esc the keeper reads ends it; the idle prompt does not (it keeps
+           the state "waiting" while a question or a permission prompt is open).
            A state change within 30 seconds of the last send is held: the next hook or keeper send
            carries it, and the keeper sends it once those 30 seconds pass (both compare against the
            last state REPORTED, so a held change is not lost).
@@ -143,13 +147,13 @@ The contract: skills/setup/references/session-presence.md.
            process id now belongs to a process with another known start time, it sends `end`
            (reason `gone`) and exits; and it sends `beat` when the last send is `intervalMinutes`
            old or a held change is due. It covers a long turn with no prompt, and a killed session.
-           While the state is "working" it also reads the end of the session's transcript (its last
+           While the state is "working" or "waiting" it also reads the end of the session's transcript (its last
            256 KB, never under the state lock): when the main conversation's last user or assistant
            entry is Claude Code's own interrupt entry (a user entry whose one text block starts
            "[Request interrupted by user"), stamped later than the session's last start or prompt
-           and not already applied, the turn was interrupted and it is the person's move: every
+           and not already applied, the turn was interrupted and nothing is running: every
            open call, the background mark and the failed-turn flag are dropped, the state is
-           "waiting" and the interrupt's time is the last activity. The change is sent as any held
+           "idle" and the interrupt's time is the last activity. The change is sent as any held
            change is. A background helper still running after the interrupt sets the state back to
            "working" at its next tool call, and the interrupt already applied does not undo that.
            Anything said after that entry, a transcript that is missing, unreadable, not the user's
@@ -161,9 +165,12 @@ The contract: skills/setup/references/session-presence.md.
            prompt, interrupt applied and activity, while the session left no background work running
            and no turn failed, the interrupt is applied the same way at that time. A missing,
            unreadable or foreign file, or any other status, changes nothing.
+           It also reads the session's name as Claude Code holds it (a rename fires no hook): a name
+           that differs from the one it last read is reported at once, as a beat, so a rename shows
+           within about ten seconds instead of at the next beat.
            It also asks DevStride whether a person stopped the session: the built-in reporter's
            `stop-sync` (hooks/presence-report.py), every 15 seconds while the state is "starting"
-           or "working" and every 60 while it is "waiting" (every 15 in any of the three while this
+           or "working" and every 60 while it is "waiting" or "idle" (every 15 in any of them while this
            machine keeps a stop, so its end is heard as fast), first at its first wake, in either
            reporter mode, wherever the machine's DevStride connection carries a key or the machine
            has a credential for the session's organization (with neither it is not run). The reporter keeps the answer on this machine
@@ -316,7 +323,7 @@ BEAT_AFTER = 60          # a prompt re-sends when the last send is this old
 CHANGE_AFTER = 30        # a state change within this of the last send waits for the next send
 COMMAND_TIMEOUT = 20
 KEEPER_TICK = 5          # seconds between a keeper's wakes; its own check runs every second one
-STOP_CHECK_TICKS = {"starting": 3, "working": 3, "waiting": 12}  # wakes between stop checks: 15 s, 60 s
+STOP_CHECK_TICKS = {"starting": 3, "working": 3, "waiting": 12, "idle": 12}  # wakes between stop checks: 15 s, 60 s
 STOP_KEPT_TICKS = 3      # while this machine keeps a stop: 15 s whatever the state, so its end is heard as fast
 STOP_CHECK_TIMEOUT = 25  # a stop check is at most two calls of 10 seconds
 STOP_START_WAIT = 3      # the check a start makes for a stop kept while the session was ended: inside the hook's 5 s
@@ -329,7 +336,7 @@ try:
     MINUTE = max(0.01, float(os.environ.get("DEVSTRIDE_PRESENCE_MINUTE") or 60))
 except ValueError:
     MINUTE = 60.0
-STATES = ("starting", "working", "waiting", "ended")
+STATES = ("starting", "working", "waiting", "idle", "ended")
 EVENTS = ("start", "beat", "end")
 FIRST = ("SessionStart", "UserPromptSubmit")  # the events that may start a report
 # events that only update a session already reported
@@ -1090,8 +1097,10 @@ def transition(event, payload, record, now_ms):
     main = not payload.get("agent_id")
     agent = "" if main else str(payload.get("agent_id"))[:128]
     state, active = None, event != "SessionEnd"
+    # the idle prompt can come while a question or a permission prompt is still open: it is still waiting
+    still_asked = event == "Notification" and payload.get("notification_type") == "idle_prompt" and record.get("state") == "waiting"
     if event in ("SessionStart", "UserPromptSubmit", "Stop", "StopFailure", "Interrupt") or (
-            event == "Notification" and payload.get("notification_type") == "idle_prompt"):
+            event == "Notification" and payload.get("notification_type") == "idle_prompt" and not still_asked):
         asking = ""
     if event in FIRST:
         calls = {}
@@ -1125,11 +1134,12 @@ def transition(event, payload, record, now_ms):
         state = None if asking else "working"
     elif event == "Notification":
         if payload.get("notification_type") == "idle_prompt":
-            calls = {}  # an interrupted call never closes
-            if stamp(record.get("background")) or record.get("failed") is True:
-                active = False  # the session is waiting on its own work, or cannot continue
-            else:
-                state = "waiting"
+            if not still_asked:
+                calls = {}  # an interrupted call never closes (an open prompt's call is still running)
+            active = False  # Claude Code's own reminder that nothing happened: never a sign of life
+            if not (stamp(record.get("background")) or record.get("failed") is True or still_asked):
+                state = "idle"  # sitting at the prompt: nothing was asked (else waiting on its own
+                # work, unable to continue, or a question still open)
         elif payload.get("notification_type") in ANSWERED:
             state = None if asking else "working"
         else:
@@ -1141,7 +1151,7 @@ def transition(event, payload, record, now_ms):
             state = "working"
             record["background"] = now_ms
         else:
-            state = "waiting"
+            state = "idle"  # the turn ended and asked nothing: not the person's turn, just nothing running
             record["background"] = 0
     elif event == "StopFailure":
         calls = {}
@@ -1442,8 +1452,10 @@ def report_hook(event, sid, payload):
                 and 0 < len(payload["transcript_path"]) <= 4096:
             record["transcript"] = payload["transcript_path"]  # the keeper reads it for an interrupt
         record.update({"top": top, "dir": place, "state": state, "version": version or record.get("version") or ""})
-        if active:
-            record["activeAt"] = int(now * 1000)  # the session's last sign of life: start, prompt, tool call, stop
+        if active or (not record.get("activeAt") and event == "Notification"):
+            # the session's last sign of life: start, prompt, tool call, stop; a record that has none
+            # (first seen through the idle prompt) starts from this event, so it never goes without one
+            record["activeAt"] = int(now * 1000)
         if owner and (event == "SessionStart" or owner_started or owner != record.get("owner")):
             # re-read on every start and prompt; a start whose look-up failed keeps no old start time
             if event == "SessionStart" or owner != record.get("owner"):
@@ -1554,14 +1566,42 @@ def end_stopped(sid, peek):
     return job
 
 
+def current_name(sid, owner):
+    """The session's name as Claude Code holds it now, or None. A rename fires no hook, so the keeper
+    reads it at each check and reports a change at once instead of at the next beat. Never raises."""
+    try:
+        env = dict(os.environ, CLAUDE_CODE_SESSION_ID=sid)
+        if isinstance(owner, int) and not isinstance(owner, bool) and owner > 0:
+            env["CLAUDE_PID"] = str(owner)
+        return claim_record.session_name(env)
+    except Exception:
+        return None
+
+
+def renamed(record, name):
+    """Note the name the keeper read ("" for none; the state lock is held). Returns whether the session
+    took a new name since the keeper last read it, a first name included: the keeper's first read only
+    notes the name, which the start already sent."""
+    if not isinstance(record.get("named"), str):
+        record["named"] = name or ""
+        return False
+    if not name or record["named"] == name:
+        return False  # no name read (none yet, or a record caught mid-write): nothing changed
+    record["named"] = name
+    return True
+
+
 def interrupt(record, peek, mark, idle=False):
     """Apply an interrupt the transcript showed at `mark` (the state lock is held): only to a session
-    still working, on the transcript that was read, and only one later than the session's last
+    still working or waiting (an Esc on a question or a permission prompt), on the transcript that was read, and only one later than the session's last
     start or prompt and than the last interrupt applied. With `idle`, `mark` is when Claude Code's
     status file turned idle: it counts only for the process that was read, a session with no
     background work left running and no failed turn, and only when nothing happened since.
     Returns whether the record changed."""
-    if (not mark or record.get("state") != "working" or record.get("transcript") != peek.get("transcript")
+    # an Esc on a question or a permission prompt ends the turn too, so a transcript's interrupt counts
+    # while "waiting" as well; Claude Code's status file reads idle while a prompt waits, so not that
+    if (not mark or record.get("state") not in (("working",) if idle else ("working", "waiting"))
+            or record.get("transcript") != peek.get("transcript")
             or mark <= max(stamp(record.get("prompted")), stamp(record.get("interrupt")))):
         return False
     if idle and (record.get("owner") != peek.get("owner") or stamp(record.get("background"))
@@ -1624,8 +1664,9 @@ def keeper(sid):
             conf = settings(peek.get("top"), peek.get("dir"))
             due = bool(conf) and time.time() - (peek.get("sent") or 0) >= conf["intervalMinutes"] * MINUTE
             reused = due and replaced(peek)  # `ps` runs outside the state lock
-            mark = interrupted(peek.get("transcript")) if peek.get("state") == "working" else 0  # so does this read
+            mark = interrupted(peek.get("transcript")) if peek.get("state") in ("working", "waiting") else 0  # so does this read
             idle = went_idle(sid, peek.get("owner")) if peek.get("state") == "working" and not mark else 0  # and this
+            name = current_name(sid, peek.get("owner"))  # and this
             job = None
             with state_lock(sid):
                 record = load(sid)
@@ -1649,7 +1690,10 @@ def keeper(sid):
                 else:
                     noted = interrupt(record, peek, mark) or interrupt(record, peek, idle, idle=True)
                     held = record.get("state") != record.get("reported") and now - (record.get("sent") or 0) >= CHANGE_AFTER
-                    if due or held:
+                    known = record.get("named")
+                    again = renamed(record, name)  # a new name is reported now, not at the next beat
+                    noted = noted or record.get("named") != known
+                    if due or held or again:
                         job = ("beat", record["state"]) + queue(record, now)
                     if job or noted:
                         save(sid, record)

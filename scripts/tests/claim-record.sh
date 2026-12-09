@@ -69,6 +69,10 @@ alt = os.path.join(tmp, "alt-config"); os.makedirs(os.path.join(alt, "sessions")
 with open(os.path.join(alt, "sessions", "5.json"), "w") as handle:
     json.dump({"sessionId": "s-7", "name": "from config dir"}, handle)
 check("(2g) CLAUDE_CONFIG_DIR holds the session records when set", cr.session_name({"CLAUDE_CODE_SESSION_ID": "s-7", "CLAUDE_PID": "5", "CLAUDE_CONFIG_DIR": alt}, home), "from config dir")
+put(700, {"sessionId": "s-8", "name": "current name"})
+put(200, {"sessionId": "s-8", "name": "left behind"})
+os.utime(os.path.join(sessions, "200.json"), (1000, 1000))
+check("(2h) with no record for CLAUDE_PID, the most recently written record naming the session wins", cr.session_name({"CLAUDE_CODE_SESSION_ID": "s-8", "CLAUDE_PID": "999"}, home), "current name")
 check("(2f) a long name is capped at 200", len(cr.session_name({"DEVSTRIDE_SESSION": "x" * 500}, home)), 200)
 
 # (3) the record: four payload keys always, in and out of a checkout

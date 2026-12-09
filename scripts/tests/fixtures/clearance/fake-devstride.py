@@ -209,7 +209,7 @@ def presence_problem(a):
         return "pluginSource"
     if not isinstance(a.get("sessionId"), str) or not re.match(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$", a["sessionId"]):
         return "sessionId"
-    if "state" in a and a["state"] not in ("starting", "working", "waiting"):
+    if "state" in a and a["state"] not in ("starting", "working", "waiting", "idle"):
         return "state"
     if not isinstance(a.get("machine"), str):
         return "machine"

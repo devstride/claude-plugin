@@ -266,7 +266,7 @@ own server if you want the smaller catalog.
 
 Once a machine is connected with a key, every Claude Code session on it shows on your
 organization's Agent Fleet as it happens, with nothing to configure: it appears when it starts,
-reads Working or Waiting on a person as it goes, and reads Stopped when it ends or its machine goes
+reads Working, Waiting on a person (a question, plan approval or permission prompt is open) or Idle (its turn ended) as it goes, and reads Stopped when it ends or its machine goes
 quiet. It works wherever the plugin is loaded, inside a git repository or not, and whether or not
 the session runs a DevStride skill.
 
@@ -299,7 +299,7 @@ the session runs a DevStride skill.
   to their administrators.
 - **A person can stop a session.** On the Fleet, the session's own person (if they can see the
   Fleet) or anyone your organization lets stop agents can press Stop on its row. Its machine hears
-  it within about 15 seconds while the session works (a minute while it waits on its person); the
+  it within about 15 seconds while the session works (a minute while it waits on its person or sits idle); the
   session then refuses every further tool call and prompt and says who stopped it, when and why,
   and a session with nobody at it (`claude -p`, the SDK) is ended. **Allow to continue** lets it
   go on. A session with nobody at it is tagged **Unattended** on its row.
@@ -808,7 +808,7 @@ jq -n --slurpfile c .claude/ds-config.json '{config: $c[0], heads: ["develop"], 
 under a committed token budget, with rationale moved to per-skill references loaded only at
 the step that needs them; the full before/after table is in the CHANGELOG.
 
-Current version: **7.4.0** — see [CHANGELOG.md](CHANGELOG.md) for what changed, and
+Current version: **7.5.0** — see [CHANGELOG.md](CHANGELOG.md) for what changed, and
 [RELEASING.md](RELEASING.md) for how releases are cut.
 
 The public repository, `devstride/claude-plugin`, is a published copy written only by the release

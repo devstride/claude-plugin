@@ -215,13 +215,13 @@ entry, and writes no file of its own.**
 | Session start (new, resumed, after `/clear`; not after a compaction) | `start` | `starting` |
 | A prompt, with no report yet in this session, or after an `end` | `start` | `working` |
 | A prompt, a minute or more after the last report, or from another checkout | `beat` | `working` |
-| A tool call starting or ending, or an MCP prompt answered, while `starting` or `waiting` (a turn with no prompt), except while a question is open | `beat` | `working` |
+| A tool call starting or ending, or an MCP prompt answered, while `starting`, `waiting` or `idle` (a turn with no prompt), except while a question is open | `beat` | `working` |
 | A question or plan approval from the main conversation (`AskUserQuestion`, `ExitPlanMode`), or a permission or elicitation prompt unanswered for about 6 seconds | `beat` | `waiting` |
-| A finished turn (Claude waits for its person); nothing after an `end` | `beat` | `waiting` |
+| A finished turn that asked nothing; nothing after an `end` | `beat` | `idle` |
 | A finished turn that left its own background work running (a test run, a background helper; not a teammate) | `beat` | `working` |
-| The idle prompt, about 60 seconds after a finished turn, unless background work runs or the turn ended on an API error | `beat` | `waiting` |
-| An interrupted turn (Esc), which fires no hook: the keeper reads it from the end of the transcript while `working` | `beat` | `waiting` |
-| The keeper, when the last report is `intervalMinutes` old, or a held change is 30 seconds old | `beat` | the latest |
+| The idle prompt, about 60 seconds after a finished turn, unless background work runs, the turn ended on an API error, or a question or permission prompt is still open (still `waiting`) | `beat` | `idle` |
+| An interrupted turn (Esc), which fires no hook: the keeper reads it from the end of the transcript while `working` or `waiting` (an Esc on a question or permission prompt) | `beat` | `idle` |
+| The keeper, when the last report is `intervalMinutes` old, a held change is 30 seconds old, or the session was renamed | `beat` | the latest |
 | Session end (`PRESENCE_END_REASON`: `clear`, `logout`, …) | `end` | `ended` |
 | The keeper finds the session's process gone (killed, crashed) | `end` (reason `gone`) | `ended` |
 | The keeper ends an unattended session a person stopped on the Fleet (below) | `end` (reason `stopped`) | `ended` |
@@ -241,7 +241,7 @@ built-in reporter never takes it over); one outside a repository that walks into
 A person can stop one session, or every session of the organization, on Agents → Fleet. The
 keeper asks DevStride whether its session was stopped (the tool `sync_session_stop`, through
 `hooks/presence-report.py stop-sync`: 10 seconds at most a call) at its first wake, then every 15
-seconds while the session starts or works and every 60 while it waits (every 15 while a stop is
+seconds while the session starts or works and every 60 while it waits or idles (every 15 while a stop is
 kept). It asks with
 either reporter, wherever the machine's DevStride connection carries a key or the machine has a
 credential for the session's organization; with neither, or with presence switched off (no
@@ -295,7 +295,7 @@ leased a checkout or claimed a story for ("The session's item", above); else emp
 `PRESENCE_PLUGIN_VERSION` (the sender's), `PRESENCE_PLUGIN_SOURCE`, `PRESENCE_INTERVAL_MINUTES`, `PRESENCE_END_REASON` (on `end` only),
 `PRESENCE_AT` (when queued, in epoch milliseconds, rising with each report, so an
 older one can be dropped), `PRESENCE_ACTIVE_AT` (the last hook event or interrupt, epoch milliseconds, but never
-`end`, a turn ended on an API error or an idle prompt the state ignores; may be empty), `PRESENCE_BUSY_SINCE` (epoch milliseconds, digits only:
+`end`, a turn ended on an API error or an idle prompt, unless the session has no other; may be empty), `PRESENCE_BUSY_SINCE` (epoch milliseconds, digits only:
 the earliest start of a tool call still open, or when a finished turn left background work running;
 empty when neither, and on `end`), `PRESENCE_MACHINE_UID`, `PRESENCE_MACHINE_ID`, `PRESENCE_UNATTENDED` (`1` when nobody is at the session: started with `-p`, by an SDK,
 or with `DEVSTRIDE_UNATTENDED=1`, read again at each start, so a session reopened at a terminal sends it empty; a
@@ -313,9 +313,10 @@ name. Its exit code is kept in the session's local record; nothing reads it as a
   call (a refused call closes when its batch ends), so `working` with an old `PRESENCE_ACTIVE_AT` and no `PRESENCE_BUSY_SINCE` is hung (or
   stopped by a usage limit, which stamps nothing); `working` with a `PRESENCE_BUSY_SINCE` is inside
   one long step or waiting on its own background work, and deserves a longer allowance, not none.
-  `waiting` is the person's turn and is never hung. An interrupt fires no hook, not even the idle
+  `waiting` (it asked its person something) and `idle` (its turn ended, nothing asked) are never
+  hung. An interrupt fires no hook, not even the idle
   prompt: the keeper reads Claude Code's interrupt entry at the end of the transcript and reports
-  `waiting` (a transcript it cannot read changes nothing; a local command typed within ten seconds
+  `idle` (a transcript it cannot read changes nothing; a local command typed within ten seconds
   of the interrupt hides it until the idle prompt 60 seconds after that command). A background
   helper still running after the interrupt reports `working` again at its next tool call. One
   blind spot: no hook marks a permission approval, so an approved command that runs long reads

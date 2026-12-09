@@ -79,7 +79,9 @@ def session_id(env):
 
 def session_name(env, home=None):
     """The Claude Code session's name from its own record (<CLAUDE_CONFIG_DIR, else ~/.claude>/sessions/
-    <pid>.json), the one for CLAUDE_PID first, then any naming this session id; else DEVSTRIDE_SESSION."""
+    <pid>.json), the one for CLAUDE_PID first, then any naming this session id, the most recently
+    written first (a process that died without tidying leaves its record, and its old name, behind);
+    else DEVSTRIDE_SESSION."""
     sid = env.get("CLAUDE_CODE_SESSION_ID")
     if sid:
         config = env.get("CLAUDE_CONFIG_DIR") or os.path.join(home or os.path.expanduser("~"), ".claude")
@@ -89,6 +91,14 @@ def session_name(env, home=None):
             entries = sorted(e for e in os.listdir(folder) if e.endswith(".json"))
         except OSError:
             entries = []
+
+        def written(entry):
+            try:
+                return os.stat(os.path.join(folder, entry)).st_mtime
+            except OSError:
+                return 0.0
+
+        entries.sort(key=written, reverse=True)
         first = [pid + ".json"] if re.match(r"^[0-9]+$", pid) else []
         for entry in first + [e for e in entries if e not in first]:
             try:
