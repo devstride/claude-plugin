@@ -363,9 +363,16 @@ Never a tool's output, the model's thinking or a helper agent's conversation, an
 session says once the run has ended; credentials and e-mail addresses are removed on this machine
 before it is kept or sent, and again by DevStride.
 `"workflows": null` in a repository's `.claude/ds-config.json` switches it off for that
-repository; `DEVSTRIDE_WORKFLOWS=0` switches a whole machine off; both switch the conversation off too. Where DevStride cannot be reached
+repository; `DEVSTRIDE_WORKFLOWS=0` switches a whole machine off; both switch the conversation off too.
+To keep only the conversation on your own machines while steps still report, set
+`"workflows": { "conversation": false }` in the repository, or `DEVSTRIDE_WORKFLOW_CONVERSATION=0`
+on the machine; it can only narrow what your organization keeps, and the run's page then says the
+conversation is kept on the machine. Where DevStride cannot be reached
 the history waits in a file beside the run's state and is sent later; the run is never stopped or
-slowed, and you are told once. The contract is
+slowed, and you are told once. If part of a run's history is lost for good (DevStride holds all
+it keeps for one run, the waiting file filled up or could not be written, or a part went missing),
+you are told once, `/devstride:doctor` warns with the count of events not kept, and the run's page
+in DevStride says what was lost. The contract is
 `skills/build-item/references/workflow-reports.md`.
 
 ## Configure it for your repo
@@ -736,8 +743,8 @@ definition its clearance scope picks through the step runner, one step at a time
 
 `skills/run-workflow/scripts/workflow.py` walks a workflow definition one step at a time, and
 `schemas/step-contracts.json` is the catalog of what each kind of step must answer with and what
-proof it must leave. The runner is one plain Python 3 file (standard library only; its one network
-call sends the run's history to DevStride, and `"workflows": null` switches that off): a
+proof it must leave. The runner is one plain Python 3 file (standard library only; its only network
+calls send the run's history to DevStride, and `"workflows": null` switches that off): a
 person, Codex or the plugin's own loop asks it `next`, runs the step it names, hands the step's
 answer back with `done`, and asks `status` to see where the run is. It gives the same answers after
 a restart or a cleared conversation, because the run's position lives in a small owner-only file
@@ -845,7 +852,7 @@ jq -n --slurpfile c .claude/ds-config.json '{config: $c[0], heads: ["develop"], 
 under a committed token budget, with rationale moved to per-skill references loaded only at
 the step that needs them; the full before/after table is in the CHANGELOG.
 
-Current version: **7.9.0** — see [CHANGELOG.md](CHANGELOG.md) for what changed, and
+Current version: **7.10.0** — see [CHANGELOG.md](CHANGELOG.md) for what changed, and
 [RELEASING.md](RELEASING.md) for how releases are cut.
 
 The public repository, `devstride/claude-plugin`, is a published copy written only by the release

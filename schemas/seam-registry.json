@@ -1927,7 +1927,7 @@
         "object",
         "null"
       ],
-      "description": "the one switch for what a workflow run tells DevStride. On (the key absent, or an object): before a run starts the agent asks DevStride which workflow applies to the item (`get_workflow_for_item`), at an approval gate it asks a person through `request_workflow_gate` and reads the answer once through `get_workflow_gate`, and the step runner keeps the run's history, one event for each thing that happens, and sends it itself with the machine's own DevStride key, so the agent forwards nothing. null switches both off for the repository, and the machine variable DEVSTRIDE_WORKFLOWS=0 for one machine: nothing is asked, kept or sent, and every run uses the built-in workflow. Sending never stops a step: history DevStride cannot take yet waits in a file beside the run's state and goes later",
+      "description": "the master switch for what a workflow run tells DevStride (`workflows.conversation` narrows the conversation alone). On (the key absent, or an object): before a run starts the agent asks DevStride which workflow applies to the item (`get_workflow_for_item`), at an approval gate it asks a person through `request_workflow_gate` and reads the answer once through `get_workflow_gate`, and the step runner keeps the run's history, one event for each thing that happens, and sends it itself with the machine's own DevStride key, so the agent forwards nothing. null switches both off for the repository, and the machine variable DEVSTRIDE_WORKFLOWS=0 for one machine: nothing is asked, kept or sent, and every run uses the built-in workflow. Sending never stops a step: history DevStride cannot take yet waits in a file beside the run's state and goes later",
       "since": "4.1.0"
     },
     {
@@ -1949,6 +1949,13 @@
         "severity": "warn",
         "message": "ignored: no report command is run any more, the step runner sends a run's history itself; remove it"
       }
+    },
+    {
+      "key": "workflows.conversation",
+      "type": "boolean",
+      "default": true,
+      "description": "the repository's own switch for a run's conversation alone. false keeps what was asked, the model's replies and its tool calls on the machine while the run's steps still report; the machine variable DEVSTRIDE_WORKFLOW_CONVERSATION=0 does the same for every repository on one machine. It only narrows: true or absent, the conversation is sent only when DevStride answers that the organization keeps agent conversations",
+      "since": "7.10.0"
     },
     {
       "key": "workflowRunners",

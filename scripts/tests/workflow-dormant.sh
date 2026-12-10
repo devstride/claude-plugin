@@ -396,7 +396,7 @@ def opened_stop(old, new):
 # What the tracker is told is compared all the same: the step rows in order, the definition and the
 # run's ending, read from 4.8.1's reports and from what each command here journaled. Two things
 # are this runner's alone and set aside: the one line it says when the history cannot be sent (no
-# DevStride can be reached from this test), and the count of events `status` shows. `status` hands
+# DevStride can be reached from this test), and the history and conversation parts `status` shows. `status` hands
 # out nothing now: the definition 4.8.1 added to it on request goes with the run's first event. And
 # a step handed out again as it was is no new event: 4.8.1 told the tracker it was running a second
 # time, so that repeat is left out of what 4.8.1 said (a run's first report, the one carrying its
@@ -415,6 +415,8 @@ def told_tracker(old, new, said_once, issued):
         if mine:
             said_once.extend([answer.pop("say")] if "say" in answer else [])
             answer.pop("history", None)
+            if call.get("command") == "status":
+                answer.pop("conversation", None)
         batches = answer.pop("reports", None) or []
         if call.get("command") == "status":
             continue

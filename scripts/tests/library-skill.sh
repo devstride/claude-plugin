@@ -197,8 +197,12 @@ root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(helper)))
 doctor = open(os.path.join(root, "skills/doctor/references/workflows-checks.md"), encoding="utf-8").read()
 section = doctor.split("## Workflows", 1)[1]
 library = [line for line in section.split("\n- ") if "`get_agent_skill`" in line]
-check("doctor: a missing get_agent_skill is INFO, and the workflows section names no WARN",
-      "WARN" not in section.replace("never WARN or FAIL", "") and len(library) == 1 and "missing → INFO" in library[0], section)
+# A missing tool is never a warning. The one WARN in the section is a run that lost part of its history.
+quiet = "\n- ".join(line for line in section.split("\n- ") if not line.startswith("**Lost history.**"))
+lost = [line for line in section.split("\n- ") if line.startswith("**Lost history.**")]
+check("doctor: a missing get_agent_skill is INFO, and only lost history is a WARN in the workflows section",
+      "WARN" not in quiet.replace("never WARN or FAIL", "") and len(library) == 1 and "missing → INFO" in library[0]
+      and len(lost) == 1 and "each → WARN" in lost[0], section)
 
 sys.exit(FAIL[0])
 PY

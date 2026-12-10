@@ -78,7 +78,8 @@ Without the deferred rows, "no Copilot row" is indistinguishable from "Copilot w
   the review path and verify width from it.
 - It is a status render, not a gate — it must never delay the step it describes.
 - **The `Run history` row** renders `status`'s `history`: `on, all sent`, `on, N waiting to send`
-  (a later command sends them) or why no more is kept; its id is the first six characters of the
+  (a later command sends them) or why no more is kept, with `N events not kept` when `dropped` is
+  not 0; its id is the first six characters of the
   run's `runId`; `off` true (switched off), no row. It only shows: the runner sends the history, the driver
   forwards nothing (`${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/workflow-reports.md`).
 

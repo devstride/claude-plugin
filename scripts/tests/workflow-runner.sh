@@ -687,7 +687,8 @@ def section_lifecycle():
     rc, status, _, _ = run.call("status", {"item": "I123"})
     check("status lists every step, with a ready table",
           rc == 0 and status["state"] == "finished" and status["position"] is None and len(status["rows"]) == 11 and "reports" not in status
-          and status["history"] == {"events": 24, "unsent": 24, "stopped": None, "off": False}
+          and status["history"] == {"events": 24, "unsent": 24, "stopped": None, "off": False, "lost": None, "dropped": 0}
+          and status["conversation"] == {"status": "unknown", "waiting": 0}
           and status["rows"][0] == {"stepId": "claim", "phase": "Pick up", "name": "Claim it", "status": "done", "verdict": "CLAIM: WON", "attempt": 1}
           and len(status["table"].split("\n")) == 13 and status["table"].startswith("| Phase | Step | Status | Verdict | Attempt |\n|---|"), status)
     box = run.state_path()[:-len(".json")] + ".outbox.json"
@@ -1686,7 +1687,7 @@ def section_history():
     status = run.call("status", {"item": "I123"})
     before = len(run.tracker.calls)
     check("status says how much history the run has and how much is unsent, and sends nothing itself",
-          status["history"] == {"events": 24, "unsent": 0, "stopped": None, "off": False} and len(run.tracker.calls) == before and "reports" not in status, status["history"])
+          status["history"] == {"events": 24, "unsent": 0, "stopped": None, "off": False, "lost": None, "dropped": 0} and len(run.tracker.calls) == before and "reports" not in status, status["history"])
 
     # one event a transition, by kind
     run = Sent(module)
@@ -1991,7 +1992,7 @@ def section_history():
     late.done(after=120)
     status = late.call("status", {"item": "I123"})
     check("history switched off while some of it waits: nothing more is kept and what waits is not sent, though DevStride is back",
-          len(quiet.calls) == tries and late.held() == [] and late.unsent() == [1, 2] and status["history"] == {"events": 2, "unsent": 2, "stopped": None, "off": True},
+          len(quiet.calls) == tries and late.held() == [] and late.unsent() == [1, 2] and status["history"] == {"events": 2, "unsent": 2, "stopped": None, "off": True, "lost": None, "dropped": 0},
           (len(quiet.calls), late.unsent(), status["history"]))
     late.world = SC.scripted_world(module, quiet, late.cache)
     late.done(after=1)
@@ -2030,9 +2031,23 @@ def section_history():
     gone.done()
     check("when DevStride expects an event this machine no longer holds, the run's history stops with its own line and the run carries on",
           is_run(gone.answer, "start", 1) and gone.answer["say"] == module.HISTORY_STOPPED["gap"] and gone.state()["historyStopped"] == "gap" and gone.unsent() == [], gone.answer.get("say"))
-    calls = len(gone.tracker.calls)
+    told = gone.tracker.deliveries.get(gone.run_id)
+    lost = gone.call("status", {"all": True, "unsent": True})["lost"]
+    check("... DevStride is told why and how many events were not kept, and the run is listed as one that lost history",
+          told == [{"history": {"lost": "gap", "droppedEvents": gone.state()["historyDropped"]}}] and gone.state()["historyDropped"] >= 1
+          and [(row["runId"], row["item"], row["reason"], row["dropped"], row["ended"], row["told"]) for row in lost]
+          == [(gone.run_id, "I123", "gap", gone.state()["historyDropped"], False, True)], (told, lost))
+    first, records = gone.state()["historyDropped"], len(gone.records())
+    gone.done()
+    check("... a later command counts the events it would have kept, and tells DevStride nothing new",
+          gone.state()["historyDropped"] > first and len(gone.tracker.deliveries[gone.run_id]) == 1, gone.state()["historyDropped"])
     gone.to_end()
-    check("... and nothing more of it is sent or said", gone.answer["action"] == "finished" and len(gone.tracker.calls) == calls and gone.said == [module.HISTORY_STOPPED["gap"]])
+    status = gone.call("status", {"item": "I123"})
+    check("... and nothing more of it is sent or said; the final count goes once, when the run ends",
+          gone.answer["action"] == "finished" and len(gone.records()) == records and gone.said == [module.HISTORY_STOPPED["gap"]]
+          and gone.tracker.deliveries[gone.run_id][1:] == [{"history": {"lost": "gap", "droppedEvents": gone.state()["historyDropped"]}}]
+          and status["history"]["lost"] == "gap" and status["history"]["dropped"] == gone.state()["historyDropped"]
+          and gone.call("status", {"all": True, "unsent": True})["lost"][0]["ended"] is True, (gone.tracker.deliveries, status["history"]))
 
     # history full
     full = Sent(module, SC.Tracker(SCHEMA, catalogs=[catalog], limit=4))
@@ -2041,12 +2056,17 @@ def section_history():
     check("a run DevStride holds as much of as it keeps is told so once, in its own line, and the step is handed out",
           is_run(full.answer, "branch", 1) and full.answer["say"] == module.HISTORY_STOPPED["history-full"] and full.held() == [1, 2, 3, 4]
           and full.state()["historyStopped"] == "history-full" and not SC.outboxes(full.cache), full.answer.get("say"))
-    calls = len(full.tracker.calls)
+    records = len(full.records())
+    check("... DevStride is told its history is full, with the events it did not take",
+          full.tracker.deliveries.get(full.run_id) == [{"history": {"lost": "history-full", "droppedEvents": full.state()["historyDropped"]}}]
+          and full.state()["historyDropped"] >= 1, full.tracker.deliveries)
     full.to_end()
     status = full.call("status", {"item": "I123"})
-    check("... after which the run sends no more, says no more and finishes",
-          full.answer["action"] == "finished" and len(full.tracker.calls) == calls and full.said == [module.HISTORY_STOPPED["history-full"]]
-          and status["history"]["stopped"] == "history-full" and status["history"]["unsent"] == 0, status["history"])
+    check("... after which the run sends no more history, says no more and finishes",
+          full.answer["action"] == "finished" and len(full.records()) == records and full.said == [module.HISTORY_STOPPED["history-full"]]
+          and status["history"]["stopped"] == "history-full" and status["history"]["unsent"] == 0
+          and status["history"]["lost"] == "history-full" and status["history"]["dropped"] == full.state()["historyDropped"]
+          and len(full.tracker.deliveries[full.run_id]) == 2, status["history"])
 
     # a full outbox
     limit = module.OUTBOX_MAX_BYTES
@@ -2059,9 +2079,16 @@ def section_history():
         check("an outbox that has outgrown its size keeps what it holds, says its own line once, and the run carries on",
               small.said == [HISTORY_LINE, module.HISTORY_STOPPED["outbox-full"]] and small.state()["historyStopped"] == "outbox-full"
               and kept == list(range(1, len(kept) + 1)) and small.state()["eventSeq"] == len(kept), (small.said, kept))
+        dropped = small.state().get("historyDropped") or 0
         small.done()
         check("... no later event is kept or counted", small.answer["action"] == "run"
               and small.unsent() == kept and small.state()["eventSeq"] == len(kept), small.unsent())
+        lost = small.call("status", {"all": True, "unsent": True})
+        check("... the events it did not keep are counted, and the run is listed both as unsent and as one that lost history",
+              dropped >= 1 and small.state()["historyDropped"] > dropped
+              and [row["runId"] for row in lost["unsent"]] == [small.run_id]
+              and [(row["reason"], row["dropped"], row["told"]) for row in lost["lost"]] == [("outbox-full", small.state()["historyDropped"], False)],
+              (dropped, lost))
         small.tracker.tools = (SC.RECORD_TOOL, SC.CATALOG_TOOL)
         small.tracker.catalogs.add(catalog)
         small.done(after=61)
@@ -2071,6 +2098,221 @@ def section_history():
     finally:
         module.OUTBOX_MAX_BYTES = limit
 
+    # an outbox that cannot be written: the events are lost, counted and said, and the history carries on
+    torn = Sent(module, SC.Tracker(SCHEMA, catalogs=[catalog]))
+    writes, real = [], module.write_file
+
+    def failing(folder, name, data):
+        if name.endswith(module.OUTBOX_SUFFIX) and not writes:
+            writes.append(name)
+            raise OSError("disk full")
+        return real(folder, name, data)
+    module.write_file = failing
+    try:
+        before = torn.state()["eventSeq"]
+        torn.done()
+    finally:
+        module.write_file = real
+    state = torn.state()
+    check("events this machine could not write are counted and said once, and the step is handed out",
+          is_run(torn.answer, "start", 1) and torn.said == [module.HISTORY_DROPPED_LINE] and state["historyWriteFailed"] is True
+          and state["historyDropped"] >= 1 and state["eventSeq"] == before and not state.get("historyStopped"), (torn.said, state.get("historyDropped")))
+    check("... DevStride is told part of the history was lost, though the history carries on",
+          torn.tracker.deliveries.get(torn.run_id) == [{"history": {"lost": "write-failed", "droppedEvents": state["historyDropped"]}}],
+          torn.tracker.deliveries)
+    torn.to_end()
+    status = torn.call("status", {"item": "I123"})
+    check("... the events that follow are kept and sent as before, the count does not grow, and the line is not said again",
+          torn.answer["action"] == "finished" and torn.unsent() == [] and torn.held() == list(range(1, torn.state()["eventSeq"] + 1))
+          and torn.state()["historyDropped"] == state["historyDropped"] and torn.said == [module.HISTORY_DROPPED_LINE]
+          and status["history"] == {"events": torn.state()["eventSeq"], "unsent": 0, "stopped": None, "off": False,
+                                    "lost": "write-failed", "dropped": state["historyDropped"]}
+          and len(torn.tracker.deliveries[torn.run_id]) == 1, (status["history"], torn.tracker.deliveries))
+
+    # a DevStride with no delivery call (an older one): asked once, then no more
+    old = Sent(module, SC.Tracker(SCHEMA, catalogs=[catalog], limit=4, tools=(SC.RECORD_TOOL, SC.CATALOG_TOOL, SC.ANSWER_TOOL)))
+    old.done()
+    old.done()
+    tries = lambda sent: len([tool for tool, _ in sent.tracker.calls if tool == SC.DELIVERY_TOOL])
+    check("a DevStride that has no delivery call is asked once, and the step is handed out with only the history's own line",
+          old.answer["action"] == "run" and old.state()["historyStopped"] == "history-full" and tries(old) == 1
+          and old.said == [module.HISTORY_STOPPED["history-full"]] and old.state().get("deliveryOff") is True, (tries(old), old.said))
+    while old.answer["action"] == "run":
+        old.done(after=61)
+    listed = old.call("status", {"all": True, "unsent": True})["lost"]
+    check("... it is never asked again, and the run stays listed as lost and not told",
+          old.answer["action"] == "finished" and tries(old) == 1
+          and [(row["reason"], row["told"], row["ended"]) for row in listed] == [("history-full", False, True)], (tries(old), listed))
+
+    # a delivery report that fails for any other reason waits a minute, and is told once DevStride is back
+    class Flaky(SC.Tracker):
+        def call(self, tool, arguments):
+            if tool == SC.DELIVERY_TOOL and self.flaky:
+                self.calls.append((tool, arguments))
+                raise SC.Refused("unreachable")
+            return SC.Tracker.call(self, tool, arguments)
+    away = Sent(module, Flaky(SCHEMA, catalogs=[catalog], limit=4))
+    away.tracker.flaky = True
+    away.done()
+    away.done()
+    check("a delivery report that fails is kept owed, and the step is handed out",
+          away.answer["action"] == "run" and tries(away) == 1 and away.state().get("deliveryFailedSince")
+          and away.state().get("deliveryAfter") and not away.state().get("deliveryOff") and not away.tracker.deliveries, tries(away))
+    away.done()
+    away.done()
+    check("... for the next minute it is not tried again, however many commands run", tries(away) == 1, tries(away))
+    away.tracker.flaky = False
+    away.done(after=61)
+    check("... and once DevStride is back the report goes, and the run is listed as told",
+          tries(away) == 2 and [report["history"]["lost"] for report in away.tracker.deliveries[away.run_id]] == ["history-full"]
+          and "deliveryAfter" not in away.state() and away.call("status", {"all": True, "unsent": True})["lost"][0]["told"] is True,
+          away.tracker.deliveries)
+
+    # a long outage: another run's commands spend none of an ended run's tries, and its report goes once DevStride is back
+    tracker = SC.Tracker(SCHEMA, catalogs=[catalog])
+    repo = new_repo(remote="https://example.com/acme/app.git")
+    owed = Sent(module, tracker, cwd=repo)
+    owed.done()
+    tracker.down = True
+    limit = module.OUTBOX_MAX_BYTES
+    try:
+        module.OUTBOX_MAX_BYTES = 6000
+        while owed.answer["action"] == "run" and owed.state().get("historyStopped") != "outbox-full":
+            owed.done()
+        owed.to_end()
+    finally:
+        module.OUTBOX_MAX_BYTES = limit
+    other = Sent(module, tracker, cwd=repo, session="s2", cache=owed.cache, clock=owed.clock + 120)
+    for _ in range(12):
+        other.call("next", {"item": "I123"}, after=61)
+    offline = owed.state()
+    tracker.down = False
+    other.call("next", {"item": "I123"}, after=61)
+    check("during a long outage another run's commands do not give up an ended run's report, and once DevStride is back its loss is told",
+          owed.answer["action"] == "finished" and offline["historyStopped"] == "outbox-full" and not offline.get("deliveryOff")
+          and [report["history"]["lost"] for report in tracker.deliveries.get(owed.run_id, [])] == ["outbox-full"],
+          (offline.get("deliveryOff"), tracker.deliveries.get(owed.run_id)))
+    # ... the same with a run that has nothing of its own to send: its commands reach for DevStride only for the ended run
+    tracker = SC.Tracker(SCHEMA, catalogs=[catalog])
+    repo = new_repo(remote="https://example.com/acme/app.git")
+    owed = Sent(module, tracker, cwd=repo)
+    owed.done()
+    idle = Sent(module, tracker, cwd=repo, session="s2", cache=owed.cache, clock=owed.clock + 1)
+    tracker.down = True
+    limit = module.OUTBOX_MAX_BYTES
+    try:
+        module.OUTBOX_MAX_BYTES = 6000
+        while owed.answer["action"] == "run" and owed.state().get("historyStopped") != "outbox-full":
+            owed.done()
+        owed.to_end()
+    finally:
+        module.OUTBOX_MAX_BYTES = limit
+    idle.clock = owed.clock + 120
+    for _ in range(12):
+        idle.call("next", {"item": "I123"}, after=61)
+    offline = owed.state()
+    tracker.down = False
+    idle.call("next", {"item": "I123"}, after=61)
+    check("... and an idle run's commands, with nothing of their own to send, do not give it up either",
+          idle.unsent() == [] and offline["historyStopped"] == "outbox-full" and not offline.get("deliveryOff")
+          and [report["history"]["lost"] for report in tracker.deliveries.get(owed.run_id, [])] == ["outbox-full"],
+          (idle.unsent(), offline.get("deliveryOff"), tracker.deliveries.get(owed.run_id)))
+    # a report not taken for a week since its first failure is given up then, before another call is made
+    reports = lambda: len([1 for tool, arguments in tracker.calls if tool == SC.DELIVERY_TOOL and arguments.get("runId") == owed.run_id])
+    made = []
+    for age in (module.KEEP_SECONDS - 60, module.KEEP_SECONDS):
+        at = module.epoch_of("2026-03-04T00:00:00.000Z") + idle.clock + 61  # when idle's next command runs
+        stale = dict(owed.state(), deliverySent=None, deliveryFailedSince=module.stamp(at - age))
+        for key in ("deliveryAfter", "deliveryOff"):
+            stale.pop(key, None)
+        module.store_state(owed.folder(), stale)
+        before = reports()
+        tracker.down = True
+        idle.call("next", {"item": "I123"}, after=61)
+        tracker.down = False
+        made.append((reports() - before, owed.state().get("deliveryOff")))
+    check("... a report not taken for a week since its first failure is tried until then, and given up at the week without another call",
+          made == [(1, None), (0, True)], made)
+
+    # a run DevStride does not hold yet is told again later, and that uses none of its tries
+    class Unheld(SC.Tracker):
+        def call(self, tool, arguments):
+            if tool == SC.DELIVERY_TOOL and self.unheld:
+                self.calls.append((tool, arguments))
+                return {"outcome": "RUN_UNKNOWN"}
+            return SC.Tracker.call(self, tool, arguments)
+    unknown = Sent(module, Unheld(SCHEMA, catalogs=[catalog], limit=4))
+    unknown.tracker.unheld = True
+    unknown.done()
+    unknown.done()
+    unknown.done()
+    waiting = unknown.state()
+    unknown.tracker.unheld = False
+    unknown.done(after=61)
+    check("a report on a run DevStride does not hold yet is not marked told, and goes a minute later",
+          tries(unknown) == 2 and "deliverySent" not in waiting and waiting.get("deliveryAfter") and not waiting.get("deliveryOff")
+          and [report["history"]["lost"] for report in unknown.tracker.deliveries.get(unknown.run_id, [])] == ["history-full"]
+          and unknown.state().get("deliverySent"),
+          (tries(unknown), [waiting.get(key) for key in ("deliverySent", "deliveryAfter", "deliveryOff")], unknown.tracker.deliveries))
+
+    # a run DevStride never holds takes its turn: the other ended runs' reports still go
+    class Partly(SC.Tracker):
+        def call(self, tool, arguments):
+            if tool == SC.DELIVERY_TOOL and (self.refuse or arguments.get("runId") in self.unheld):
+                self.calls.append((tool, arguments))
+                if self.refuse:
+                    raise SC.Refused("unreachable")
+                return {"outcome": "RUN_UNKNOWN"}
+            return SC.Tracker.call(self, tool, arguments)
+    tracker = Partly(SCHEMA, catalogs=[catalog], limit=4)
+    tracker.refuse, tracker.unheld = True, set()
+    repo = new_repo(remote="https://example.com/acme/app.git")
+    never = Sent(module, tracker, cwd=repo)
+    never.to_end()
+    known = Sent(module, tracker, cwd=repo, session="s2", cache=never.cache, clock=never.clock + 120)
+    known.to_end()
+    tracker.refuse, tracker.unheld = False, {never.run_id}
+    sweeper = Sent(module, tracker, cwd=repo, session="s3", cache=never.cache, clock=known.clock + 120)
+    for _ in range(4):
+        sweeper.call("next", {"item": "I123"}, after=61)
+    check("a run DevStride never holds does not keep the next ended run's report from going",
+          [report["history"]["lost"] for report in tracker.deliveries.get(known.run_id, [])] == ["history-full"]
+          and not tracker.deliveries.get(never.run_id) and never.state().get("deliveryAfter"),
+          (tracker.deliveries.get(known.run_id), tracker.deliveries.get(never.run_id)))
+
+    # a command whose time is spent reads no other run's state, though no failed send holds it back
+    ready = dict(owed.state())
+    for key in ("sendAfter", "deliveryAfter"):
+        ready.pop(key, None)
+    reads, real_states = [], module.own_states
+    module.own_states = lambda *args: reads.append(1) or real_states(*args)
+    try:
+        module.send_delivery(owed.world, owed.folder(), ready, time.monotonic() + module.SEND_SECONDS)
+        timely = len(reads)
+        module.send_delivery(owed.world, owed.folder(), ready, time.monotonic() - 1)
+    finally:
+        module.own_states = real_states
+    check("a command with no time left reads no other run's state to tell DevStride about it", timely == 1 and len(reads) == 1, (timely, len(reads)))
+
+    # history switched off after it stopped: nothing more is counted
+    muted = Sent(module, SC.Tracker(SCHEMA, catalogs=[catalog], limit=4))
+    muted.done()
+    muted.done()
+    counted = muted.state()["historyDropped"]
+    muted.world.env["DEVSTRIDE_WORKFLOWS"] = "0"
+    muted.done()
+    muted.done()
+    check("with history switched off after it stopped, no further event is counted as dropped",
+          muted.state()["historyStopped"] == "history-full" and muted.state()["historyDropped"] == counted, (counted, muted.state()["historyDropped"]))
+
+    # a run that lost nothing tells DevStride nothing
+    plain = Sent(module, SC.Tracker(SCHEMA, catalogs=[catalog]))
+    plain.to_end()
+    check("a run that lost nothing makes no delivery call and is not listed",
+          plain.answer["action"] == "finished" and not plain.tracker.deliveries
+          and not [tool for tool, _ in plain.tracker.calls if tool == SC.DELIVERY_TOOL]
+          and plain.call("status", {"all": True, "unsent": True})["lost"] == [], plain.tracker.deliveries)
+
     # switched off
     for label, environ, config in (("the machine variable DEVSTRIDE_WORKFLOWS=0", {"DEVSTRIDE_WORKFLOWS": "0"}, None), ("workflows set to null in the config", None, {"workflows": None})):
         off = Sent(module, environ=environ, config=config)
@@ -2078,7 +2320,7 @@ def section_history():
         status = off.call("status", {"item": "I123"})
         check("switched off by %s: nothing is kept, nothing is sent, nothing is said, and the run finishes" % label,
               off.answer["action"] == "finished" and off.tracker.calls == [] and os.listdir(off.folder()) == ["s1.I123.json"] and off.said == []
-              and not off.state().get("eventSeq") and status["history"] == {"events": 0, "unsent": 0, "stopped": None, "off": True}, (off.tracker.calls[:1], os.listdir(off.folder())))
+              and not off.state().get("eventSeq") and status["history"] == {"events": 0, "unsent": 0, "stopped": None, "off": True, "lost": None, "dropped": 0}, (off.tracker.calls[:1], os.listdir(off.folder())))
     # switched off, then on: a run with no history yet opens it where it stands
     carried = Sent(module, environ={"DEVSTRIDE_WORKFLOWS": "0"})
     carried.done()

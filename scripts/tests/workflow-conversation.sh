@@ -17,12 +17,13 @@ export PYTHONDONTWRITEBYTECODE=1
 unset CLAUDE_CODE_SESSION_ID CODEX_THREAD_ID XDG_CACHE_HOME GIT_DIR GIT_WORK_TREE DEVSTRIDE_WORKFLOWS
 
 cat > "$WORK/cases.py" <<'PY'
-import copy, importlib.util, json, os, re, subprocess, sys
+import copy, importlib.util, json, os, re, subprocess, sys, time
 
 ROOT, WORK = sys.argv[1], sys.argv[2]
 FIX = json.load(open(os.path.join(ROOT, "skills/run-workflow/scripts/workflow-fixtures.json"), encoding="utf-8"))
 counter, failed, made = [0], [0], [0]
 SID = "0f1e2d3c-aaaa-bbbb-cccc-0123456789ab"
+SID2 = "9a8b7c6d-dddd-eeee-ffff-0123456789ab"  # another Claude Code session
 AT = "2026-03-04T00:00:05.000Z"
 CONVERSATION_LINE = ("This run's conversation is not reaching DevStride yet; the run carries on, and it is sent "
                      "once DevStride can be reached.")
@@ -182,10 +183,10 @@ class Run:
     """A Build run driven in this process against a desk, its agent's record written as it goes."""
 
     def __init__(self, desk, before=("before the run, never the run's",), session=SID, cache=None, repo=None, claude=None,
-                 folder=None, extra=None, clock=0):
-        self.desk, self.cache, self.repo = desk, cache or fresh("cache"), repo or new_repo()
+                 folder=None, extra=None, clock=0, runner="s1"):
+        self.desk, self.cache, self.repo, self.runner = desk, cache or fresh("cache"), repo or new_repo(), runner
         self.claude = claude or fresh("claude")
-        self.path = os.path.join(folder or record_folder(self.claude, self.repo), "%s.jsonl" % SID)
+        self.path = os.path.join(folder or record_folder(self.claude, self.repo), "%s.jsonl" % (session or SID))
         os.makedirs(os.path.dirname(self.path), exist_ok=True)
         self.write("".join(line("user", text) for text in before))
         self.world = world_for(desk, self.cache, self.claude, session, extra)
@@ -199,7 +200,7 @@ class Run:
 
     def call(self, command, request, after=1):
         self.clock += after
-        answer = RUNNER.run_command(command, dict(request, session="s1", now="2026-03-04T%02d:%02d:%02d.000Z" % (
+        answer = RUNNER.run_command(command, dict(request, session=self.runner, now="2026-03-04T%02d:%02d:%02d.000Z" % (
             self.clock // 3600, self.clock // 60 % 60, self.clock % 60)), self.world)
         if answer.get("say"):
             self.said.append(answer["say"])
@@ -220,7 +221,7 @@ class Run:
         return os.path.join(self.cache, "devstride-plugin", "workflows")
 
     def state(self):
-        with open(os.path.join(self.folder(), "s1.I123.json")) as handle:
+        with open(os.path.join(self.folder(), "%s.I123.json" % self.runner)) as handle:
             return json.load(handle)
 
     def box(self, run_id=None):
@@ -398,7 +399,7 @@ def section_runs():
         run.done()
         check("nothing of the conversation is sent or kept when the history's answer " + label,
               desk.sent == [] and run.box() is None and run.state()["conversationKeep"] is False
-              and run.state()["conversation"]["offset"] == os.path.getsize(run.path), run.state().get("conversation"))
+              and run.state()["conversation"]["stopped"] == "not-kept", run.state().get("conversation"))
     desk = Desk()
     run = Run(desk)
     desk.down = True
@@ -487,7 +488,96 @@ def section_runs():
     later = Run(desk, cache=run.cache, repo=run.repo, claude=run.claude, clock=1000)
     check("a later run that reaches DevStride sends the ended run's conversation too, and its outbox goes",
           [e["text"] for e in desk.entries(run.run_id)] == ["during the run"] and run.box() is None, desk.entries(run.run_id))
+    # an ended run's outbox that cannot be rewritten never fails another run's command
+    desk = Desk()
+    ended = Run(desk)
+    desk.down = True
+    ended.write(line("user", "queued by the ended run"))
+    ended.to_end()
+    second = Run(desk, cache=ended.cache, repo=ended.repo, claude=ended.claude, clock=ended.clock + 120)
+    second.write(line("user", "queued by the run after it"))
+    second.to_end()
+    desk.down = False
+    for one, when in ((ended, time.time() - 20), (second, time.time() - 10)):  # the stuck one is the oldest; neither tried before
+        box = one.box(one.run_id)
+        box.pop("failedSince", None)
+        RUNNER.write_file(one.folder(), one.run_id + RUNNER.CONVERSATION_SUFFIX, RUNNER.outbox_data(box))
+        os.utime(os.path.join(one.folder(), one.run_id + RUNNER.CONVERSATION_SUFFIX), (when, when))
+    real_drop = RUNNER.drop_held
 
+    def stuck(world, folder, name, run_id, through):
+        if run_id == ended.run_id:
+            raise OSError("a read-only file")
+        return real_drop(world, folder, name, run_id, through)
+
+    RUNNER.drop_held = stuck
+    try:
+        later = Run(desk, cache=ended.cache, repo=ended.repo, claude=ended.claude, clock=second.clock + 120)
+        later.done(after=61)
+        good, detail = is_run(later.answer) and later.state()["runId"] == later.run_id, later.answer
+    except OSError as error:
+        good, detail = False, error
+    finally:
+        RUNNER.drop_held = real_drop
+    check("another run's conversation outbox that cannot be rewritten never fails this command, and what it held still went",
+          good and [e["text"] for e in desk.entries(ended.run_id)] == ["queued by the ended run"], detail)
+    check("... and it never holds back the next ended run's conversation",
+          [e["text"] for e in desk.entries(second.run_id)] == ["queued by the run after it"] and second.box(second.run_id) is None,
+          (desk.entries(second.run_id), second.pending(second.run_id)))
+    # an ended run DevStride does not hold yet waits its turn: the next ended run's conversation still goes
+    desk = Desk()
+    unheld = Run(desk)
+    desk.down = True
+    unheld.write(line("user", "queued by a run DevStride does not hold"))
+    unheld.to_end()
+    second = Run(desk, cache=unheld.cache, repo=unheld.repo, claude=unheld.claude, clock=unheld.clock + 120)
+    second.write(line("user", "queued by the run after it"))
+    second.to_end()
+    desk.down = False
+    for one, when in ((unheld, time.time() - 20), (second, time.time() - 10)):  # the unheld one is the oldest; neither tried before
+        box = one.box(one.run_id)
+        box.pop("failedSince", None)
+        RUNNER.write_file(one.folder(), one.run_id + RUNNER.CONVERSATION_SUFFIX, RUNNER.outbox_data(box))
+        os.utime(os.path.join(one.folder(), one.run_id + RUNNER.CONVERSATION_SUFFIX), (when, when))
+    real_call = desk.call
+
+    def unknown(tool, arguments):
+        if tool == RUNNER.CONVERSATION_TOOL and arguments["runId"] == unheld.run_id:
+            desk.sent.append(copy.deepcopy(arguments))
+            return {"outcome": "RUN_UNKNOWN"}
+        return real_call(tool, arguments)
+    desk.call = unknown
+    try:
+        Run(desk, cache=unheld.cache, repo=unheld.repo, claude=unheld.claude, clock=second.clock + 120)
+    finally:
+        desk.call = real_call
+    check("an ended run DevStride does not hold yet never holds back the next ended run's conversation, and when it was first not taken is kept",
+          [e["text"] for e in desk.entries(second.run_id)] == ["queued by the run after it"] and second.box(second.run_id) is None
+          and unheld.box(unheld.run_id) is not None and RUNNER.epoch_of(unheld.box(unheld.run_id).get("failedSince")) is not None,
+          (desk.entries(second.run_id), unheld.box(unheld.run_id)))
+
+    # an ended run's queue tried by several commands that send nothing of their own (next on another
+    # ended run) while DevStride is down for minutes is still sent once it is back
+    desk = Desk()
+    queued = Run(desk)
+    queued.write(line("user", "one"))
+    queued.done()
+    answer = queued.call("start", {"definition": FIX["definitions"]["build"], "context": dict(FIX["context"], cwd=queued.repo, item="I456")}, after=61)
+    while answer["action"] == "run":
+        step = answer["step"]
+        answer = queued.call("done", {"item": "I456", "stepId": step["id"], "attempt": step["attempt"],
+                                      "output": canned(step["contract"], queued.repo)}, after=61)
+    queued.done(after=61)  # the record is this run's again
+    desk.down = True
+    queued.write(line("user", "QUEUED WHILE DOWN"))
+    queued.to_end()
+    for _ in range(5):
+        queued.call("next", {"item": "I456"}, after=61)
+    desk.down = False
+    queued.call("next", {"item": "I456"}, after=61)
+    check("an ended run's queue tried by a few commands while DevStride is down is sent once it is back",
+          [e["text"] for e in desk.entries(queued.run_id)] == ["one", "QUEUED WHILE DOWN"] and queued.box() is None,
+          (desk.entries(queued.run_id), queued.box()))
     # a finished run never reads on: what the session says next belongs to its next item
     desk = Desk()
     run = Run(desk)
@@ -626,6 +716,791 @@ def section_runs():
     finally:
         RUNNER.conversation_reader = real
     check("with history switched off, the record is never read and nothing is sent", reads == [] and desk.sent == [] and run.box() is None)
+
+    # this machine's own switch: the conversation stays here, the steps still report
+    def with_config(config):
+        repo = new_repo()
+        os.makedirs(os.path.join(repo, ".claude"))
+        with open(os.path.join(repo, ".claude", "ds-config.json"), "w") as out:
+            json.dump(config, out)
+        return repo
+    reports = lambda desk, run: [report.get("conversation") for report in desk.tracker.deliveries.get(run.run_id, [])]
+    for label, kwargs in (("the repository's `workflows.conversation` set to false", {"repo": with_config({"workflows": {"conversation": False}})}),
+                          ("the machine variable DEVSTRIDE_WORKFLOW_CONVERSATION=0", {"extra": {"DEVSTRIDE_WORKFLOW_CONVERSATION": "0"}})):
+        desk = Desk()
+        run = Run(desk, **kwargs)
+        run.write(line("user", "kept on this machine") + line("assistant", [{"type": "text", "text": "ok"}]))
+        run.done()
+        run.write(line("user", "this too"))
+        run.done()
+        status = run.call("status", {"item": "I123"})
+        check("with %s, no conversation batch is sent or kept, while the run's steps still report" % label,
+              desk.sent == [] and run.box() is None and len(desk.tracker.events(run.run_id)) == run.state()["eventSeq"] >= 3
+              and run.state()["conversationKeep"] is True and RUNNER.session_stopped(run.folder(), SID),
+              (desk.sent, run.state().get("conversation")))
+        check("... DevStride is told once that this machine keeps the conversation, and status says so",
+              reports(desk, run) == [{"status": "local-off"}] and status["conversation"] == {"status": "local-off", "waiting": 0}
+              and status["history"]["off"] is False and run.said == [], (reports(desk, run), status["conversation"]))
+    desk = Desk(keep=False)
+    run = Run(desk, repo=with_config({"workflows": {"conversation": True}}), extra={"DEVSTRIDE_WORKFLOW_CONVERSATION": "1"})
+    run.write(line("user", "never sent"))
+    run.done()
+    run.done()
+    check("the switch only narrows: set on, it sends nothing an organization that keeps no conversations would not take",
+          desk.sent == [] and run.box() is None and reports(desk, run) == []
+          and run.call("status", {"item": "I123"})["conversation"] == {"status": "not-kept", "waiting": 0}, desk.sent)
+    # the switch set off, then on again: the rest of the run stays here, and it applies from the next run
+    desk = Desk()
+    run = Run(desk, extra={"DEVSTRIDE_WORKFLOW_CONVERSATION": "0"})
+    run.write(line("user", "SAID BEFORE THE OFF COMMAND"))
+    run.done()
+    run.write(line("user", "SAID WHILE OFF"))
+    run.world.env["DEVSTRIDE_WORKFLOW_CONVERSATION"] = "1"
+    run.done()
+    run.write(line("user", "SAID ONCE IT WAS ON"))
+    run.done()
+    run.to_end()
+    check("with the switch set on again, nothing more of that run is sent, and it stays local-off, never complete",
+          desk.sent == [] and reports(desk, run) == [{"status": "local-off"}]
+          and run.call("status", {"item": "I123"})["conversation"]["status"] == "local-off", (desk.numbers(), reports(desk, run)))
+    following = Run(desk, cache=run.cache, repo=run.repo, claude=run.claude, clock=run.clock + 120)
+    following.write(line("user", "SAID IN THE NEXT RUN OF THE SESSION"))
+    following.to_end()
+    check("... the next run of that session sends nothing either, and is never told complete",
+          desk.sent == [] and {"status": "complete"} not in reports(desk, following), (desk.numbers(), reports(desk, following)))
+    fresh_session = Run(desk, session=SID2, cache=run.cache, repo=run.repo, claude=run.claude, clock=following.clock + 120)
+    fresh_session.write(line("user", "said in a new session"))
+    fresh_session.to_end()
+    check("... and a run of a new session sends its conversation again, whole",
+          [e["text"] for e in desk.entries(fresh_session.run_id)] == ["said in a new session"]
+          and reports(desk, fresh_session)[-1:] == [{"status": "complete"}] and desk.entries(run.run_id) == [],
+          (desk.numbers(), reports(desk, fresh_session)))
+    # only `status` saw the switch off: what was said meanwhile, and after, is never sent
+    for label, first in (("after DevStride took part of it", "one"), ("before anything was sent", None)):
+        desk = Desk()
+        run = Run(desk)
+        if first:
+            run.write(line("user", first))
+            run.done()
+        run.world.env["DEVSTRIDE_WORKFLOW_CONVERSATION"] = "0"
+        run.write(line("user", "SAID WHILE OFF"))
+        seen = run.call("status", {"item": "I123"})["conversation"]["status"]
+        run.world.env["DEVSTRIDE_WORKFLOW_CONVERSATION"] = "1"
+        run.write(line("user", "SAID ONCE IT WAS ON"))
+        run.done()
+        run.to_end()
+        texts = json.dumps([e["text"] for e in desk.entries(run.run_id)])
+        check("with the switch seen off only by status %s, nothing said then or later in the run is sent, and it is told %s"
+              % (label, "incomplete" if first else "local-off"),
+              seen == "local-off" and "SAID" not in texts and desk.numbers() == ([1] if first else [])
+              and reports(desk, run)[-1:] == [{"status": "incomplete" if first else "local-off"}],
+              (seen, texts, desk.numbers(), reports(desk, run)))
+    # `status` never writes the run's state: what it keeps is a file of the run's own, made once
+    marker = lambda run: os.path.join(run.folder(), run.run_id + RUNNER.LOCAL_SUFFIX)
+    as_status = lambda run, request, **env: RUNNER.run_command("status", dict(request, session="s1"), world_for(
+        run.desk, run.cache, run.claude, extra=dict({"DEVSTRIDE_WORKFLOW_CONVERSATION": "0"}, **env)))
+    desk = Desk()
+    run = Run(desk)
+    run.write(line("user", "one"))
+    run.done()
+    with open(os.path.join(run.folder(), "s1.I123.json"), "rb") as handle:
+        before = handle.read()
+    as_status(run, {"item": "I123"})
+    with open(os.path.join(run.folder(), "s1.I123.json"), "rb") as handle:
+        after = handle.read()
+    check("status with the switch set leaves the run's state as it was, and marks the run in a file of its own",
+          before == after and os.path.isfile(marker(run)), (before == after, os.path.exists(marker(run))))
+    # ... so a status beside a done, made while the done waits on DevStride, still holds for the rest of the run
+    desk = Desk()
+    run = Run(desk)
+    run.write(line("user", "one"))
+    run.done()
+    run.write(line("user", "SAID WHILE OFF"))
+    real_call, beside = desk.call, []
+
+    def status_beside(tool, arguments):
+        if tool == SC.RECORD_TOOL and not beside:
+            beside.append(as_status(run, {"item": "I123"})["conversation"]["status"])
+        return real_call(tool, arguments)
+    desk.call = status_beside
+    run.done()
+    desk.call = real_call
+    run.write(line("user", "SAID ONCE IT WAS ON"))
+    run.done()
+    run.to_end()
+    texts = json.dumps([e["text"] for e in desk.entries(run.run_id)])
+    check("a status made while a done of the run waits on DevStride keeps the rest of the run here: that done sends none of it, nor any later one",
+          beside == ["local-off"] and "SAID" not in texts and desk.numbers() == [1] and reports(desk, run)[-1:] == [{"status": "incomplete"}],
+          (beside, texts, desk.numbers(), reports(desk, run)))
+    # ... and every status holds: one listing the session's runs, and one made with history switched off too
+    for label, request, env in (("a status listing the session's open runs", {"all": True}, {}),
+                                ("a status with history switched off as well", {"item": "I123"}, {"DEVSTRIDE_WORKFLOWS": "0"})):
+        desk = Desk()
+        run = Run(desk)
+        run.write(line("user", "one"))
+        run.done()
+        run.write(line("user", "SAID WHILE OFF"))
+        as_status(run, request, **env)
+        run.write(line("user", "SAID ONCE IT WAS ON"))
+        run.done()
+        run.to_end()
+        texts = json.dumps([e["text"] for e in desk.entries(run.run_id)])
+        check("%s keeps the rest of the run here as well" % label,
+              "SAID" not in texts and desk.numbers() == [1] and reports(desk, run)[-1:] == [{"status": "incomplete"}],
+              (texts, desk.numbers(), reports(desk, run)))
+    # once a command of the session finds the switch off, nothing more of the session's record is sent
+    # by any run of it, even what is said once the switch is on again (B OFF S W ON B)
+    for label in ("a status", "a hand-back with no session record"):
+        desk = Desk()
+        run = Run(desk)
+        answer = run.call("start", {"definition": FIX["definitions"]["build"], "context": dict(FIX["context"], cwd=run.repo, item="I456")})
+        other = answer["runId"]
+        run.write(line("user", "one"))
+        step = answer["step"]
+        answer = run.call("done", {"item": "I456", "stepId": step["id"], "attempt": step["attempt"],
+                                   "output": canned(step["contract"], run.repo)}, after=61)
+        if label == "a status":
+            as_status(run, {"item": "I123"})
+        else:
+            run.world.env["DEVSTRIDE_WORKFLOW_CONVERSATION"] = "0"
+            session = run.world.env.pop("CLAUDE_CODE_SESSION_ID")
+            run.call("hand-back", {"item": "I123", "stepId": run.answer["step"]["id"], "attempt": run.answer["step"]["attempt"],
+                                   "reason": "the session ended with the step open"})
+            run.world.env.pop("DEVSTRIDE_WORKFLOW_CONVERSATION")
+            run.world.env["CLAUDE_CODE_SESSION_ID"] = session
+        run.write(line("user", "SAID ONCE IT WAS ON AGAIN"))
+        while answer["action"] == "run":
+            step = answer["step"]
+            answer = run.call("done", {"item": "I456", "stepId": step["id"], "attempt": step["attempt"],
+                                       "output": canned(step["contract"], run.repo)}, after=61)
+        told = [report.get("conversation") for report in desk.tracker.deliveries.get(other, [])]
+        check("once %s of another run of the session finds the switch off, nothing more of the session is sent, even once it is on again" % label,
+              [e["text"] for e in desk.entries(other)] == ["one"] and told[-1:] == [{"status": "incomplete"}],
+              (desk.entries(other), told))
+    # the switch turned off during an upload, between two batches: the check before the next batch
+    # stops the session and keeps the run here for good, so nothing more goes once it is on again
+    desk = Desk()
+    run = Run(desk)
+    desk.down = True
+    run.write(line("user", "queued first"))
+    run.done()
+    desk.down = False
+    run.write(line("user", "QUEUED SECOND"))
+    real_call = desk.call
+
+    def off_after_first(tool, arguments):
+        answer = real_call(tool, arguments)
+        if tool == RUNNER.CONVERSATION_TOOL and arguments["batch"] == 1:
+            run.world.env["DEVSTRIDE_WORKFLOW_CONVERSATION"] = "0"
+        return answer
+    desk.call = off_after_first
+    run.done(after=61)
+    desk.call = real_call
+    run.world.env.pop("DEVSTRIDE_WORKFLOW_CONVERSATION")
+    run.write(line("user", "SAID ONCE IT WAS ON AGAIN"))
+    run.to_end()
+    check("the switch turned off between two batches of an upload stops the session there: nothing more goes once it is on again",
+          [e["text"] for e in desk.entries(run.run_id)] == ["queued first"] and desk.numbers().count(2) == 0
+          and os.path.isfile(marker(run)) and RUNNER.session_stopped(run.folder(), SID)
+          and reports(desk, run)[-1:] == [{"status": "incomplete"}], (desk.entries(run.run_id), desk.numbers(), reports(desk, run)))
+    # a switch found off in one session and repository never touches another session's conversation
+    desk = Desk()
+    other = Run(desk, session=SID2, runner="s2")
+    other.write(line("user", "other one"))
+    other.done()
+    other.write(line("user", "other said before the first session's status"))
+    run = Run(desk, cache=other.cache, claude=other.claude, clock=other.clock)
+    as_status(run, {"item": "I123"})
+    other.write(line("user", "other said after it"))
+    other.to_end()
+    check("a switch found off by a command of one session and repository leaves another session's conversation whole",
+          [e["text"] for e in desk.entries(other.run_id)] == ["other one", "other said before the first session's status", "other said after it"]
+          and reports(desk, other)[-1:] == [{"status": "complete"}] and not RUNNER.session_stopped(other.folder(), SID2),
+          (desk.entries(other.run_id), reports(desk, other)))
+
+    def take_up(run, request):
+        """A new session, its switch on, takes the run up (resume): from here on the run is that session's."""
+        run.world, run.runner = world_for(run.desk, run.cache, run.claude, session=SID2), "s2"
+        run.path = os.path.join(record_folder(run.claude, run.repo), SID2 + ".jsonl")
+        run.write(line("user", "said in the new session before it took the run up"))
+        run.answer = run.call("resume", dict(request, cwd=run.repo), after=61)
+    # a run taken up by a new session after its old session stopped with a batch still queued: that
+    # batch is never sent, and what the new session says goes, in order, where the batch would have
+    for label, stop_first in (("its old session stopped by another run's command", True), ("its old session stopped once it was taken up", False)):
+        desk = Desk()
+        run = Run(desk)
+        run.write(line("user", "one"))
+        run.done()
+        desk.down = True
+        run.write(line("user", "SAID IN THE OLD SESSION"))
+        run.done()
+        old = run.world
+        if not stop_first:
+            take_up(run, {"item": "I123"})
+            run.write(line("user", "said in the new session"))
+            run.done(after=61)
+        desk.down = False
+        old.env["DEVSTRIDE_WORKFLOW_CONVERSATION"] = "0"
+        RUNNER.run_command("start", {"definition": FIX["definitions"]["build"], "context": dict(FIX["context"], cwd=run.repo, item="I456"),
+                                     "session": "s1", "now": "2026-03-04T01:00:00.000Z"}, old)
+        if stop_first:
+            take_up(run, {"item": "I123"})
+            run.write(line("user", "said in the new session"))
+            run.done(after=61)
+        run.write(line("user", "said in the new session again"))
+        run.done(after=61)
+        run.to_end()
+        check("a run taken up by a new session, %s with a batch queued, sends none of that batch and all the new session says"
+              % label, [e["text"] for e in desk.entries(run.run_id)] == ["one", "said in the new session", "said in the new session again"]
+              and reports(desk, run)[-1:] == [{"status": "incomplete"}], (desk.entries(run.run_id), desk.numbers(), reports(desk, run)))
+    # a run handed back with no session record and taken up by a new session: what its old session
+    # said after the run last read it is never read, so the run is told incomplete; with nothing said, complete
+    for said in ("SAID FOR THE STEP IN THE OLD SESSION", None):
+        desk = Desk()
+        run = Run(desk)
+        run.write(line("user", "one"))
+        run.done()
+        if said:
+            run.write(line("user", said))
+        session = run.world.env.pop("CLAUDE_CODE_SESSION_ID")
+        run.call("hand-back", {"item": "I123", "stepId": run.answer["step"]["id"], "attempt": run.answer["step"]["attempt"],
+                               "reason": "the session ended with the step open"})
+        run.world.env["CLAUDE_CODE_SESSION_ID"] = session
+        take_up(run, {"runId": run.run_id})
+        run.write(line("user", "said in the new session"))
+        run.to_end()
+        check("a run taken up by a new session %s" % ("after its old session said more is told incomplete, never complete" if said
+                                                      else "with nothing left unread in its old session is complete"),
+              [e["text"] for e in desk.entries(run.run_id)] == ["one", "said in the new session"]
+              and reports(desk, run)[-1:] == [{"status": "incomplete" if said else "complete"}], (desk.entries(run.run_id), reports(desk, run)))
+    # an ended run's queue waits while its own checkout's switch is off, though another checkout of the
+    # same repository sends what ended runs left behind; once it is on again, it goes
+    desk = Desk()
+    main = new_repo()
+    git(main, "remote", "add", "origin", "https://example.com/acme/app.git")
+    beside = os.path.join(fresh("checkout"), "beside")
+    git(main, "worktree", "add", "-q", "-b", "beside", beside)
+    run = Run(desk, repo=beside)
+    run.write(line("user", "one"))
+    run.done()
+    desk.down = True
+    run.write(line("user", "QUEUED IN THE OTHER CHECKOUT"))
+    run.to_end()
+    desk.down = False
+    config = os.path.join(beside, ".claude", "ds-config.json")
+    os.makedirs(os.path.dirname(config))
+    with open(config, "w") as out:
+        json.dump({"workflows": {"conversation": False}}, out)
+    other = Run(desk, session=SID2, runner="s2", cache=run.cache, repo=main, claude=run.claude, clock=run.clock + 120)
+    other.done(after=61)
+    other.done(after=61)
+    held = [e["text"] for e in desk.entries(run.run_id)]
+    os.unlink(config)
+    other.done(after=61)
+    check("an ended run's queue is never sent from another checkout while its own checkout's switch is off, and goes once it is on",
+          held == ["one"] and [e["text"] for e in desk.entries(run.run_id)] == ["one", "QUEUED IN THE OTHER CHECKOUT"],
+          (held, desk.entries(run.run_id)))
+    # a run kept here whose queue could not be removed: no other run ever sends what it held
+    desk = Desk()
+    run = Run(desk)
+    desk.down = True
+    run.write(line("user", "QUEUED BEFORE THE SWITCH"))
+    run.done()
+    queue = os.path.join(run.folder(), run.run_id + RUNNER.CONVERSATION_SUFFIX)
+    real_unlink = os.unlink
+
+    def stuck(path, *args, **kwargs):
+        if path == queue:
+            raise OSError("a read-only file")
+        return real_unlink(path, *args, **kwargs)
+    os.unlink = stuck
+    try:
+        as_status(run, {"item": "I123"})
+    finally:
+        os.unlink = real_unlink
+    desk.down, tried = False, len(desk.sent)
+    replaced = run.run_id
+    run.answer = run.call("start", {"definition": FIX["definitions"]["build"], "context": dict(FIX["context"], cwd=run.repo),
+                                    "replace": True}, after=61)
+    run.done(after=61)
+    check("a run kept on this machine whose queue was left behind, ended by a new start, is never sent by a later run, and its queue goes",
+          run.answer["runId"] != replaced and desk.entries(replaced) == [] and not os.path.exists(queue)
+          and replaced not in [arguments["runId"] for arguments in desk.sent[tried:]], (desk.entries(replaced), os.path.exists(queue)))
+    # a status of a run that had ended stops its session too: what it queued is never sent
+    desk = Desk()
+    first = Run(desk)
+    desk.down = True
+    first.write(line("user", "SAID BEFORE THE END"))
+    first.to_end()
+    seen = as_status(first, {"item": "I123"})["conversation"]
+    desk.down = False
+    later = Run(desk, cache=first.cache, repo=first.repo, claude=first.claude, clock=first.clock + 120)
+    later.done(after=61)
+    later.done(after=61)
+    check("a status with the switch off of a run that had ended marks no run, yet what it queued is never sent, nor told complete",
+          seen["status"] == "local-off" and not os.path.exists(marker(first)) and first.box(first.run_id) is None
+          and desk.entries(first.run_id) == [] and {"status": "complete"} not in reports(desk, first),
+          (seen, desk.entries(first.run_id), reports(desk, first)))
+    # the switch set off after DevStride took part of the conversation: incomplete, not "none sent"
+    desk = Desk()
+    run = Run(desk)
+    run.write(line("user", "one"))
+    run.done()
+    run.world.env["DEVSTRIDE_WORKFLOW_CONVERSATION"] = "0"
+    run.write(line("user", "two"))
+    run.done()
+    check("a conversation kept on this machine alone after DevStride took part of it is told incomplete, and status still says local-off",
+          desk.numbers() == [1] and reports(desk, run) == [{"status": "queued"}, {"status": "incomplete"}]
+          and run.call("status", {"item": "I123"})["conversation"]["status"] == "local-off", (desk.numbers(), reports(desk, run)))
+    # keeping stopped after the run was told more is to come: incomplete, never left arriving
+    desk = Desk()
+    run = Run(desk)
+    run.write(line("user", "one"))
+    run.done()
+    desk.keep = False
+    run.write(line("user", "two"))
+    run.done()
+    run.to_end()
+    check("a run told its conversation was arriving whose keeping stopped since is told incomplete, and status says not-kept",
+          reports(desk, run)[:1] == [{"status": "queued"}] and reports(desk, run)[-1:] == [{"status": "incomplete"}]
+          and run.call("status", {"item": "I123"})["conversation"]["status"] == "not-kept", reports(desk, run))
+    # keeping stopped after DevStride took part of it, with no report yet: incomplete, never nothing
+    desk = Desk()
+    real_call = desk.call
+
+    def no_reports(tool, arguments):
+        if tool == SC.DELIVERY_TOOL:
+            raise SC.Refused("unreachable")
+        return real_call(tool, arguments)
+    desk.call = no_reports
+    run = Run(desk)
+    run.write(line("user", "one"))
+    run.done()
+    desk.call, desk.keep = real_call, False
+    run.write(line("user", "two"))
+    run.done(after=61)
+    run.to_end()
+    check("a run whose keeping stopped after DevStride took part of it, before any report went, is told incomplete",
+          desk.numbers() == [1] and reports(desk, run)[-1:] == [{"status": "incomplete"}], (desk.numbers(), reports(desk, run)))
+    # keeping stopped, then started again: nothing more of the run is sent, and it applies from the next run
+    desk = Desk()
+    run = Run(desk)
+    run.write(line("user", "one"))
+    run.done()
+    desk.keep = False
+    run.write(line("user", "SAID WHILE NOT KEPT"))
+    run.done()
+    desk.keep = True
+    run.write(line("user", "SAID ONCE KEPT AGAIN"))
+    run.done()
+    run.to_end()
+    check("a run whose keeping stopped and started again sends nothing more of its conversation, and is told incomplete, never complete",
+          [e["text"] for e in desk.entries(run.run_id)] == ["one"] and reports(desk, run)[-1:] == [{"status": "incomplete"}]
+          and {"status": "complete"} not in reports(desk, run) and run.call("status", {"item": "I123"})["conversation"]["status"] == "not-kept",
+          (desk.entries(run.run_id), reports(desk, run)))
+    following = Run(desk, cache=run.cache, repo=run.repo, claude=run.claude, clock=run.clock + 120)
+    following.write(line("user", "said in the next run"))
+    following.to_end()
+    check("... and the next run's conversation is sent", [e["text"] for e in desk.entries(following.run_id)] == ["said in the next run"],
+          desk.entries(following.run_id))
+    # ... the same when a batch waiting on this machine was dropped as keeping stopped, and nothing more was said
+    desk = Desk()
+    run = Run(desk)
+    run.write(line("user", "one"))
+    run.done()
+    desk.down = True
+    run.write(line("user", "DROPPED AS KEEPING STOPPED"))
+    run.done()
+    desk.down, desk.keep = False, False
+    run.done(after=61)
+    desk.keep = True
+    run.done(after=61)
+    run.to_end()
+    check("a run whose waiting batch was dropped as keeping stopped, kept again later, is told incomplete, never complete",
+          [e["text"] for e in desk.entries(run.run_id)] == ["one"] and reports(desk, run)[-1:] == [{"status": "incomplete"}]
+          and {"status": "complete"} not in reports(desk, run), (desk.entries(run.run_id), reports(desk, run)))
+    # the record out of reach for a command, then back: what was said meanwhile is never read, and the run is not whole
+    for label, away in (("gone for one command", "gone"), ("replaced by a shorter one", "shorter")):
+        desk = Desk()
+        run = Run(desk)
+        run.write(line("user", "one"))
+        run.done()
+        if away == "gone":
+            os.rename(run.path, run.path + ".away")
+            run.done()
+            with open(run.path + ".away", "a") as out:
+                out.write(line("user", "SAID WHILE IT WAS AWAY"))
+            os.rename(run.path + ".away", run.path)
+        else:
+            with open(run.path, "w") as out:
+                out.write(line("user", "SAID IN THE NEW RECORD"))
+        run.done()
+        run.to_end()
+        check("a run whose record was %s ends incomplete, never complete" % label,
+              reports(desk, run)[-1:] == [{"status": "incomplete"}] and {"status": "complete"} not in reports(desk, run)
+              and run.call("status", {"item": "I123"})["conversation"]["status"] == "incomplete", (desk.numbers(), reports(desk, run)))
+    # ... and what is said in the shorter record from then on is read: its new start is where the run took it over
+    desk = Desk()
+    run = Run(desk, before=("x" * 3000,))
+    run.write(line("user", "one"))
+    run.done()
+    with open(run.path, "w") as out:
+        out.write(line("user", "the new record"))
+    run.done()
+    run.write(line("user", "SAID IN THE NEW RECORD LATER"))
+    run.done()
+    texts = [e["text"] for e in desk.entries(run.run_id)]
+    check("a run whose record was replaced by a shorter one reads on from its new start, never past what is said there",
+          texts == ["one", "SAID IN THE NEW RECORD LATER"], texts)
+    # a place given up unread in the same session: the owner file gone, or the record not placed for a command
+    for label in ("whose owner file went while it was open", "whose record could not be placed for one command"):
+        desk = Desk()
+        run = Run(desk)
+        run.write(line("user", "one"))
+        run.done()
+        run.write(line("user", "AN UNREAD PROMPT"))
+        if "owner" in label:
+            os.unlink(os.path.join(run.folder(), RUNNER.owner_name(SID)))
+            run.done()
+        else:
+            RUNNER.conversation_reader = broken
+            try:
+                run.done()
+            finally:
+                RUNNER.conversation_reader = real
+        run.to_end()
+        check("a run %s ends incomplete, never complete" % label,
+              reports(desk, run)[-1:] == [{"status": "incomplete"}] and {"status": "complete"} not in reports(desk, run)
+              and "AN UNREAD PROMPT" not in json.dumps(desk.entries(run.run_id)), (desk.numbers(), reports(desk, run)))
+    # a finished run's own command with the switch off stops its session: what it queued is never sent
+    desk = Desk()
+    run = Run(desk)
+    desk.down = True
+    run.write(line("user", "SAID BEFORE THE END"))
+    run.to_end()
+    desk.down = False
+    run.world.env["DEVSTRIDE_WORKFLOW_CONVERSATION"] = "0"
+    run.call("next", {"item": "I123"}, after=120)
+    held = desk.entries(run.run_id)
+    run.world.env["DEVSTRIDE_WORKFLOW_CONVERSATION"] = "1"
+    run.call("next", {"item": "I123"}, after=120)
+    check("a finished run's own command with the machine's switch off sends nothing it queued, then or once the switch is on",
+          held == [] and desk.entries(run.run_id) == [] and run.box() is None
+          and {"status": "complete"} not in reports(desk, run), (held, desk.entries(run.run_id), reports(desk, run)))
+    # a run kept here, idle for a week, then resumed: the cleanup leaves its mark while the run is left
+    desk = Desk()
+    run = Run(desk)
+    run.write(line("user", "one"))
+    run.done()
+    as_status(run, {"item": "I123"})
+    run.write(line("user", "SAID WHILE OFF"))
+    week = time.time() - 8 * 24 * 3600
+    for name in os.listdir(run.folder()):
+        os.utime(os.path.join(run.folder(), name), (week, week))
+    run.answer = run.call("resume", {"item": "I123"}, after=61)
+    run.write(line("user", "SAID AFTER THE RESUME"))
+    run.to_end()
+    texts = json.dumps([e["text"] for e in desk.entries(run.run_id)])
+    check("a run kept here, idle for a week and then resumed under its own id, keeps its mark through the cleanup and sends nothing more",
+          os.path.isfile(marker(run)) and "SAID" not in texts and desk.numbers() == [1] and reports(desk, run)[-1:] == [{"status": "incomplete"}],
+          (os.path.exists(marker(run)), texts, desk.numbers(), reports(desk, run)))
+    # a start that replaces an open run, and is the first command to find the switch set: the replaced run is kept here too
+    desk = Desk()
+    run = Run(desk)
+    desk.down = True
+    run.write(line("user", "QUEUED BEFORE THE SWITCH"))
+    run.done()
+    replaced, queue, tried = run.run_id, os.path.join(run.folder(), run.run_id + RUNNER.CONVERSATION_SUFFIX), len(desk.sent)
+    run.world.env["DEVSTRIDE_WORKFLOW_CONVERSATION"] = "0"
+    run.answer = run.call("start", {"definition": FIX["definitions"]["build"], "context": dict(FIX["context"], cwd=run.repo),
+                                    "replace": True}, after=61)
+    marked = os.path.isfile(os.path.join(run.folder(), replaced + RUNNER.LOCAL_SUFFIX))
+    run.world.env["DEVSTRIDE_WORKFLOW_CONVERSATION"] = "1"
+    desk.down, run.run_id = False, run.answer["runId"]
+    run.to_end()
+    Run(desk, cache=run.cache, repo=run.repo, claude=run.claude, clock=run.clock + 120).done(after=61)
+    check("a start that replaces an open run, the first command to find the switch set, keeps the replaced run's conversation here: its queue is never sent",
+          marked and desk.entries(replaced) == [] and not os.path.exists(queue)
+          and replaced not in [arguments["runId"] for arguments in desk.sent[tried:]], (marked, desk.entries(replaced), os.path.exists(queue)))
+    # DevStride's answer that it keeps no conversation, heard by a command with no session record (a launcher's hand-back)
+    desk = Desk()
+    run = Run(desk)
+    run.write(line("user", "one"))
+    run.done()
+    desk.keep = False
+    run.write(line("user", "SAID AFTER KEEPING STOPPED"))
+    session = run.world.env.pop("CLAUDE_CODE_SESSION_ID")
+    run.call("hand-back", {"item": "I123", "stepId": run.answer["step"]["id"], "attempt": run.answer["step"]["attempt"],
+                           "reason": "the session ended with the step open"})
+    run.world.env["CLAUDE_CODE_SESSION_ID"] = session
+    stopped = run.state()["conversation"].get("stopped")
+    desk.keep = True
+    run.answer = run.call("resume", {"item": "I123", "answer": "carry on"}, after=61)
+    run.write(line("user", "SAID ONCE KEPT AGAIN"))
+    run.to_end()
+    check("an answer that the conversation is not kept, heard by a command with no session record, stops the run's conversation for good",
+          stopped == "not-kept" and [e["text"] for e in desk.entries(run.run_id)] == ["one"]
+          and reports(desk, run)[-1:] == [{"status": "incomplete"}], (stopped, desk.entries(run.run_id), reports(desk, run)))
+    # ... and heard while another run sends an ended run's history: that run's waiting conversation goes unsent
+    desk = Desk()
+    early = Run(desk)
+    real_call = desk.call
+
+    def no_history(tool, arguments):
+        if tool == SC.RECORD_TOOL:
+            raise SC.Refused("unreachable")
+        return real_call(tool, arguments)
+    desk.call, desk.down = no_history, True
+    early.write(line("user", "QUEUED BY A RUN WHOSE HISTORY WAITS"))
+    early.to_end()
+    desk.call, desk.keep = real_call, False
+    later = Run(desk, cache=early.cache, repo=early.repo, claude=early.claude, clock=early.clock + 120)
+    desk.down, desk.keep = False, True
+    later.done(after=61)
+    check("an ended run whose history's answer says its conversation is not kept never sends what it queued, once keeping is back",
+          desk.entries(early.run_id) == [] and early.box(early.run_id) is None and desk.tracker.events(early.run_id),
+          (desk.entries(early.run_id), early.pending(early.run_id)))
+    # one run whose conversation is not kept for good never strands what ended runs left behind
+    desk = Desk()
+    ended = Run(desk)
+    desk.down = True
+    ended.write(line("user", "queued by the ended run"))
+    ended.to_end()
+    desk.keep = False
+    stopped = Run(desk, cache=ended.cache, repo=ended.repo, claude=ended.claude, clock=ended.clock + 120)
+    desk.down, desk.keep = False, True
+    stopped.write(line("user", "SAID IN THE RUN THAT IS NOT KEPT"))
+    stopped.done(after=61)
+    check("a run whose conversation is not kept for good still sends what ended runs left behind, once DevStride keeps conversations again",
+          stopped.state()["conversation"]["stopped"] == "not-kept" and [e["text"] for e in desk.entries(ended.run_id)] == ["queued by the ended run"]
+          and ended.box(ended.run_id) is None and desk.entries(stopped.run_id) == [],
+          (stopped.state()["conversation"].get("stopped"), desk.entries(ended.run_id), desk.entries(stopped.run_id)))
+
+    # the conversation's delivery status, on this machine and as DevStride is told
+    desk = Desk()
+    run = Run(desk)
+    run.write(line("user", "one"))
+    run.done()
+    check("a run whose conversation is going is queued: more is to come",
+          reports(desk, run) == [{"status": "queued"}] and run.call("status", {"item": "I123"})["conversation"] == {"status": "queued", "waiting": 0},
+          reports(desk, run))
+    desk.down = True
+    run.write(line("user", "two"))
+    run.done(after=61)
+    waiting = run.call("status", {"item": "I123"})["conversation"]
+    desk.down = False
+    run.done(after=61)
+    run.to_end()
+    check("batches that wait are counted on the machine, and a run that ended with all of it sent is complete",
+          waiting == {"status": "queued", "waiting": 1} and run.answer["action"] == "finished" and run.box() is None
+          and reports(desk, run) == [{"status": "queued"}, {"status": "complete"}]
+          and run.call("status", {"item": "I123"})["conversation"] == {"status": "complete", "waiting": 0}, (waiting, reports(desk, run)))
+    desk = Desk()
+    run = Run(desk)
+    run.write(line("user", "one"))
+    run.done()
+    desk.script = [{"runId": run.run_id, "acceptedThrough": 1, "state": "cut"}]
+    run.write(line("user", "two"))
+    run.done()
+    check("a conversation DevStride cut at its size limit is incomplete, on the machine and as DevStride is told",
+          run.state()["conversation"]["stopped"] == "cut" and reports(desk, run) == [{"status": "queued"}, {"status": "incomplete"}]
+          and run.call("status", {"item": "I123"})["conversation"] == {"status": "incomplete", "waiting": 0}, reports(desk, run))
+    desk = Desk()
+    first = Run(desk)
+    desk.down = True
+    first.write(line("user", "said before the end"))
+    first.to_end()
+    desk.down = False
+    later = Run(desk, cache=first.cache, repo=first.repo, claude=first.claude, clock=first.clock + 120)
+    later.done(after=61)
+    later.done(after=61)
+    check("a run that ended with part of its conversation unsent is told complete once a later run has sent the rest",
+          first.box(first.run_id) is None and reports(desk, first)[-1:] == [{"status": "complete"}], reports(desk, first))
+
+    # a run whose conversation outgrew this machine's file stays incomplete, whoever sends what it held
+    limit = RUNNER.CONVERSATION_OUTBOX_MAX
+    desk = Desk()
+    big = Run(desk)
+    desk.down = True
+    try:
+        RUNNER.CONVERSATION_OUTBOX_MAX = 600
+        big.write(line("user", "small"))
+        big.done()
+        queued = big.pending()
+        big.write("".join(line("user", "a long request " * 20) for _ in range(6)))
+        big.done()
+    finally:
+        RUNNER.CONVERSATION_OUTBOX_MAX = limit
+    check("a conversation that outgrew its file on this machine is marked so, and keeps what it holds",
+          queued == [1] and big.state()["conversation"]["stopped"] == "outbox-full" and big.pending() == [1],
+          (queued, big.pending(), big.state()["conversation"]))
+    big.to_end()
+    held = big.pending()
+    desk.down = False
+    after = Run(desk, cache=big.cache, repo=big.repo, claude=big.claude, clock=big.clock + 120)
+    after.done(after=61)
+    after.done(after=61)
+    after.done(after=61)
+    check("... a later run sends what it held, and it is told incomplete, never complete",
+          held == [1] and [e["text"] for e in desk.entries(big.run_id)] == ["small"] and big.box(big.run_id) is None
+          and reports(desk, big)[-1:] == [{"status": "incomplete"}] and {"status": "complete"} not in reports(desk, big),
+          (held, desk.entries(big.run_id), reports(desk, big)))
+
+    # the local switch also holds back what ended runs queued before it was set
+    desk = Desk()
+    queued = Run(desk)
+    desk.down = True
+    queued.write(line("user", "queued before the switch"))
+    queued.to_end()
+    desk.down = False
+    tried = len(desk.sent)
+    quiet = Run(desk, cache=queued.cache, repo=queued.repo, claude=queued.claude, clock=queued.clock + 120,
+                extra={"DEVSTRIDE_WORKFLOW_CONVERSATION": "0"})
+    quiet.done(after=61)
+    quiet.done(after=61)
+    check("with the machine's switch off, an ended run's queued conversation of the session is not sent either, and goes",
+          len(desk.sent) == tried and desk.held.get(queued.run_id) is None and queued.box(queued.run_id) is None,
+          desk.numbers())
+    # batches plugin 7.8.0 queued name no session: whose they are cannot be told, so they stay on
+    # this machine, even while the run's own session's conversation is still on
+    def untag(run, run_id):
+        path = os.path.join(run.folder(), run_id + RUNNER.CONVERSATION_SUFFIX)
+        with open(path) as handle:
+            box = json.load(handle)
+        for batch in box["batches"]:
+            batch.pop("session", None)
+        with open(path, "w") as out:
+            json.dump(box, out)
+    desk = Desk()
+    run = Run(desk)
+    run.write(line("user", "one"))
+    run.done()
+    desk.down = True
+    run.write(line("user", "QUEUED BY AN OLDER RUNNER"))
+    run.done()
+    untag(run, run.run_id)
+    desk.down = False
+    run.done(after=3600)
+    run.write(line("user", "three"))
+    run.done()
+    run.to_end()
+    check("a batch an older runner queued with no session is never sent, even with its session's conversation on, and the run is told incomplete",
+          [e["text"] for e in desk.entries(run.run_id)] == ["one", "three"] and run.box() is None
+          and reports(desk, run)[-1:] == [{"status": "incomplete"}], (desk.entries(run.run_id), reports(desk, run)))
+    desk = Desk()
+    first = Run(desk)
+    desk.down = True
+    first.write(line("user", "QUEUED BY AN OLDER RUNNER, ITS RUN'S STATE GONE"))
+    first.to_end()
+    untag(first, first.run_id)
+    desk.down = False
+    later = Run(desk, cache=first.cache, repo=first.repo, claude=first.claude, clock=first.clock + 120)  # its state takes first's place
+    later.done(after=61)
+    later.done(after=61)
+    check("... nor when a later run sends what an ended run left, its state gone: the run is told incomplete",
+          desk.entries(first.run_id) == [] and first.box(first.run_id) is None and reports(desk, first)[-1:] == [{"status": "incomplete"}],
+          (desk.entries(first.run_id), reports(desk, first)))
+    # a stopped session's batch DevStride stored though its answer was lost: the next session's batch
+    # never takes its number, so it is never answered as held and dropped unsent
+    desk = Desk()
+    run = Run(desk)
+    run.write(line("user", "one"))
+    run.done()
+    real_call = desk.call
+
+    def stored_then_lost(tool, arguments):
+        answer = real_call(tool, arguments)
+        if tool == RUNNER.CONVERSATION_TOOL and arguments["batch"] == 2:
+            raise SC.Refused("the answer was lost on its way back")
+        return answer
+    desk.call = stored_then_lost
+    run.write(line("user", "SAID IN THE OLD SESSION"))
+    run.done()
+    desk.call = real_call
+    old = run.world
+    old.env["DEVSTRIDE_WORKFLOW_CONVERSATION"] = "0"
+    RUNNER.run_command("start", {"definition": FIX["definitions"]["build"], "context": dict(FIX["context"], cwd=run.repo, item="I456"),
+                                 "session": "s1", "now": "2026-03-04T01:00:00.000Z"}, old)
+    take_up(run, {"item": "I123"})
+    run.write(line("user", "said in the new session"))
+    run.done(after=61)
+    run.to_end()
+    check("a stopped session's batch DevStride took though its answer was lost never lends its number: what the new session says still goes",
+          [e["text"] for e in desk.entries(run.run_id)] == ["one", "SAID IN THE OLD SESSION", "said in the new session"]
+          and run.box() is None, (desk.entries(run.run_id), desk.numbers()))
+    # an ended run's queue is never sent from another checkout while history is off in its own
+    desk = Desk()
+    main = new_repo()
+    git(main, "remote", "add", "origin", "https://example.com/acme/app.git")
+    beside = os.path.join(fresh("checkout"), "beside")
+    git(main, "worktree", "add", "-q", "-b", "beside", beside)
+    run = Run(desk, repo=beside)
+    run.write(line("user", "one"))
+    run.done()
+    desk.down = True
+    run.write(line("user", "QUEUED WHERE HISTORY IS NOW OFF"))
+    run.to_end()
+    desk.down = False
+    config = os.path.join(beside, ".claude", "ds-config.json")
+    os.makedirs(os.path.dirname(config))
+    with open(config, "w") as out:
+        json.dump({"workflows": None}, out)
+    other = Run(desk, session=SID2, runner="s2", cache=run.cache, repo=main, claude=run.claude, clock=run.clock + 120)
+    other.done(after=61)
+    other.done(after=61)
+    check("an ended run's queue is never sent from another checkout while history is switched off in its own",
+          [e["text"] for e in desk.entries(run.run_id)] == ["one"] and run.pending() != [], (desk.entries(run.run_id), run.pending()))
+    # a run DevStride hands out: its status is a command of the session too, read in the run's checkout
+    desk = Desk()
+    repo = with_config({"workflows": {"conversation": False}})
+    world = world_for(desk, fresh("cache"), fresh("claude"))
+    folder = RUNNER.state_dir(world, create=True)
+    path = os.path.join(folder, ".engine.s1.I123.json")
+    with open(os.open(path, os.O_WRONLY | os.O_CREAT, 0o600), "w") as out:
+        json.dump({"engine": "devstride", "runId": "run-handed-out", "workflowId": "build", "item": "I123", "sessionId": "s1",
+                   "cwd": repo, "hold": None, "pending": None, "startedAt": AT}, out)
+    answer = RUNNER.run_command("status", {"item": "I123", "session": "s1"}, world)
+    check("a named status of a run DevStride hands out, with the switch off in that run's checkout, stops the session",
+          answer.get("engine") == "devstride" and RUNNER.session_stopped(folder, SID), answer)
+    # ... and so are its start and its resume, which return what DevStride answers
+    class HandsOut:
+        class Refused(Exception):
+            pass
+
+        class Absent(Exception):
+            pass
+
+        class Unavailable(Exception):
+            pass
+
+        @staticmethod
+        def call_tool(tool, arguments, key, timeout=None, attempts=None):
+            return {"outcome": "ok", "engine": "devstride", "runId": "run-handed-out",
+                    "action": {"action": "run", "step": {"id": "s", "contract": "c"}}}
+    for command in ("start", "resume"):
+        world = world_for(Desk(), fresh("cache"), fresh("claude"))
+        world.key = lambda cwd: (HandsOut, {"DEVSTRIDE_ORG_ID": "org"})
+        folder = RUNNER.state_dir(world, create=True)
+        if command == "resume":
+            with open(os.open(os.path.join(folder, ".engine.s1.I123.json"), os.O_WRONLY | os.O_CREAT, 0o600), "w") as out:
+                json.dump({"engine": "devstride", "runId": "run-handed-out", "workflowId": "build", "item": "I123",
+                           "sessionId": "s1", "cwd": repo, "hold": None, "pending": None, "startedAt": AT}, out)
+            request = {"item": "I123", "session": "s1", "cwd": repo}
+        else:
+            request = {"definition": FIX["definitions"]["build"], "context": dict(FIX["context"], cwd=repo, item="I123"), "session": "s1"}
+        answer = RUNNER.run_command(command, request, world)
+        check("a %s of a run DevStride hands out, with the switch off in that run's checkout, stops the session" % command,
+              answer.get("engine") == "devstride" and RUNNER.session_stopped(folder, SID), answer)
+    # a stop seen again after a week is kept a week from then
+    world = world_for(Desk(), fresh("cache"), fresh("claude"), extra={"DEVSTRIDE_WORKFLOW_CONVERSATION": "0"})
+    folder = RUNNER.state_dir(world, create=True)
+    RUNNER.see_switch(world, folder, None, folder)
+    stop = os.path.join(folder, RUNNER.stop_name(SID))
+    then = time.time() - 8 * 24 * 3600
+    os.utime(stop, (then, then))
+    RUNNER.see_switch(world, folder, None, folder)
+    RUNNER.prune(folder, world)
+    check("a session's stop seen again a week later is kept a week from then, never pruned by its first time", os.path.exists(stop))
     desk = Desk()
     run = Run(desk, session=None)
     run.write(line("user", "x"))
@@ -661,4 +1536,73 @@ n="$(printf '%s\n' "$out" | sed -n 's/^ran \([0-9]*\)$/\1/p')"
 if [ $rc -ne 0 ] || [ -z "$n" ]; then bad "conversation: a case failed or the cases did not finish (exit $rc)"
 elif [ "$n" -lt 35 ]; then bad "conversation: only $n cases ran, expected at least 35"
 else ok "(conversation: all $n cases passed)"; fi
+
+# The contract check itself, on a copy of the plugin whose runner is broken on purpose: a batch an
+# ended run left behind that goes unsent is a violation, never a replay; and a starting state that
+# cannot be set up fails the check at once, never leaves its workers waiting.
+cp -R "$ROOT" "$WORK/broken"
+BROKEN="$WORK/broken/skills/run-workflow/scripts/workflow.py"
+python3 - "$BROKEN" <<'PY'
+import sys
+text = open(sys.argv[1]).read()
+old = "    word, through, calls = deliver_conversation(world, folder, state, box, deadline, left[0])\n"
+assert text.count(old) == 1, "the runner's send of what ended runs left behind moved: update this test"
+open(sys.argv[1], "w").write(text.replace(old, '    word, through, calls = "local", 0, 0  # broken: never sent\n'))
+PY
+out="$(python3 -B "$WORK/broken/scripts/tests/workflow-conversation-invariant.py" --sequence "W D E U" 2>&1)"
+if printf '%s\n' "$out" | grep -q 'VIOLATION I6: ended run A1 queued batches'; then
+  ok "the contract check counts a queued batch that went unsent as a violation, not as sent"
+else bad "the contract check let a queued batch go unsent: $out"; fi
+python3 - "$BROKEN" <<'PY'
+import sys
+text = open(sys.argv[1]).read()
+old = '    return "complete" if whole else "incomplete"\n'
+assert text.count(old) == 1, "the runner's last word on a run's conversation moved: update this test"
+open(sys.argv[1], "w").write(text.replace(old, '    return "incomplete"  # broken: never complete\n'))
+PY
+out="$(python3 -B "$WORK/broken/scripts/tests/workflow-conversation-invariant.py" --sequence "E" 2>&1)"
+if printf '%s\n' "$out" | grep -q 'VIOLATION I6: ended run A1, never stopped, with all it held and queued accepted, was told incomplete'; then
+  ok "the contract check counts a whole run told incomplete as a violation"
+else bad "the contract check let a whole run be told incomplete: $out"; fi
+sed -i.bak 's/^CONVERSATION_SEND_MAX = 4 /CONVERSATION_SEND_MAX = 0 /' "$BROKEN"
+out="$(python3 - "$WORK/broken/scripts/tests/workflow-conversation-invariant.py" <<'PY'
+import subprocess, sys
+try:
+    done = subprocess.run([sys.executable, "-B", sys.argv[1], "--quick", "--jobs", "2"], capture_output=True, text=True, timeout=120)
+    print("exit %d: %s" % (done.returncode, done.stdout.strip()))
+except subprocess.TimeoutExpired:
+    print("still running after two minutes")
+PY
+)"
+if printf '%s\n' "$out" | grep -q '^exit 1: conversation invariant: the starting state could not be set up'; then
+  ok "the contract check fails at once when its starting run cannot send its first batch"
+else bad "the contract check did not fail at once on a starting state it cannot set up: $out"; fi
+# A run that held its record throughout and never saw the switch off: a prompt skipped before it was
+# queued is a violation, even when the run is then told incomplete.
+cp -R "$ROOT" "$WORK/skipped"
+python3 - "$WORK/skipped/skills/run-workflow/scripts/workflow.py" <<'PY'
+import sys
+text = open(sys.argv[1]).read()
+old = "            found += [conversation_entry(raw) for raw in reader.entries(lines)]\n"
+assert text.count(old) == 1, "the runner's read of a session's record moved: update this test"
+open(sys.argv[1], "w").write(text.replace(old, (
+    "            if talk.get(\"batch\") == 2:  # broken: what is said after the first upload is skipped, the run told incomplete\n"
+    "                talk[\"gap\"] = True\n"
+    "            else:\n    " + old)))
+PY
+out="$(python3 -B "$WORK/skipped/scripts/tests/workflow-conversation-invariant.py" --sequence "W E" 2>&1)"
+if printf '%s\n' "$out" | grep -q "VIOLATION I6: ended run A1 held its session's record throughout and never saw the switch off, yet its \['MK2-on'\] never reached DevStride" \
+    && printf '%s\n' "$out" | grep -q 'A1:queued/incomplete'; then
+  ok "the contract check counts a prompt skipped before it was queued as a violation, though the run was told incomplete"
+else bad "the contract check let a run that held its record throughout skip a prompt: $out"; fi
+
+# The privacy contract over every short sequence of the switch, status, the run's and another run's
+# commands, its end, a replacing start, DevStride's answers, the cache cleanup, a hand-back, a run of
+# another session, the switch turned off during an upload and the switch as the repository's config
+# (workflow-conversation-invariant.py; run it without --quick for the longer sequences).
+out="$(python3 -B "$ROOT/scripts/tests/workflow-conversation-invariant.py" --quick --jobs 4 2>&1)"; rc=$?
+printf '%s\n' "$out" | sed 's/^/  /'
+if [ $rc -eq 0 ] && printf '%s\n' "$out" | grep -q '^conversation invariant: 0 violating sequences'; then
+  ok "(conversation invariant: no sequence breaks the contract)"
+else bad "conversation invariant: a sequence breaks the contract, or the check did not finish (exit $rc)"; fi
 exit $FAIL

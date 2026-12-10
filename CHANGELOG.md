@@ -8,6 +8,104 @@ for what each version component means here and how a release is cut.
 
 ## [Unreleased]
 
+## [7.10.0] — 2026-12-10
+
+### Added
+
+- **Lost run history is a warning, not a silence.** When part of a run's history cannot reach
+  DevStride for good (DevStride holds all it keeps for one run, this machine's waiting file filled
+  up, DevStride is missing a part this machine no longer holds, or the waiting file could not be
+  written), the runner now keeps the reason and a count of the events it did not keep, tells
+  DevStride so the run's page shows a notice, and lists the run under `lost` in `status` with
+  `all` and `unsent`. `/devstride:doctor` reports each such run as a warning with what was lost
+  and what to do. Events dropped because the waiting file could not be written used to vanish
+  without a word; they are now counted and said once. The run itself is never stopped or slowed.
+- **Keep a run's conversation on your own machines while its steps still report.**
+  `"workflows": { "conversation": false }` in a repository's `.claude/ds-config.json`, or
+  `DEVSTRIDE_WORKFLOW_CONVERSATION=0` on a machine, switches off only the conversation upload;
+  step history and fetching your team's workflow carry on. The switch can only narrow what your
+  organization keeps, never widen it.
+- **A run's conversation has a visible delivery status.** `status` now says how far the
+  conversation got (`queued`, `complete`, `incomplete`, `local-off`, `not-kept`, `off` or
+  `unknown`) and how many batches still wait on the machine, and the runner tells DevStride, so
+  the run's page shows it too.
+
+### Fixed
+
+- **What a run lost reaches DevStride, and nothing it should not.** Once any step in a Claude Code
+  session finds the machine keeping the conversation to itself (`status` included, also when it
+  lists the session's runs, names a run DevStride hands out or history is off, a finished run's own command, a start that replaces a
+  run, a hand-back with no session record, or the check made before each batch of an upload),
+  nothing more of that session's conversation is sent, by any of its runs, even after the switch is
+  turned back on or a run is resumed a week later; a new session sends its conversation again once
+  the switch is on. A switch found off in one session never holds back another session's
+  conversation or marks it incomplete: a run taken up by a new session still sends all the new
+  session says, even when its old session stopped with part of the run waiting. Any part of a
+  conversation that an earlier plugin version queued and had not yet sent stays on the machine and
+  is never sent, and its run shows as incomplete. A finished run's
+  waiting conversation also stays on the machine while the switch, or history, is off in the
+  checkout it ran in, whichever checkout sends it. Once DevStride says it keeps no conversation for a run,
+  nothing more of that run is sent, whichever command hears it; that applies again from the next
+  run. A run whose conversation stopped being kept, stayed on the machine after part of it was
+  sent, or whose session record was out of reach, replaced or lost track of for a while, shows as
+  incomplete rather than complete, still arriving or none sent, as does a run taken up by a new
+  session after its old one said more, and a run whose record was replaced by a shorter one reads
+  on in the new one. A finished run's waiting conversation is tried for up to a week, not only a few
+  times, so a short outage no longer strands it. What a finished run lost is reported for up to a week however long DevStride
+  is out of reach, and no run (one DevStride does not hold or cannot take, or one whose own
+  conversation is not kept) keeps the other runs' reports or conversations waiting.
+
+### Cost
+
+<!-- scripts/measure-cost.sh --table --since 617d50e648 @ 38bda02f0c, method: tokens = ceil(utf8_bytes / 3); bytes as `wc -c` -->
+| File | bytes@617d50e648 | tokens@617d50e648 | bytes now | tokens now | Δ tokens | budget |
+|---|---:|---:|---:|---:|---:|---:|
+| skills/setup/SKILL.md | 32,096 | 10,699 | 32,096 | 10,699 | +0 | 10,700 |
+| skills/review/SKILL.md | 23,998 | 8,000 | 23,998 | 8,000 | +0 | 8,000 |
+| skills/doctor/SKILL.md | 23,989 | 7,997 | 23,989 | 7,997 | +0 | 8,000 |
+| skills/build-item/SKILL.md | 23,981 | 7,994 | 23,981 | 7,994 | +0 | 8,000 |
+| skills/rationalize-gantt/SKILL.md | 12,336 | 4,112 | 12,336 | 4,112 | +0 | 4,200 |
+| skills/release/SKILL.md | 11,972 | 3,991 | 11,972 | 3,991 | +0 | 4,000 |
+| skills/pr/SKILL.md | 11,547 | 3,849 | 11,547 | 3,849 | +0 | 3,853 |
+| skills/ultracode-build/SKILL.md | 10,997 | 3,666 | 10,997 | 3,666 | +0 | 3,668 |
+| skills/rebalance/SKILL.md | 8,617 | 2,873 | 8,617 | 2,873 | +0 | 2,873 |
+| skills/plan/SKILL.md | 8,464 | 2,822 | 8,464 | 2,822 | +0 | 2,822 |
+| skills/ci-audit/SKILL.md | 7,570 | 2,524 | 7,570 | 2,524 | +0 | 2,600 |
+| skills/create-defect/SKILL.md | 6,612 | 2,204 | 6,612 | 2,204 | +0 | 2,500 |
+| skills/create-story/SKILL.md | 6,283 | 2,095 | 6,283 | 2,095 | +0 | 2,108 |
+| skills/comprehend-plan/SKILL.md | 6,073 | 2,025 | 6,073 | 2,025 | +0 | 2,100 |
+| skills/insert-defect/SKILL.md | 5,565 | 1,855 | 5,565 | 1,855 | +0 | 1,869 |
+| skills/machine/SKILL.md | 4,959 | 1,653 | 4,959 | 1,653 | +0 | 1,653 |
+| skills/insert-story/SKILL.md | 4,891 | 1,631 | 4,891 | 1,631 | +0 | 1,643 |
+| skills/branch-hotfix/SKILL.md | 4,882 | 1,628 | 4,882 | 1,628 | +0 | 1,636 |
+| skills/branch-feature/SKILL.md | 4,413 | 1,471 | 4,413 | 1,471 | +0 | 1,471 |
+| skills/update/SKILL.md | 4,011 | 1,337 | 4,011 | 1,337 | +0 | 1,400 |
+| skills/local-checks/SKILL.md | 3,597 | 1,199 | 3,597 | 1,199 | +0 | 1,200 |
+| skills/pre-ship/SKILL.md | 3,594 | 1,198 | 3,594 | 1,198 | +0 | 1,200 |
+| skills/risk-check/SKILL.md | 3,590 | 1,197 | 3,590 | 1,197 | +0 | 1,200 |
+| skills/run-workflow/SKILL.md | 3,591 | 1,197 | 3,591 | 1,197 | +0 | 1,200 |
+| skills/hotfix-steps/SKILL.md | 3,585 | 1,195 | 3,585 | 1,195 | +0 | 1,200 |
+| skills/plan-steps/SKILL.md | 3,578 | 1,193 | 3,578 | 1,193 | +0 | 1,200 |
+| skills/merge-story/SKILL.md | 3,376 | 1,126 | 3,376 | 1,126 | +0 | 1,126 |
+| skills/release-steps/SKILL.md | 3,288 | 1,096 | 3,288 | 1,096 | +0 | 1,200 |
+| skills/capture-findings/SKILL.md | 3,236 | 1,079 | 3,236 | 1,079 | +0 | 1,100 |
+| skills/claim-story/SKILL.md | 3,163 | 1,055 | 3,163 | 1,055 | +0 | 1,055 |
+| skills/push/SKILL.md | 3,005 | 1,002 | 3,005 | 1,002 | +0 | 1,100 |
+| skills/review-story/SKILL.md | 3,006 | 1,002 | 3,006 | 1,002 | +0 | 1,007 |
+| skills/story-lifecycle/SKILL.md | 2,867 | 956 | 2,867 | 956 | +0 | 956 |
+| skills/update-docs/SKILL.md | 2,614 | 872 | 2,614 | 872 | +0 | 900 |
+| skills/sync-knowledge-base/SKILL.md | 2,427 | 809 | 2,427 | 809 | +0 | 900 |
+| skills/lease-checkout/SKILL.md | 2,210 | 737 | 2,210 | 737 | +0 | 737 |
+| skills/post-deploy/SKILL.md | 2,203 | 735 | 2,203 | 735 | +0 | 735 |
+| skills/local-environment/SKILL.md | 2,083 | 695 | 2,083 | 695 | +0 | 700 |
+| skills/return-checkout/SKILL.md | 1,839 | 613 | 1,839 | 613 | +0 | 613 |
+| skills/sync-base/SKILL.md | 1,652 | 551 | 1,652 | 551 | +0 | 551 |
+| skills/pre-merge-check/SKILL.md | 1,589 | 530 | 1,589 | 530 | +0 | 600 |
+| skills/write-release-notes/SKILL.md | 1,563 | 521 | 1,563 | 521 | +0 | 600 |
+| skills/classify-release/SKILL.md | 1,423 | 475 | 1,423 | 475 | +0 | 500 |
+| alwaysOn.context (skill listing) | 6,560 | 2,187 | 6,560 | 2,187 | +0 | 2,200 |
+| **total (bodies)** | 286,335 | 95,459 | 286,335 | 95,459 | +0 | |
+
 ## [7.9.0] — 2026-12-10
 
 ### Changed
@@ -10883,7 +10981,8 @@ holes found while fixing them.
 - Initial scaffold: plugin manifest, marketplace entry, MIT license, and repository conventions.
   Installed an empty plugin — no skills yet.
 
-[unreleased]: https://github.com/devstride/claude-plugin/compare/devstride--v7.9.0...HEAD
+[unreleased]: https://github.com/devstride/claude-plugin/compare/devstride--v7.10.0...HEAD
+[7.10.0]: https://github.com/devstride/claude-plugin/compare/devstride--v7.9.0...devstride--v7.10.0
 [7.9.0]: https://github.com/devstride/claude-plugin/compare/devstride--v7.8.0...devstride--v7.9.0
 [7.8.0]: https://github.com/devstride/claude-plugin/compare/devstride--v7.7.0...devstride--v7.8.0
 [7.7.0]: https://github.com/devstride/claude-plugin/compare/devstride--v7.6.0...devstride--v7.7.0

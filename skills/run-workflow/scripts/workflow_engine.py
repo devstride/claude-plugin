@@ -79,6 +79,9 @@ def handle(runner, command, world, request, contracts):
     path, state = find(runner, world, request)
     if state is None:
         raise NotEngine()
+    # A command of the session, as the runner's own are: a conversation switch seen off holds for it,
+    # read in the run's checkout.
+    runner.see_switch(world, None, None, state.get("cwd"))
     if command == "hand-back":
         raise runner.Refuse("engine-run", "a run DevStride hands out is handed back by stopping its session; "
                             "its person picks it up again with resume")
@@ -371,6 +374,7 @@ def start(runner, world, request, contracts):
     cwd = os.path.realpath(cwd)
     if runner.history_off(world, cwd):
         raise NotEngine()
+    runner.see_switch(world, None, None, cwd)  # a command of the session, as handle's others are
     item = runner.item_of(context.get("item"))
     session = runner.session_of(request, world)
     folder = runner.state_dir(world, create=False)
@@ -536,6 +540,7 @@ def resume(runner, world, request, contracts):
                                                                  state.get("workflowId"), wanted))
     session = runner.session_of(request, world)
     cwd = os.path.realpath(request.get("cwd", os.getcwd())) if isinstance(request.get("cwd", os.getcwd()), str) else None
+    runner.see_switch(world, None, None, state.get("cwd") if state is not None else cwd)  # as handle's other commands
     patient = True
     if state is None:
         workflow = request.get("workflow")

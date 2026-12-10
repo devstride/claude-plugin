@@ -398,7 +398,9 @@ keeps and sends a run's history with no other key set (its paragraph below).
   default. `null` switches it off for the repository, `DEVSTRIDE_WORKFLOWS=0` for one machine:
   nothing is asked, kept or sent, and runs use the built-in workflow. A failed send waits beside
   the run's state, is said once and never stops the loop; the retired `workflows.provider` and
-  `workflows.commands` are ignored. Contract:
+  `workflows.commands` are ignored. `workflows.conversation: false` (or
+  `DEVSTRIDE_WORKFLOW_CONVERSATION=0` on one machine) keeps a run's conversation on the machine
+  while its steps still report; it only narrows what the organization keeps. Contract:
   `${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/workflow-reports.md`.
 - **`release.coordination.peerWaitMinutes`** — when a release starts and a peer session says its
   work is nearly ready and heading for the release train, the release waits at most this long

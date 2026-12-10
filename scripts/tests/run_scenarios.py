@@ -40,6 +40,7 @@ FIXTURES = "skills/run-workflow/scripts/workflow-fixtures.json"
 SCHEMA = "schemas/run-events.schema.json"
 RECORD_TOOL, CATALOG_TOOL = "record_workflow_run_events", "put_step_contract_catalog"
 ANSWER_TOOL = "get_workflow_run_answer"
+DELIVERY_TOOL = "record_workflow_run_delivery"
 ARGUMENT_KEYS = ("runId", "sessionId", "itemNumber", "repository", "machine", "definition", "events")
 PAYLOAD_MAX_BYTES, RESULT_MAX_BYTES, DEFINITION_MAX_BYTES, BATCH_MAX, HISTORY_MAX = 32 * 1024, 16 * 1024, 64 * 1024, 50, 5000
 # A git that reads no setting of this machine's: the same repository, byte for byte, everywhere.
@@ -173,6 +174,26 @@ def may_name_a_person(event):
     return False
 
 
+def delivery_fault(arguments):
+    """Why the tracker would refuse a delivery report; None for one it takes."""
+    if not isinstance(arguments, dict) or not isinstance(arguments.get("runId"), str):
+        return "the delivery call names its run"
+    if any(key not in ("runId", "history", "conversation") for key in arguments) or len(arguments) < 2:
+        return "a delivery report says something about the history or the conversation, and nothing else"
+    history, conversation = arguments.get("history"), arguments.get("conversation")
+    if "history" in arguments and not (
+            isinstance(history, dict) and sorted(history) == ["droppedEvents", "lost"]
+            and history["lost"] in ("history-full", "outbox-full", "gap", "write-failed")
+            and isinstance(history["droppedEvents"], int) and not isinstance(history["droppedEvents"], bool)
+            and 0 <= history["droppedEvents"] <= 1000000):
+        return "history is {lost, droppedEvents}"
+    if "conversation" in arguments and not (
+            isinstance(conversation, dict) and sorted(conversation) == ["status"]
+            and conversation["status"] in ("queued", "complete", "incomplete", "local-off")):
+        return "conversation is {status}"
+    return None
+
+
 class Tracker:
     """Answers the runner's tools as the tracker does, and refuses what the tracker refuses: an
     event its schema does not allow, a run that does not open with run-started numbered 1, a batch
@@ -180,13 +201,15 @@ class Tracker:
     `catalogs`: the catalog hashes it already holds; `limit`: how many events a run may keep;
     `down`: every call fails."""
 
-    def __init__(self, schema=None, tools=(RECORD_TOOL, CATALOG_TOOL, ANSWER_TOOL), catalogs=(), limit=HISTORY_MAX):
+    def __init__(self, schema=None, tools=(RECORD_TOOL, CATALOG_TOOL, ANSWER_TOOL, DELIVERY_TOOL), catalogs=(), limit=HISTORY_MAX):
         self.schema = schema or read_json(SCHEMA)
         self.tools, self.catalogs, self.limit = tuple(tools), set(catalogs), limit
         self.runs, self.calls, self.down, self.refusals = {}, [], False, []
         # The answers people gave to what runs asked them, by (runId, stepId, attempt): what
         # get_workflow_run_answer reads back. Nothing answered reads as no question filed.
         self.answers = {}
+        # What each run's machine said did not reach it, by run: every report in order.
+        self.deliveries = {}
 
     def refuse(self, reason):
         self.refusals.append(reason)
@@ -205,6 +228,15 @@ class Tracker:
                     "engine": "devstride", "action": None, "hold": None}
         if tool not in self.tools:
             self.refuse("Unknown tool: %s" % tool)
+        if tool == DELIVERY_TOOL:
+            fault = delivery_fault(arguments)
+            if fault:
+                self.refuse(fault)
+            if arguments["runId"] not in self.runs:
+                return {"outcome": "RUN_UNKNOWN"}
+            report = dict((key, value) for key, value in arguments.items() if key != "runId")
+            self.deliveries.setdefault(arguments["runId"], []).append(report)
+            return {"runId": arguments["runId"], "delivery": report}
         if tool == ANSWER_TOOL:
             if not isinstance(arguments, dict) or sorted(arguments) != ["attempt", "runId", "stepId"]:
                 self.refuse("the answer call is {runId, stepId, attempt}")
