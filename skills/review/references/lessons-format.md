@@ -22,7 +22,8 @@ The lessons file opens with exactly this header shape:
 ```markdown
 # Lessons — distilled review findings
 
-<!-- Written ONLY by devstride:review at settle time. Read-only everywhere else.
+<!-- Written by devstride:review at settle time, and by merge-story's lessons resolver when two
+     branches' stores conflict. Read-only everywhere else.
      Format + curation rules: the devstride:review skill's references/lessons-format.md -->
 
 Next-ID: 4
@@ -35,11 +36,11 @@ Next-ID: 4
   at `Next-ID: 1`**.
 - **Concurrent-branch allocation**: two branches settling from the same base can mint the same
   `L-NNN`. The MERGE RESOLVER's rule is: keep BOTH lessons' content (never drop a lesson to
-  resolve a conflict); the lesson from the branch merging IN keeps its content but is
-  re-minted with a fresh ID from the post-merge `Next-ID` (set to max(both counters), then
-  incremented per re-mint); if the two collided lessons match each other's Pattern, they are
-  the SAME class — merge into one entry (earliest `first-seen`, latest `last-seen`, summed
-  `recurrences`) under the lower ID and retire the higher.
+  resolve a conflict); the branch merged in keeps its IDs, and this branch's colliding lesson
+  keeps its content but is re-minted with a fresh ID from the post-merge `Next-ID` (set to
+  max(both counters), then incremented per re-mint); if the two lessons match each other's
+  Pattern, they are the SAME class — merge into one entry (earliest `first-seen`, latest
+  `last-seen`, summed `recurrences`) under the merged-in branch's ID.
 
 Each lesson is one entry, **one lesson per finding CLASS — never per finding instance**:
 
@@ -125,12 +126,13 @@ borderline entry costs more than it saves.
 
 ## Ownership
 
-1. **Single writer**: only `review` mutates the file, at settle time. A `lessonsDoc` under
+1. **Single writer**: only `review` mutates the file, at settle time, apart from `merge-story`
+   merging both sides' lessons by the resolver's rule. A `lessonsDoc` under
    `.claude/` is written with `python3 -B
    "${CLAUDE_PLUGIN_ROOT}/skills/build-item/scripts/claude_store.py" write <path under .claude> <
    <file>`, never the Edit or Write tool: Claude Code refuses those there with nobody at the
    terminal.
-2. **Read-only everywhere else**: consumers load it as context; no other skill writes it.
+2. **Read-only everywhere else**: consumers load it as context; no other skill writes it (that merge aside).
 3. **Absent or empty is a VALID state** for every reader and the writer — readers degrade to
    current behavior; the writer creates the file (with the header above) on the first
    qualifying lesson. No setup prerequisite, ever.
@@ -158,3 +160,4 @@ the report, not an engine round. No check reads it: a lessons-only commit voids 
   dedup guard.
 - `ultracode-build/SKILL.md` — phase-1 build context; `risk-check` applies lessons as hypotheses
   in its self-check.
+- `merge-story/references/merge-paths.md` — the MERGE RESOLVER (`scripts/lessons-merge.py`).

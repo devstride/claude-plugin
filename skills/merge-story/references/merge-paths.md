@@ -69,7 +69,11 @@ and the `receipt` for this tree).
   ref, never this id). `git merge-base --is-ancestor <tip> <commit>` fails →
   merge the refreshed base INTO the story, push the story branch, and answer `MERGE: REFRESHED`:
   the runner re-runs the local checks on the new tree (and the review when the patch changed), then
-  asks again. A conflict that cannot be resolved → `MERGE: BLOCKED` for a person.
+  asks again. Conflicts only in the lessons store (`git diff --name-only --diff-filter=U` lists
+  just `lessonsDoc`, fallback `.claude/ds-lessons.md`) → `python3
+  "${CLAUDE_PLUGIN_ROOT}/skills/review/scripts/lessons-merge.py" resolve <path>`; exit 0 → `git add
+  -- <path>`, `git commit --no-edit`, then push and answer `MERGE: REFRESHED` as above. A conflict
+  that cannot be resolved (the resolver's exit 1 or 2, a failed commit) → `MERGE: BLOCKED` for a person.
 - **The landing gate** (release train): in the story's checkout, before leaving the story branch,
   `python3 "${CLAUDE_PLUGIN_ROOT}/skills/build-item/scripts/review-gate.py" check` with `{"base":
   "origin/<train>", "head": "<commit>"}` must answer `small`, `reviewed` (here, or carried forward

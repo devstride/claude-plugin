@@ -8,6 +8,70 @@ for what each version component means here and how a release is cut.
 
 ## [Unreleased]
 
+## [7.11.0] — 2026-12-10
+
+### Added
+
+- **A story whose only clash with its base is the lessons store lands by itself.** When a story's
+  refresh merge of its moved base conflicts only in the review's lessons store, because both sides
+  recorded lessons, the merge step now resolves it by the store's own merge rule and carries on:
+  both sides' lessons are kept, a number both sides used is given a fresh one, and a lesson both
+  sides recorded becomes one entry with its recurrences added up. The new
+  `skills/review/scripts/lessons-merge.py` does it. Two edits to one lesson's wording, two edits to
+  the store's header, or a merge that would take the store past its cap still stop for a person,
+  as every such conflict did before. A store saved with Windows line endings is read like any other.
+
+### Cost
+
+<!-- scripts/measure-cost.sh --table --since 76a40e25af @ c225685f9f, method: tokens = ceil(utf8_bytes / 3); bytes as `wc -c` -->
+| File | bytes@76a40e25af | tokens@76a40e25af | bytes now | tokens now | Δ tokens | budget |
+|---|---:|---:|---:|---:|---:|---:|
+| skills/setup/SKILL.md | 32,096 | 10,699 | 32,096 | 10,699 | +0 | 10,700 |
+| skills/review/SKILL.md | 23,998 | 8,000 | 23,998 | 8,000 | +0 | 8,000 |
+| skills/doctor/SKILL.md | 23,989 | 7,997 | 23,989 | 7,997 | +0 | 8,000 |
+| skills/build-item/SKILL.md | 23,981 | 7,994 | 23,981 | 7,994 | +0 | 8,000 |
+| skills/rationalize-gantt/SKILL.md | 12,336 | 4,112 | 12,336 | 4,112 | +0 | 4,200 |
+| skills/release/SKILL.md | 11,972 | 3,991 | 11,972 | 3,991 | +0 | 4,000 |
+| skills/pr/SKILL.md | 11,547 | 3,849 | 11,547 | 3,849 | +0 | 3,853 |
+| skills/ultracode-build/SKILL.md | 10,997 | 3,666 | 10,997 | 3,666 | +0 | 3,668 |
+| skills/rebalance/SKILL.md | 8,617 | 2,873 | 8,617 | 2,873 | +0 | 2,873 |
+| skills/plan/SKILL.md | 8,464 | 2,822 | 8,464 | 2,822 | +0 | 2,822 |
+| skills/ci-audit/SKILL.md | 7,570 | 2,524 | 7,570 | 2,524 | +0 | 2,600 |
+| skills/create-defect/SKILL.md | 6,612 | 2,204 | 6,612 | 2,204 | +0 | 2,500 |
+| skills/create-story/SKILL.md | 6,283 | 2,095 | 6,283 | 2,095 | +0 | 2,108 |
+| skills/comprehend-plan/SKILL.md | 6,073 | 2,025 | 6,073 | 2,025 | +0 | 2,100 |
+| skills/insert-defect/SKILL.md | 5,565 | 1,855 | 5,565 | 1,855 | +0 | 1,869 |
+| skills/machine/SKILL.md | 4,959 | 1,653 | 4,959 | 1,653 | +0 | 1,653 |
+| skills/insert-story/SKILL.md | 4,891 | 1,631 | 4,891 | 1,631 | +0 | 1,643 |
+| skills/branch-hotfix/SKILL.md | 4,882 | 1,628 | 4,882 | 1,628 | +0 | 1,636 |
+| skills/branch-feature/SKILL.md | 4,413 | 1,471 | 4,413 | 1,471 | +0 | 1,471 |
+| skills/update/SKILL.md | 4,011 | 1,337 | 4,011 | 1,337 | +0 | 1,400 |
+| skills/local-checks/SKILL.md | 3,597 | 1,199 | 3,597 | 1,199 | +0 | 1,200 |
+| skills/pre-ship/SKILL.md | 3,594 | 1,198 | 3,594 | 1,198 | +0 | 1,200 |
+| skills/risk-check/SKILL.md | 3,590 | 1,197 | 3,590 | 1,197 | +0 | 1,200 |
+| skills/run-workflow/SKILL.md | 3,591 | 1,197 | 3,591 | 1,197 | +0 | 1,200 |
+| skills/hotfix-steps/SKILL.md | 3,585 | 1,195 | 3,585 | 1,195 | +0 | 1,200 |
+| skills/plan-steps/SKILL.md | 3,578 | 1,193 | 3,578 | 1,193 | +0 | 1,200 |
+| skills/merge-story/SKILL.md | 3,376 | 1,126 | 3,376 | 1,126 | +0 | 1,126 |
+| skills/release-steps/SKILL.md | 3,288 | 1,096 | 3,288 | 1,096 | +0 | 1,200 |
+| skills/capture-findings/SKILL.md | 3,236 | 1,079 | 3,236 | 1,079 | +0 | 1,100 |
+| skills/claim-story/SKILL.md | 3,163 | 1,055 | 3,163 | 1,055 | +0 | 1,055 |
+| skills/push/SKILL.md | 3,005 | 1,002 | 3,005 | 1,002 | +0 | 1,100 |
+| skills/review-story/SKILL.md | 3,006 | 1,002 | 3,006 | 1,002 | +0 | 1,007 |
+| skills/story-lifecycle/SKILL.md | 2,867 | 956 | 2,867 | 956 | +0 | 956 |
+| skills/update-docs/SKILL.md | 2,614 | 872 | 2,614 | 872 | +0 | 900 |
+| skills/sync-knowledge-base/SKILL.md | 2,427 | 809 | 2,427 | 809 | +0 | 900 |
+| skills/lease-checkout/SKILL.md | 2,210 | 737 | 2,210 | 737 | +0 | 737 |
+| skills/post-deploy/SKILL.md | 2,203 | 735 | 2,203 | 735 | +0 | 735 |
+| skills/local-environment/SKILL.md | 2,083 | 695 | 2,083 | 695 | +0 | 700 |
+| skills/return-checkout/SKILL.md | 1,839 | 613 | 1,839 | 613 | +0 | 613 |
+| skills/sync-base/SKILL.md | 1,652 | 551 | 1,652 | 551 | +0 | 551 |
+| skills/pre-merge-check/SKILL.md | 1,589 | 530 | 1,589 | 530 | +0 | 600 |
+| skills/write-release-notes/SKILL.md | 1,563 | 521 | 1,563 | 521 | +0 | 600 |
+| skills/classify-release/SKILL.md | 1,423 | 475 | 1,423 | 475 | +0 | 500 |
+| alwaysOn.context (skill listing) | 6,560 | 2,187 | 6,560 | 2,187 | +0 | 2,200 |
+| **total (bodies)** | 286,335 | 95,459 | 286,335 | 95,459 | +0 | |
+
 ## [7.10.0] — 2026-12-10
 
 ### Added
@@ -10981,7 +11045,8 @@ holes found while fixing them.
 - Initial scaffold: plugin manifest, marketplace entry, MIT license, and repository conventions.
   Installed an empty plugin — no skills yet.
 
-[unreleased]: https://github.com/devstride/claude-plugin/compare/devstride--v7.10.0...HEAD
+[unreleased]: https://github.com/devstride/claude-plugin/compare/devstride--v7.11.0...HEAD
+[7.11.0]: https://github.com/devstride/claude-plugin/compare/devstride--v7.10.0...devstride--v7.11.0
 [7.10.0]: https://github.com/devstride/claude-plugin/compare/devstride--v7.9.0...devstride--v7.10.0
 [7.9.0]: https://github.com/devstride/claude-plugin/compare/devstride--v7.8.0...devstride--v7.9.0
 [7.8.0]: https://github.com/devstride/claude-plugin/compare/devstride--v7.7.0...devstride--v7.8.0

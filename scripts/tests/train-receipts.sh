@@ -75,7 +75,7 @@ sync; run
 expect "(2) a small fix landed without a receipt is reviewed on the pull request, its whole change" 1 \
   "d['verdict']=='needs-review' and [(u['item'],u['why'],u['files']) for u in d['unreviewed']]==[('I2','landed without a review receipt',['src/two.txt'])]"
 
-# (3) the ds work land shape: the receipt names the story head; the train moved, so the landing merges a
+# (3) the landing shape: the receipt names the story head; the train moved, so the landing merges a
 # clean refresh (train merged into the branch) whose first parent is that head
 work f3 src/three.txt; h3="$(git rev-parse HEAD)"
 work f3b src/other.txt; prove "$(git rev-parse f3b)"; prove "$h3"; land f3b "merge: I4 other into train" "$(receipt "$(git rev-parse f3b)")"
