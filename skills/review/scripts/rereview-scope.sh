@@ -25,6 +25,10 @@
 #       full: delta <n> of <m> lines (> T%)   the delta rewrote more than --threshold of
 #                                 the preceding reviewed patch's authored lines — the fixes ARE new work
 #       delta             otherwise: the engine is reading fixes to a diff it already read
+#   - `runsCode`: false only when every file the delta touches (generated ones included, both
+#     sides of a rename) is Markdown (`.md`, `.mdx`, `.markdown`, any case), so the fix changes no
+#     code that runs and the main agent checks it alone (delta-re-review.md, "Sizing an ordinary
+#     follow-up"); true for every other delta, and for a rewritten or unreadable history.
 #   - Prints ONE JSON line with the numbers the step-8 report needs. Exit 0 always on a
 #     decision; 2 on usage error (a RESULT-shaped line is still printed).
 #
@@ -98,7 +102,8 @@ def numstat(a, b):
             if v.isdigit(): lines += int(v)
     nbytes = len(git("diff", "%s...%s" % (a, b)))
     return entries, lines, nbytes
-out = {"scope": None, "reason": None, "reviewed": None, "delta": None, "newFiles": [], "threshold": T, "reviewedHead": PREV, "head": HEAD}
+def markdown(path): return path.lower().endswith((".md", ".mdx", ".markdown"))
+out = {"scope": None, "reason": None, "reviewed": None, "delta": None, "newFiles": [], "runsCode": True, "threshold": T, "reviewedHead": PREV, "head": HEAD}
 try:
   prev_entries, prev_lines, prev_bytes = numstat(BASE, PREV)
   # Files in the preceding reviewed patch as they exist at its head. A rename counts under its
@@ -107,7 +112,7 @@ try:
   prev_files = {dst for (src, dst) in prev_entries} & at_prev
   out["reviewed"] = {"files": len(prev_entries), "lines": prev_lines, "bytes": prev_bytes}
   if HEAD == PREV:
-      out.update(scope="none", reason="no fix commits: HEAD is the reviewed head", delta={"files": 0, "lines": 0, "bytes": 0})
+      out.update(scope="none", reason="no fix commits: HEAD is the reviewed head", delta={"files": 0, "lines": 0, "bytes": 0}, runsCode=False)
   elif ancestor(PREV, HEAD) is False:
       d_entries, d_lines, d_bytes = numstat(BASE, HEAD)
       delta = {"files": len(d_entries), "lines": d_lines, "bytes": d_bytes}
@@ -135,6 +140,7 @@ try:
       mine = [(src, dst) for (src, dst) in d_entries if src in own or dst in own]
       # A rename is generated only when both its paths are: one moved out of a generated path is authored.
       kept = [(src, dst) for (src, dst) in mine if not (generated(src) and generated(dst))]
+      out["runsCode"] = any(not markdown(p) for pair in mine for p in pair)
       out["notScope"] = len(d_entries) - len(mine); out["generated"] = len(mine) - len(kept)
       if len(kept) < len(d_entries):
           # Lines are counted again over the files that are scope.

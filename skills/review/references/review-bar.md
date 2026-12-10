@@ -19,8 +19,8 @@ is the code every decision runs through.
 | Bar | Which findings | What happens |
 |---|---|---|
 | `blocker` | a P1, or a finding both likely and material (a serious P2; a security finding is material) | fixed under every profile; holds the release while open; the only thing that opens a cycle past the target |
-| `floor` | at or above the profile's `fixFloor` but not a blocker (`p1-security`: any security finding; `all-confirmed`: any real finding; `likely-important`: none beyond the blockers) | fixed now; holds while open; never opens a cycle past the target |
-| `below` | everything else real and in scope (under `likely-important`, an unlikely security finding too) | dismissed with its one-line reason, unless worth fixing (`capture-findings` step 1 says which, and where each goes); never a round, never a hold |
+| `floor` | at or above the profile's `fixFloor` but not a blocker (`p1-security`: any security finding; `all-confirmed`: any real finding; `likely-important`: none beyond the blockers) | fixed now; holds while open; never opens a cycle past the target, and its fix's follow-up is sized to the fix (`delta-re-review.md`: the main agent alone when it changes no running code) |
+| `below` | everything else real and in scope (under `likely-important`, an unlikely security finding too) | dismissed with its one-line reason, unless worth fixing (`capture-findings` step 1 says which, and where each goes); never a round, never a hold, and a fix made for it anyway is sized the same way |
 | `out-of-scope` | real, but not this change's | captured when worth fixing, else dismissed; never a round |
 | `refuted` | checked and not real | dropped |
 

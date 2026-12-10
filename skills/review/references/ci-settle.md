@@ -87,7 +87,10 @@ was reviewed; the repaired head is the settled head that the review proof (`revi
 the merge pin; step 8 names the repair as the cause of the second run. Any other repair goes
 through step 5, 3–6.5 and 7.1–7.3 like any review fix, and CI is re-polled once that settles.
 Either way the push runs CI again on the ready pull request: the price of a defect review and the
-local checks missed.
+local checks missed. Before the push, run locally only the failed check and the checks that never
+ran, never the whole gate again: the unchanged code's earlier passes stand. Where the repository's
+CI reuses a suite's green run when the files that suite reads are unchanged, the push re-runs only
+the suites the repair touched; a second run of an untouched suite is an excess to name.
 
 ## Cited by
 

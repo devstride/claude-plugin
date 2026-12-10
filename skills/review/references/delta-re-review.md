@@ -30,8 +30,24 @@ ledger; never call a full result a delta.
 
 Generated files never force `full`; alone they are a `delta`. Files outside `<base>...HEAD`
 (a base merge) are not scope. `--threshold` may change the fixed 50% boundary. The script returns one JSON line with scope,
-reason, file/line/byte counts, new files, threshold and both SHAs. Report its facts, for example
+reason, file/line/byte counts, new files, `runsCode`, threshold and both SHAs. Report its facts, for example
 `cycle N scope: delta — 8 of 56 lines (14.3%), 2 of 14 files, 314 B`.
+
+## Sizing an ordinary follow-up to the fix
+
+A follow-up re-checks the fix, never the change again: it reads only the range above, and who reads
+it follows what the fix touched. A **safety continuation** (the fix of a verified P1 or serious P2,
+§ Cycle accounting) is never sized down: every configured engine, as before. Every other follow-up:
+
+| The fix | Who checks it | Cycle |
+|---|---|---|
+| changes no code that runs: `runsCode` false (Markdown only), or by the main agent's reading only comments, documentation strings or a test's wording | the main agent alone, against the ledger | none spent; no engine launches |
+| changes code that runs | ONE engine: the local CLI engine, when configured, if the fix touches auth, a migration, irreversible state, a deployed contract or a `review.mandatoryLenses` path; else Claude's contextual pass. A matched lens still adds its finder, and a cloud reviewer keeps its own request policy | one |
+
+The main agent's check is still recorded on the ledger (`cycle N / main agent / <sha> / no running
+code`), and a finding it verifies is triaged like any other: a P1 or serious P2 then opens a safety
+continuation. One engine by design is not a degraded roster: the other engine's earlier result
+stands for the head it read.
 
 ## Cumulative context is mandatory
 
@@ -108,7 +124,8 @@ pre-ship and code-changing CI repair rechecks; no event resets the count (one ex
 `${CLAUDE_PLUGIN_ROOT}/skills/release/references/release-branch.md` §1 step 4a). The first wave spends
 cycle 1; each concurrent contextual wave spends one more; `none` spends nothing. At the normal
 target, lower findings get their `fixFloor` disposition, affected checks and one main-agent ledger
-inspection. A verified P1/serious P2 instead requires another contextual cycle after its fix; repeat
+inspection. Within the target, a follow-up is sized to its fix (§ Sizing an ordinary follow-up):
+one that changes no running code spends no cycle. A verified P1/serious P2 instead requires another contextual cycle after its fix; repeat
 with no numeric cap until a pass finds none — these safety continuations also override
 `maxLocalReviewRounds`. While one remains, no patch change, no progress or unavailable required
 review is a human gate. A clean cycle may finish early. This prevents routine ping-pong without

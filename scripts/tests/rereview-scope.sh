@@ -164,6 +164,18 @@ J="$(scope --base "$B17" --reviewed-head "$R17" --generated gen)"
 if [ "$(printf '%s' "$J" | field 'd["scope"]')" = full ]; then ok "(17) the moved file adds no lines to the threshold → full: delta 2 of 1"; else bad "(17) $J"; fi
 g checkout -q story
 
+# (18) runsCode: a fix touching only Markdown changes no code that runs; any other file does
+g checkout -q main && g checkout -qB docs18 main && printf 'a\n' > "$TMP/r/run.sh" && printf 'one\ntwo\n' > "$TMP/r/SKILL.md" && printf 'x\n' > "$TMP/r/notes.MDX" && g add -A && g commit -qm "story18" && R18="$(g rev-parse HEAD)"
+printf 'one\ntwo, reworded\n' > "$TMP/r/SKILL.md" && printf 'y\n' > "$TMP/r/notes.MDX" && g commit -qam "wording fix"
+J="$(scope --base main --reviewed-head "$R18")"
+if [ "$(printf '%s' "$J" | field 'd["runsCode"]')" = False ]; then ok "(18) a Markdown-only fix → runsCode false, whatever its scope"; else bad "(18) $J"; fi
+printf 'b\n' > "$TMP/r/run.sh" && g commit -qam "code fix"
+J="$(scope --base main --reviewed-head "$R18")"
+if [ "$(printf '%s' "$J" | field 'd["runsCode"]')" = True ]; then ok "(18b) a fix that also touches a script → runsCode true"; else bad "(18b) $J"; fi
+J="$(scope --base main --reviewed-head HEAD)"
+if [ "$(printf '%s' "$J" | field 'd["scope"]')" = none ] && [ "$(printf '%s' "$J" | field 'd["runsCode"]')" = False ]; then ok "(18c) no fix commits → none, runsCode false"; else bad "(18c) $J"; fi
+g checkout -q story
+
 # (8) usage: an unknown ref and a bad threshold are exit 2 with a JSON line
 J="$(scope --base main --reviewed-head deadbeef 2>&1)"; RC=$?; [ "$RC" -eq 2 ] && printf '%s' "$J" | grep -q usage-error && ok "(8) unknown --reviewed-head → usage-error, exit 2" || bad "(8) rc=$RC $J"
 J="$(scope --base main --reviewed-head "$R1" --threshold half 2>&1)"; RC=$?; [ "$RC" -eq 2 ] && ok "(8b) non-numeric --threshold → exit 2" || bad "(8b) rc=$RC $J"

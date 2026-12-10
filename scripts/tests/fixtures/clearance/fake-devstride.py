@@ -74,6 +74,7 @@ raw holder.
 """
 import base64, hashlib, json, os, re, sys, time
 from datetime import datetime, timedelta, timezone
+import socketserver
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 STATE = sys.argv[1]
@@ -574,7 +575,16 @@ class Handler(BaseHTTPRequestHandler):
         return self.text(json.dumps({"data": data}))
 
 
-server = HTTPServer(("127.0.0.1", 0), Handler)
+class LoopbackServer(HTTPServer):
+    """Binds without HTTPServer's reverse lookup of its own address: on a machine whose resolver is
+    slow to answer one (35 s seen), the port file came too late for every test that waits for it."""
+
+    def server_bind(self):
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
+
+server = LoopbackServer(("127.0.0.1", 0), Handler)
 with open(os.path.join(STATE, "port"), "w") as handle:
     handle.write(str(server.server_port))
 server.serve_forever()

@@ -64,4 +64,12 @@ if has skills/review/references/review-ledger.md "$P\` (\"When rounds do not" &&
   ok "(9) each serving step points to a section the pitfalls reference still has"
 else bad "(9) a pointer to the pitfalls reference, or the section it names, is missing"; fi
 
+if has skills/review/references/delta-re-review.md '## Sizing an ordinary follow-up to the fix' &&
+   has skills/review/references/delta-re-review.md 'the main agent alone, against the ledger' &&
+   has skills/review/references/delta-re-review.md 'is never sized down: every configured engine' &&
+   has skills/review/SKILL.md 'streams sized there review that exact range' &&
+   has skills/review/scripts/rereview-scope.sh '"runsCode": True'; then
+  ok "(10) an ordinary follow-up is sized to its fix; a P1/serious-P2 fix keeps every engine"
+else bad "(10) follow-up sizing rule missing"; fi
+
 exit "$FAIL"

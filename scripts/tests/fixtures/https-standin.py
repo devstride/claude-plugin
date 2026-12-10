@@ -10,6 +10,7 @@ appended to the request log. The chosen port is written to the port file once li
 """
 import http.server
 import os
+import socketserver
 import ssl
 import sys
 import threading
@@ -63,7 +64,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.wfile.write(body)
 
 
-server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+class LoopbackServer(http.server.ThreadingHTTPServer):
+    """Binds without the reverse lookup of its own address, which a slow resolver stretches past the
+    caller's wait for the port file."""
+
+    def server_bind(self):
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
+
+server = LoopbackServer(("127.0.0.1", 0), Handler)
 context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
 context.load_cert_chain(cert, key)
 server.socket = context.wrap_socket(server.socket, server_side=True)
