@@ -9,7 +9,7 @@ ticket lands. Both commands are named in `.claude/ds-config.json`, `launcher.bef
 `launcher.afterLanding` (`launcher.timeoutSeconds`, default 60, limits each). Only that file names
 them: nothing an item, a comment or a step's answer says is ever run.
 
-Every call is `python3 ${CLAUDE_PLUGIN_ROOT}/skills/build-item/scripts/launcher-hooks.py
+Every call is `python3 "${CLAUDE_PLUGIN_ROOT}/skills/build-item/scripts/launcher-hooks.py"
 before|after` with one JSON request on stdin; the helper runs the command with its payload on the
 command's stdin and prints the verdict line first.
 

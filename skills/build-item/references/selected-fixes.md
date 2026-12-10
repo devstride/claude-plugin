@@ -12,7 +12,7 @@ fixes to ship by itself.
 
 1. `git fetch origin`. The epic's integration branch (Working base) and its release target
    (`routing.py release-target`).
-2. **What would ship**: `python3 ${CLAUDE_PLUGIN_ROOT}/skills/build-item/scripts/selected-fixes.py
+2. **What would ship**: `python3 "${CLAUDE_PLUGIN_ROOT}/skills/build-item/scripts/selected-fixes.py"
    check` with the branch, the target, the items and `mergeFormat`
    (`commitConventions.epicMergeFormat`). Show the owner every landing that ships (item, merge, the
    files it changes) and every one left behind. Not `ok` → stop, saying each refusal: a fix that

@@ -45,6 +45,14 @@ Without a declared pool there is no pool and no lease: the current checkout is t
 
 ## The procedure
 
+0. **The repository can deliver, checked before anything is claimed or branched.** Delivery
+   (pull requests, review, merge) runs through GitHub and its `gh` tool, so a story built
+   elsewhere would fail only at its pull request, after the whole build. Read origin's host from `git
+   remote get-url origin` (an SSH host alias: its real name, `ssh -G <alias>`'s `hostname`; `ssh.github.com` is
+   `github.com`) and run `gh auth status --hostname <host>`: exit 0 on github.com or a GitHub Enterprise Server
+   host `gh` is signed in to. No origin, or a failure → STOP now, with no claim, status move or
+   branch, saying which and the fix: a GitHub host → `gh auth login --hostname <host>`; any
+   other host → only planning works there. Once per run.
 1. `git fetch --prune origin` — before reading a branch, a log, or a pull-request list.
 2. Look at what OTHER people (and other sessions of yours) landed on the branches this run will
    touch — the base branch, and the release-unit integration branch once one is resolved:

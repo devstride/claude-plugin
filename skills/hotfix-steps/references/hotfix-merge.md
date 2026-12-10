@@ -11,7 +11,7 @@ treatment (a review-fix push on a non-draft PR restarts CI). By hand: `gh pr cre
 <hotfixBaseBranch>` with `--draft` iff the repo holds CI on drafts (`review.openPullRequestsAsDraft`,
 default true), never `--fill`.
 
-Merging: run `python3 ${CLAUDE_PLUGIN_ROOT}/skills/pr/scripts/merge-gate.py <pr> <head> --all-green` and act only on
+Merging: run `python3 "${CLAUDE_PLUGIN_ROOT}/skills/pr/scripts/merge-gate.py" <pr> <head> --all-green` and act only on
 its `MERGE` line (`MERGE <cmd> | REFUSE <reason> | ERROR <reason>`; a hotfix is never held by its
 migration or train rules), and only when the payload's `answer` carries the person's explicit yes to
 merging THIS pull request at THIS head; otherwise `WAITING FOR YES`. `REFUSE` → `REFUSED`; `ERROR` →

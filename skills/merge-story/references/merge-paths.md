@@ -71,7 +71,7 @@ and the `receipt` for this tree).
   the runner re-runs the local checks on the new tree (and the review when the patch changed), then
   asks again. A conflict that cannot be resolved → `MERGE: BLOCKED` for a person.
 - **The landing gate** (release train): in the story's checkout, before leaving the story branch,
-  `python3 ${CLAUDE_PLUGIN_ROOT}/skills/build-item/scripts/review-gate.py check` with `{"base":
+  `python3 "${CLAUDE_PLUGIN_ROOT}/skills/build-item/scripts/review-gate.py" check` with `{"base":
   "origin/<train>", "head": "<commit>"}` must answer `small`, `reviewed` (here, or carried forward
   under an unchanged patch) or `not-applicable`. Exit 2
   → invoke `review` in LOCAL-FULL mode for its follow-up on this head
@@ -109,7 +109,7 @@ and the `receipt` for this tree).
 - **The durable proof follows the head.** `commit` is not the reviewed head (a rebase whose
   patch held) → compare their trees (`git rev-parse <commit>^{tree} <reviewProof.head>^{tree}`):
   - **the same tree** → carry the proof: `python3
-    ${CLAUDE_PLUGIN_ROOT}/skills/review/scripts/reviewed-status.py post <commit> --from
+    "${CLAUDE_PLUGIN_ROOT}/skills/review/scripts/reviewed-status.py" post <commit> --from
     <reviewProof.head> --pr <n> --base <workingBase>` (the bare branch: the script refuses a ref);
   - **another tree** (the base moved under an unchanged patch) → `--from` refuses unequal trees, so
     nothing is carried: invoke `review` driven in PRE-SHIP RESUME mode on the pull request. It
@@ -128,7 +128,7 @@ and the `receipt` for this tree).
   before concluding either.**
 - **Zero unresolved threads immediately before merging** (`review`'s paginated query); else back
   through `review` steps 3–6.
-- Run the `MERGE` line of `python3 ${CLAUDE_PLUGIN_ROOT}/skills/pr/scripts/merge-gate.py <n> <head>
+- Run the `MERGE` line of `python3 "${CLAUDE_PLUGIN_ROOT}/skills/pr/scripts/merge-gate.py" <n> <head>
   --delete-branch` (`<head>` is `commit`: the review's final reviewed head, or its tree-identical
   rebase; never the live one; the line carries `--match-head-commit`)
   (integration-branch or train base: add `--subject "Merge pull request #<n> from <owner>/<head branch>"`); `REFUSE` or `ERROR`

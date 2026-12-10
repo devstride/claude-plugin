@@ -532,4 +532,21 @@ if result_is bound-checkout-pin-drift \
 else bad "(worktree-drift) out=$OUT calls=$(cat "$VC_LOG" 2>/dev/null)"; fi
 REPO="$MAIN_REPO"
 
+# No Python 3 on the machine: every other hook is silent, so this one says what to install.
+mkdir -p "$WORK/nopy-bin"; ln -sf "$(command -v dirname)" "$WORK/nopy-bin/dirname"
+OUT="$(printf '{"cwd":"%s"}' "$WORK" | env -i PATH="$WORK/nopy-bin" HOME="$HOME" CLAUDE_PLUGIN_ROOT="$PLUGIN" /bin/bash "$HOOK" 2>&1)"; RC=$?
+if [ "$RC" = 0 ] && [ "$(printf '%s\n' "$OUT" | wc -l | tr -d ' ')" = 1 ] \
+   && printf '%s' "$OUT" | grep -q 'Python 3 was not found' && printf '%s' "$OUT" | grep -q 'python.org'; then
+  ok "(no-python) with no Python 3 the session start says so in one line and exits 0"
+else bad "(no-python) rc=$RC out=$OUT"; fi
+
+# On Windows every session start tells the model which shell to use; elsewhere nothing is said.
+mkdir -p "$WORK/win-home"
+OUTW="$(printf '{}' | OSTYPE=msys HOME="$WORK/win-home" CLAUDE_PLUGIN_ROOT= bash "$HOOK" 2>/dev/null)"; RCW=$?
+OUTD="$(printf '{}' | OSTYPE=darwin HOME="$WORK/win-home" CLAUDE_PLUGIN_ROOT= bash "$HOOK" 2>/dev/null)"
+if [ "$RCW" = 0 ] && [ "$(printf '%s\n' "$OUTW" | grep -c 'devstride plugin (Windows):')" = 1 ] \
+   && ! printf '%s' "$OUTD" | grep -q 'devstride plugin (Windows):'; then
+  ok "(windows-line) on Windows the session start says once which shell runs the plugin's commands; elsewhere it does not"
+else bad "(windows-line) rc=$RCW win=$OUTW other=$OUTD"; fi
+
 exit $FAIL

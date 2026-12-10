@@ -70,7 +70,7 @@ With `claims` set, the release is declared as
 - **Holds, then merge.** Decide the release holds right before the merge; held → stop at the merge
   as `${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/held-epic-release.md` says (reviewed, it
   waits; the backstop resumes it). A resumed release skips every step already done and starts here.
-- **Merge** with the `MERGE` line of `python3 ${CLAUDE_PLUGIN_ROOT}/skills/pr/scripts/merge-gate.py
+- **Merge** with the `MERGE` line of `python3 "${CLAUDE_PLUGIN_ROOT}/skills/pr/scripts/merge-gate.py"
   <n> <head>` (`<head>`: review's final reviewed head, never the live one) once green and settled (landed set captured first; anything else STOPS), then
   **close out** (`next-unblocked.md`): `add_comment` on the RELEASE-UNIT item (release PR, leaves,
   date), Done if its status is tracked, THEN landed leaves → Done, **linking the release PR onto

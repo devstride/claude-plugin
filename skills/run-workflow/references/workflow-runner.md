@@ -259,7 +259,7 @@ reported, failed or never finished), `running`, `unknown` (no stored definition)
 A `run` answer's `heartbeat` holds `phase`, `stage` and `shipIntent`. Send `phase` as the story
 claim's heartbeat phase exactly as `${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/story-claims.md`
 describes; null means no heartbeat. `shipIntent`, when not null, is the ready request for
-`${CLAUDE_PLUGIN_ROOT}/skills/build-item/scripts/ship-intent.py record`
+`"${CLAUDE_PLUGIN_ROOT}/skills/build-item/scripts/ship-intent.py" record`
 (`${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/ship-intent.md`).
 
 ## Resuming

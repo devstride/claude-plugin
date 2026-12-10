@@ -14,7 +14,7 @@ file is the order the step follows.
    and never stops the start.
 2. **Read** the item (`statusId`; its board's `statusCollectionId` via `get_board`, else its team's)
    and `get_workspace_context` (`statuses`, `statusCollections`).
-3. **Decide**: pipe `python3 ${CLAUDE_PLUGIN_ROOT}/skills/build-item/scripts/item-status.py decide`
+3. **Decide**: pipe `python3 "${CLAUDE_PLUGIN_ROOT}/skills/build-item/scripts/item-status.py" decide`
    the request with `event: start` (item-status.md step 2).
 4. **Move**: exit 0 with a `statusId` → `update_item` to it, then read the item back and confirm it
    moved before branching (`START: MOVED <status name>`); no `statusId` → leave the status

@@ -22,7 +22,7 @@ After a story's merge onto its release unit's integration branch (the completion
    - migration approvals owed: each migration already landed that has no approval entry, named so
      people see it early (nothing is committed onto the shared branch here; the release's own
      Migrations first step asks and records them as always).
-2. **Decide**: `python3 ${CLAUDE_PLUGIN_ROOT}/skills/build-item/scripts/epic-draft.py decide` with
+2. **Decide**: `python3 "${CLAUDE_PLUGIN_ROOT}/skills/build-item/scripts/epic-draft.py" decide` with
    the config, the unit (`number`, `title`), its branch, its release target (`routing.py
    release-target`) and whether it is on the remote (`targetExists`: `git ls-remote --exit-code
    --heads origin <target>`), `gh pr list --head <branch> --state open --json

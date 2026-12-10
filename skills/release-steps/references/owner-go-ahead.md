@@ -48,7 +48,7 @@ answered in the session; it is never an approval gate somewhere else.
    (`${CLAUDE_PLUGIN_ROOT}/skills/release/references/migration-approval.md`), and under
    `merge-and-deploy` the checks stamp and the release it was prepared on top of.
 6. **The standing yes.** Run `python3
-   ${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/standing-yes.py --pr <n> --head <head> --class
+   "${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/standing-yes.py" --pr <n> --head <head> --class
    "<class line>" --checks green|red --unresolved <count> --pre-ship "<pre-ship line>"
    --pre-merge "<pre-merge line>" --previous-release <gate exit> --dev-deploy
    <exit>|not-applicable --tower "<status output>" --reviewed-head <reviewedHead>`. It prints

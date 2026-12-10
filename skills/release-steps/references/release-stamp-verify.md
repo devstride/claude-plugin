@@ -19,7 +19,7 @@ moved in between. The stamp's meaning is
    catch-up, the latest of them. It is the text that starts `CHECKS STAMP
    head …`, never the `CHECKS STAMP: STAMPED` label, which `verify` cannot parse. No such line, or
    another scope → `ERROR`, saying there is no stamp. It is never rebuilt from memory.
-3. Run `python3 ${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/release_checks.py verify --stamp
+3. Run `python3 "${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/release_checks.py" verify --stamp
    '<line>' --head <reviewedHead>`, the head being the one the review settled on, or the new head
    a `SAME TREE` catch-up stands in for it.
 4. **Act on the answer, exactly:**

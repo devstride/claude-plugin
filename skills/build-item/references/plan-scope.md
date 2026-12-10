@@ -31,7 +31,7 @@ unit in plan scope").
 - Named by `planIntegrationBranches.pattern` (`<prefix>`, the date token, `<plan-number>`,
   `<plan-title-slug>` — the plan root's title slug under `epicIntegrationBranches.slugRule`, passed
   as `planSlug`). Unset: routing exits 2 — report a config gap and stop; never invent a name.
-- `python3 ${CLAUDE_PLUGIN_ROOT}/skills/build-item/scripts/routing.py release-target` answers
+- `python3 "${CLAUDE_PLUGIN_ROOT}/skills/build-item/scripts/routing.py" release-target` answers
   `{kind: "plan", branch, create, from}`. `from` is where the epic would have gone without plan
   scope (`epicIntegrationBranches.releaseTarget`): the plan branch is cut from it and the whole plan
   is released into it. `create` → at the plan's FIRST epic release, fetch `from` and push

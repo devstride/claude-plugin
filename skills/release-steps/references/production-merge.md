@@ -31,7 +31,7 @@ gate. The floor it keeps is
    (`review` 7.3's empty re-trigger commit, a catch-up that answered `SAME TREE`): the rule the
    confirmations applied. Any other head → `REFUSED head moved`.
 6. **Run the gate** from the repository's checkout:
-   `python3 ${CLAUDE_PLUGIN_ROOT}/skills/pr/scripts/merge-gate.py <n> <reviewedHead> --all-green`,
+   `python3 "${CLAUDE_PLUGIN_ROOT}/skills/pr/scripts/merge-gate.py" <n> <reviewedHead> --all-green`,
    and act only on its `MERGE` line (`MERGE <cmd>`, `REFUSE <reason>` or `ERROR <reason>`): run
    exactly that command and nothing else. Never a push to the production branch, never
    `--delete-branch` on a protected branch. `REFUSE` → `REFUSED`; `ERROR`, or no line → `ERROR`.

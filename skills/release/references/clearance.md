@@ -31,7 +31,7 @@ shown, and `release` runs exactly as before.** Nothing ever blocks a hotfix.
 - **`{ "commands": { "claim": "…", "status": "…", "heartbeat": "…", "release": "…", "adopt": "…" } }`**
   — a provider the repository supplies (a shell command per verb, run from the repository root;
   the verb's own arguments are appended). It honours the same contract. `owed` and `identity` are
-  optional; with no `identity`, `${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/clearance-github.sh
+  optional; with no `identity`, `"${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/clearance-github.sh"
   identity` answers, by the same holder rule. A block with BOTH keys is a
   config error (`doctor` and `setup validate` report it); so is a `provider` other than `github` or
   `devstride`.
@@ -138,7 +138,7 @@ parses further.
   only clearance state (holder, user, machine, purpose, phase, phaseStartedAt, branch, pr, takenAt,
   heartbeatAt).
 
-## The github provider: `${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/clearance-github.sh`
+## The github provider: `"${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/clearance-github.sh"`
 
 Needs a checkout whose `origin` can push, `gh` signed in (pull-request facts, the user name) and
 python3. Both providers read the keys above from the nearest `.claude/ds-config.json`; one that
@@ -229,7 +229,7 @@ the release skill calls it does.
   `release-train` claim comes first and decides which markers are adoptable (`auto-start.md`).
 - **`go-ahead` is gated on the previous release** (the `previous-release-gate` and
   `previous-release-recheck` steps). Before the recap, and again on the yes
-  before merging: `${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/previous-release-gate.sh --wait`.
+  before merging: `"${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/previous-release-gate.sh" --wait`.
   `0` continue; `2` (still pending after its 45-minute wait) STOP, naming that release and
   `/devstride:release post-deploy only`; `1` STOP: "Production merge refused: release <name>
   (#<n>) failed its post-deploy check." — the owner may override in words, recorded as a comment
@@ -272,7 +272,7 @@ It needs `release.releaseBranchPattern`: production is brought into the release 
 without one there is none (doctor ERRORs; the release STOPs at `release-shape` naming the key).
 
 - **The queue, before the cut.** `python3
-  ${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/tower-queue.py check` (`--waited-minutes <m>`, the
+  "${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/tower-queue.py" check` (`--waited-minutes <m>`, the
   minutes this release has waited in the queue so far). `WAIT` → do not cut: poll every 60 s,
   heartbeat the train claim while it is held (`auto-start.md`), and after `waitMinutes` STOP naming
   the pull request ahead. `ASK` (exit 3, once this release has waited `staleMinutes` behind another
@@ -296,7 +296,7 @@ without one there is none (doctor ERRORs; the release STOPs at `release-shape` n
   release ahead's own leveling is skipped while this run holds the train claim), and the train
   claim is handed on.
 - **The `checks` phase, after the pull request opens** (`checks-tip` to `checks-stamp`), at the release branch head (on a detached
-  checkout at that head): FIRST `python3 ${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/release_checks.py
+  checkout at that head): FIRST `python3 "${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/release_checks.py"
   tip`, kept as `PRODUCTION TIP <m>`; then `classify-release` (`head: <that head>`); `pre-ship
   release run <class>` (with `--ran-at-train` evidence as usual); the dev deploy wait
   (`release.devDeployVerification`, every release, and **`RELEASE_COMMIT` is always the cut

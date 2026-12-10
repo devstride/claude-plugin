@@ -39,7 +39,22 @@ The full explanation, with the reason behind each choice, is
 
 ## Install
 
-You need Claude Code 2.1.224 or newer. From the root of each repository you use it in:
+You need Claude Code 2.1.251 or newer (2.1.309 or newer on Windows), and Python 3.8 or newer. The
+skills that build and ship work also need the repository on GitHub and the GitHub CLI signed in
+(`gh auth login`); planning works without them.
+
+**On Windows**, install these first, then open a new terminal:
+
+- **Git for Windows** (git-scm.com). The plugin's hooks run in the Git Bash it brings. Without it
+  Claude Code still works, but the plugin's live status, a stop placed on the Fleet and the merge
+  guard are off.
+- **Python 3 from python.org**, with its `py` launcher, not the Microsoft Store's.
+- **The GitHub CLI** (`winget install GitHub.cli`), then `gh auth login`.
+- Keep the repository in a local folder (such as `C:\src`), not one OneDrive syncs.
+
+The two commands below work as they are in PowerShell, Command Prompt and Git Bash.
+
+From the root of each repository you use it in:
 
 ```bash
 claude plugin marketplace add https://api.devstride.com/v1/claude-plugin/marketplace.json
@@ -47,8 +62,14 @@ claude plugin install devstride@devstride --scope project
 ```
 
 The plugin comes from DevStride's own catalog, so a network that filters traffic must allow
-`api.devstride.com` and the download host it redirects to (the documentation site's install page
-names it).
+`api.devstride.com` (the catalog, the DevStride connection and live status), the `media` host
+of the same domain (the plugin download the catalog redirects to), `app.devstride.com` (sign-in and the page that
+approves a computer) and `docs.devstride.com`, beside the hosts Claude Code and GitHub need. With
+single sign-on, also allow the sign-in page DevStride sends the browser to and your company's
+identity provider. A
+proxy that inspects encrypted traffic needs its root certificate where the plugin's Python looks:
+on Windows and Linux the operating system's certificate store; on macOS Python does not read the
+Keychain, so set `SSL_CERT_FILE` to a certificate file that includes the proxy's root.
 
 **Then turn on automatic updates for it**, so Claude Code keeps the plugin current by itself: in
 Claude Code run `/plugin`, open Marketplaces, choose `devstride` and enable auto-update, or add
@@ -162,9 +183,13 @@ The plugin bundles the DevStride MCP server's address, so there is nothing to co
 skills' DevStride tools and [live status on the Fleet](#live-status-on-the-fleet) alike, and it is
 what makes a machine **ready for agents**.
 
-1. In DevStride, create a key under **Profile Settings → API Keys** (the standard roles can; with a
-   custom role that cannot, ask an administrator for the permission to create API keys).
-2. In your own terminal, with the key, the secret and the organization id in the three variables:
+1. In DevStride, create a key (the standard roles can; with a custom role that cannot, ask an
+   administrator for the permission to create API keys). The simplest way is **Settings → AI &
+   Agents → Connect AI → Claude Code** (the API key option): it creates the key and shows a
+   ready-made one-line command that works in any shell, PowerShell included. Or create one under
+   **Profile Settings → API Keys**.
+2. In your own terminal, run that one-line command and then the last line below. Or, in bash or
+   zsh, with the key, the secret and the organization id in the three variables:
 
    ```bash
    claude mcp add --transport http --scope user devstride https://api.devstride.com/mcp \
@@ -820,7 +845,7 @@ jq -n --slurpfile c .claude/ds-config.json '{config: $c[0], heads: ["develop"], 
 under a committed token budget, with rationale moved to per-skill references loaded only at
 the step that needs them; the full before/after table is in the CHANGELOG.
 
-Current version: **7.7.0** — see [CHANGELOG.md](CHANGELOG.md) for what changed, and
+Current version: **7.8.0** — see [CHANGELOG.md](CHANGELOG.md) for what changed, and
 [RELEASING.md](RELEASING.md) for how releases are cut.
 
 The public repository, `devstride/claude-plugin`, is a published copy written only by the release
@@ -907,7 +932,8 @@ afterwards; restart only if reload fails.
 ### The plugin tells you when it is behind
 
 From 1.2.0 the plugin checks at every session start, using a six-hour release cache so most starts
-make no network request. It is silent when current or offline, reads the version *this session* is
+make no network request. It is silent when current or offline (except that with no Python 3 it says what to install, and
+on Windows it tells the model which shell to run the plugin's commands with), reads the version *this session* is
 running, and always finishes under a deadline. Per-repository config may disable checks, update a
 project/local copy bound to that repo, or pin a version. A shared user copy hands off to
 `/devstride:update`; a managed copy stays with its administrator; an ambiguous copy hands off to

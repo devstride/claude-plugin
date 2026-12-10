@@ -29,7 +29,7 @@ sizing narrows how wide the Claude pass looks, never who reviews or whether the 
 3. **Record:** once every finding is terminal and the tree is clean, pipe
    `{base, cycles, engines: [{engine, result, reason?}], findings: [{id, severity, disposition,
    note?}]}` into
-   `python3 ${CLAUDE_PLUGIN_ROOT}/skills/build-item/scripts/review-gate.py record`. Use `fixed`,
+   `python3 "${CLAUDE_PLUGIN_ROOT}/skills/build-item/scripts/review-gate.py" record`. Use `fixed`,
    `dismissed`, `refuted` or `captured`; each note is one line in your own words, never
    an engine's text. Each engine's `result` is its latest across the review (the last cycle it ran; a Claude-only
    follow-up keeps the CLI engine's earlier result): `findings`, `no-findings` or
@@ -38,7 +38,7 @@ sizing narrows how wide the Claude pass looks, never who reviews or whether the 
    and merge base, kept under the repository's git directory on this machine.
    **Then post its proof** (`releaseTrain.reviewEveryLanding` true): push the branch (`git push -u
    origin HEAD`, never to the train) and run `python3
-   ${CLAUDE_PLUGIN_ROOT}/skills/review/scripts/reviewed-status.py post-landing <head> --onto <train>`.
+   "${CLAUDE_PLUGIN_ROOT}/skills/review/scripts/reviewed-status.py" post-landing <head> --onto <train>`.
    That repository admin's `devstride/landing-reviewed` status is what makes the receipt line in the
    merge commit count (`train_receipts.py`); the line alone is text anyone with push access could
    write. `NOT POSTED` → say it once and land anyway: the train's pull request then reviews this

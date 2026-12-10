@@ -343,7 +343,8 @@ Phase D; else the shipped default.
 | `conventionsDoc`, `itemTagFormat`, `lessonsDoc` | From A8, the answers, and the shipped default path |
 | `plugin` | Verbatim — `updateCheck: true`, `autoUpdate: true`, `pin: null`; automatic mutation is project/local-scope only |
 | `stage` | The two A10 keys — `resolve`, `productionStages`. Write the block even when `resolve` is `null` — absent reads as "nobody asked" |
-| `localEnvironment` | The eight A9 keys. Write the block even when every command is `null` — absent reads as "nobody asked" |
+| `localEnvironment` | The eight A9 keys, written even when all are `null`, as for `stage` |
+| `claims` | Asked pre-write if `claim_work` exists (the defaults) |
 
 **The roster must describe what actually exists.** No
 local CLI detected → **omit `localCommand`** (or `null`). No cloud reviewer →
@@ -443,7 +444,7 @@ phase** — it holds each check's full procedure, its run rules, and the failure
    for `review.localCommand` and `review.localAssistCommand`; validate the contract in
    `references/review-engines.md`, then any catalogued engine extras, from help alone without
    spending a model call. **Run
-   `${CLAUDE_PLUGIN_ROOT}/skills/setup/scripts/check-review-engine.sh` and report its lines
+   `"${CLAUDE_PLUGIN_ROOT}/skills/setup/scripts/check-review-engine.sh"` and report its lines
    verbatim**: a catalogued engine missing its read-only flag is `FAIL` — the reviewer can write to
    the tree it reviews; an uncatalogued engine is `UNVERIFIABLE`, held to the contract only, never
    failed for being unrecognised. Cloud: `gh auth status` + repository read — **saying what that does
@@ -463,7 +464,7 @@ phase** — it holds each check's full procedure, its run rules, and the failure
    verification. `release.clearance` set → its shape per the checklist, then `status`.
 
 **The verdict is the output**: every check with its outcome, then one line — **loop-ready** only
-with zero failures; skips and unverifiables are fine, named. Say when **the working tree was
+with zero failures, then (full run) the checklist's closing step; skips and unverifiables are fine, named. Say when **the working tree was
 dirty** and when **the run was offline**.
 
 IMPORTANT:
@@ -471,8 +472,7 @@ IMPORTANT:
   on acceptance — the pull-request workflows.** Everything else is read-only in every phase;
   Phase G runs the repository's own verify commands, asking first where a write looks likely.
 - **Never report a guess as `detected`.**
-- **Absence is information** — no local CLI, no cloud reviewer, no CI provider are real findings
-  with real values, not gaps to fix.
+- **Absence is information** — no local CLI, no cloud reviewer, no CI provider are findings
+  with values, not gaps.
 - **Never write a config that claims an engine the repository does not have** — an aspirational
   roster quietly changes what gets reviewed.
-- **A written config is not a finished one** — Phase G decides.

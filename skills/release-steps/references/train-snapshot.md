@@ -45,7 +45,7 @@ runs, so the release never reviews or merges the live branch. The procedure is
    snapshot branch this session already pushed that has no pull request yet is reused, never cut
    a second time.
 7. **The exclusion check**: `python3
-   ${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/train_exclusions.py --config .claude/ds-config.json
+   "${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/train_exclusions.py" --config .claude/ds-config.json
    --source-before <sourceBefore> --head <snapshot head>` (its header has the rules). Exit 1 →
    `REFUSED`, naming each file in `refused` with §1's sentence, and each `unprovenUnits` entry
    (number, reason) apart: its files go to the owner, not to the source. Never post a proof to

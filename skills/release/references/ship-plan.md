@@ -38,7 +38,7 @@ ready. The script decides this; the list is here so a person can predict it.
 3. **The held units**, once, when the plan is first made: the unit keys of peers under a release
    hold (`${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/release-holds.md`) or with an open
    Needs-you notice. Unknown → leave it out.
-4. **Never decide by eye**: `python3 ${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/ship-plan.py
+4. **Never decide by eye**: `python3 "${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/ship-plan.py"
    decide`, stdin `{now, peerWaitMinutes, enabled, train, me, claims, plan, held, goNow, tz}`.
    `me` is `{"holderDigests": [<story-claim.py digest of this session's holder>], "sessionIds":
    [<claim_record.py's payload.sessionId>]}`.

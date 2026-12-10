@@ -8,7 +8,9 @@
 #     no check.
 #   - SILENT when current or unreachable. It speaks only when there is something for the user
 #     to do, and once when it moves this machine's plugin to DevStride — the token-minimal choice;
-#     doctor reports the last record either way.
+#     doctor reports the last record either way. Two lines are said at every session start on
+#     purpose: with no Python 3, what to install (every other hook is silent then), and on
+#     Windows, which shell the model runs the plugin's commands with.
 #   - Reads the RUNNING version from the loaded copy ($CLAUDE_PLUGIN_ROOT), never from disk, and
 #     identifies that install by installPath, never by a guessed id. Repository opt-in may
 #     auto-update only a project/local install bound to THIS repository. Shared user installs hand
@@ -50,10 +52,20 @@
 # independent repository opt-in.
 
 HOOK_DIR=$(cd "$(dirname "$0")" && pwd)
-. "$HOOK_DIR/python.sh" || exit 0   # the Python 3 to run (on Windows not always `python3`)
+# The Python 3 to run (on Windows not always `python3`). With none, every other hook of this plugin
+# ends quietly, so this is the one place that says so: one line, at every session start.
+if ! . "$HOOK_DIR/python.sh"; then
+  echo "devstride plugin: Python 3 was not found on this computer, so in this session the plugin's live status on the Agent Fleet, a stop placed there and the merge guard are all off, and its skills cannot run their scripts. Tell the person now, in one sentence: install Python 3 (on Windows from python.org, not the Microsoft Store), then start Claude Code again."
+  exit 0
+fi
 case "${OSTYPE:-}" in
-  # Python on Windows ends each printed line with \r\n, and $(...) keeps the \r: drop it.
-  msys* | cygwin* | win32*) python3() { ( set -o pipefail; command "$DEVSTRIDE_PY" "$@" | tr -d '\r' ); } ;;
+  msys* | cygwin* | win32*)
+    # Python on Windows ends each printed line with \r\n, and $(...) keeps the \r: drop it.
+    python3() { ( set -o pipefail; command "$DEVSTRIDE_PY" "$@" | tr -d '\r' ); }
+    # On Windows Claude often has two shells. Only Git Bash finds the plugin's python3 and reads
+    # its skills' command lines as written, so the model is told at each session start which to use.
+    echo "devstride plugin (Windows): run this plugin's skill commands (the python3, bash and sh lines its skills give) with the Bash tool, never with PowerShell, where python3 is not the plugin's Python."
+    ;;
   *) python3() { command "$DEVSTRIDE_PY" "$@"; } ;;
 esac
 PORTABLE_DIR="$HOOK_DIR/../skills/build-item/scripts"
@@ -173,7 +185,7 @@ def version(value):
 
 def identity(value):
     return (value.st_dev, value.st_ino, value.st_mode, value.st_uid,
-            value.st_size, value.st_mtime_ns, value.st_ctime_ns, value.st_nlink)
+            value.st_size, value.st_mtime_ns, (getattr(value, "st_birthtime_ns", 0) if os.name == "nt" else value.st_ctime_ns), value.st_nlink)
 
 def moved_identity(value):
     # A same-directory rename changes ctime on macOS. Everything else still identifies the
@@ -640,7 +652,7 @@ try:
   os.write(fd,data); os.fsync(fd); os.close(fd); fd=None
   try: current=os.stat(at(name)[0],follow_symlinks=False,**at(name)[1])
   except FileNotFoundError: current=None
-  identity=lambda s: None if s is None else (s.st_dev,s.st_ino,s.st_size,s.st_mtime_ns,s.st_ctime_ns,s.st_mode,s.st_uid,s.st_nlink)
+  identity=lambda s: None if s is None else (s.st_dev,s.st_ino,s.st_size,s.st_mtime_ns,(getattr(s, "st_birthtime_ns", 0) if os.name == "nt" else s.st_ctime_ns),s.st_mode,s.st_uid,s.st_nlink)
   if identity(current)!=identity(original): raise ValueError()
   if AT: os.replace(temporary,name,src_dir_fd=directory,dst_dir_fd=directory); temporary=""; os.fsync(directory)
   else: os.replace(at(temporary)[0],at(name)[0]); temporary=""

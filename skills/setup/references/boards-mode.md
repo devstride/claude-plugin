@@ -5,7 +5,7 @@ load: contract
 
 Asks the engineer where work belongs and writes the answer as ordered rules. It reads DevStride
 and **never writes to it**: no item is moved here. Every check and every resolution is
-`python3 ${CLAUDE_PLUGIN_ROOT}/skills/setup/scripts/board-placement.py` — never decided by eye.
+`python3 "${CLAUDE_PLUGIN_ROOT}/skills/setup/scripts/board-placement.py"` — never decided by eye.
 The build loop's half is `${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/board-placement.md`;
 doctor's read-only half is `${CLAUDE_PLUGIN_ROOT}/skills/doctor/references/boards.md`.
 

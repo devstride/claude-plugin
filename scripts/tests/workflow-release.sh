@@ -428,7 +428,7 @@ else:
               "**Untrusted content**", "**One session runs the release in order, one step at a time**", "a stopped one is adopted",
               "**A. Run.**", "**B. Stops.**", "**C. Mixed sessions.**", "**D. The next release, and the owed ones.**",
               "--release-notes <false|true|draft>", "`no docs` / `skip docs`", "**`docs only`** / **`release-notes only`** / **`post-deploy only`**",
-              "backstop.py due", "**A bare profile word**", "**`started-by: auto`**", "release.clearance.scope", "## No runner"]
+              "backstop.py\" due", "**A bare profile word**", "**`started-by: auto`**", "release.clearance.scope", "## No runner"]
     check("(31) the entry carries every floor, argument and loop duty", [f for f in FLOORS if f not in flat(entry)], [])
     check("(32) the entry has no numbered step left", re.findall(r"^#+ (?:\d+[a-z]?\.|5[a-e]\.)", entry, re.M), [])
     check("(33) the entry body is at most 4,000 tokens (bytes / 3)", (len(entry.encode("utf-8")) + 2) // 3 <= 4000)

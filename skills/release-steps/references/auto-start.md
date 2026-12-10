@@ -15,7 +15,7 @@ claim is taken.
    `autoStart` `START` in its result (trigger 5, from this run's recorded results: the runner's
    `status`, never memory) → `SKIP started at the levelling`: that release is the loop's to start,
    and never a second beside it.
-3. **Look**: `python3 ${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/auto-start.py check` (it fetches
+3. **Look**: `python3 "${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/auto-start.py" check` (it fetches
    the train and the release source).
    - `SKIP <reason>` → `SKIP <reason>`, saying nothing more.
    - `ERROR <why>` (a renamed train names the cutover) → `ERROR <why>`, said once. The run ends

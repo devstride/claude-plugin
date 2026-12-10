@@ -31,7 +31,7 @@ merge gate are read there.
    origin/<productionBranch>` (a conflict → `STOPPED`, naming the files), push, **`pr` driven**
    with the base passed explicitly, `merge-only: true` and a scope manifest naming only the
    conflict resolutions, then the `MERGE` line of `python3
-   ${CLAUDE_PLUGIN_ROOT}/skills/pr/scripts/merge-gate.py <n> <settled head> --delete-branch`
+   "${CLAUDE_PLUGIN_ROOT}/skills/pr/scripts/merge-gate.py" <n> <settled head> --delete-branch`
    (the sync branch is disposable; never a protected one). `REFUSE` or `ERROR` → `STOPPED`.
    Then `git fetch origin <productionBranch> <releaseSource>` again → `DONE`.
 6. **Settle.** Under `merge-and-deploy`, after `DONE` or `ALREADY SYNCED`: the provider's

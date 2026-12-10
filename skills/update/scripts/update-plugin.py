@@ -226,7 +226,7 @@ def safe_json_file(
             value.st_ino,
             value.st_size,
             value.st_mtime_ns,
-            value.st_ctime_ns,
+            (getattr(value, "st_birthtime_ns", 0) if os.name == "nt" else value.st_ctime_ns),
             value.st_mode,
             value.st_uid,
             value.st_nlink,
@@ -1057,7 +1057,7 @@ def _verify_installed_payload(
         value.st_uid,
         value.st_nlink,
         value.st_mtime_ns,
-        value.st_ctime_ns,
+        (getattr(value, "st_birthtime_ns", 0) if os.name == "nt" else value.st_ctime_ns),
     )
     try:
         root_fd = open_dir(root)

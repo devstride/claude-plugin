@@ -17,13 +17,15 @@ fails open. Its docstring is the contract in full; this page is the summary a pe
   --show-toplevel` (a `git -C` folder it cannot know, after expanding `~` and a variable set on the
   line, is the current one). A command that runs in a repository with no such file, or with `mergeGuard`
   switched off (`enabled: false`, or the whole block `null`), is not judged and nothing is printed.
-- **Check** — `PreToolUse` on the `Bash` tool, for any command line that mentions `git` or `gh`.
+- **Check** — `PreToolUse` on the `Bash` and `PowerShell` tools, for any command line that mentions `git` or `gh`.
   An allowed command prints nothing. A refused one prints
   `{"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
   "permissionDecisionReason": "<why, and what to do instead>"}}`, and Claude Code does not run it.
-  A request for help (`-h`, `--help`) passes before anything is looked up. The guard reads Bash
-  commands only: a command run through another shell tool (such as PowerShell on Windows) is not
-  judged.
+  A request for help (`-h`, `--help`) passes before anything is looked up. A command Claude runs
+  through PowerShell on Windows is judged too, read by Bash's rules (the paragraph below) with a backslash as a path
+  separator and a backtick line continuation joined, so a PowerShell-only construct that hides
+  `git` or `gh` is not seen: an alias, `Invoke-Expression`, `&` with a built string, a
+  `try`/`catch` block, a script block passed to a cmdlet, or an assignment (`$r = git ...`).
 - **Banner** — `SessionStart` (`startup`, `resume`): the current branch, what kind of branch it is
   and where it lands, an open release pull request into the production branch, and how far the
   release train is ahead of the base branch. It reads only and never fetches.

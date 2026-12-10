@@ -30,7 +30,7 @@ or when a person names it: the backstop reads only the lines it recorded.
 `… after I20101 is live`, `… until check <name> passes`. Ask with `"scope": "start"`; a release
 request never reads a `Start hold:` line, nor a start request a `Release hold:` one.
 
-**The decision is code:** `python3 ${CLAUDE_PLUGIN_ROOT}/skills/build-item/scripts/release-holds.py
+**The decision is code:** `python3 "${CLAUDE_PLUGIN_ROOT}/skills/build-item/scripts/release-holds.py"
 decide` with `{"items": [{"number", "description"}...]}`: the item and every ancestor up to the
 root, each read with `get_item(view: 'full')`. Fetch the production branch first. It answers
 `{held, holds, reason}`; exit 2 → treat as held and report its line. Each hold's `reason` is its

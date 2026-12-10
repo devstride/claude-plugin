@@ -121,7 +121,7 @@ Unnumbered plan → that file's handling: no prefix, and say so in the report.
   consequence included) against the current plan, never assuming the splice worked. If it picks
   something else, say so plainly — the user may raise the container's dates or accept a later slot.
 - If Enable Link Mode is ON, dependents may have been forward-rescheduled when the edge landed
-  (`auto-scheduler-off.md`) — warn the user to disable it in Settings → Organization.
+  (`auto-scheduler-off.md`) — warn the user to disable it in Settings → Admin → Global Automations.
 - Report: number/title with its prefix (or the unnumbered note), the parent (created or reused),
   the upstream/downstream splice, and whether `/devstride:build-item next` will pick it up next.
 

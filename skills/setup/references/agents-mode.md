@@ -6,7 +6,7 @@ load: contract
 The one setup mode that WRITES TO DEVSTRIDE, and only to create or adopt what the
 `activeAgents` block needs: a board, a tag, the tag's place in tag groups, a shared table view,
 the organization's record of that board and tag, and the block itself. Opt-in: a repository without the block, or one that never runs this mode,
-gets no DevStride write from the plugin for this feature. Every check and merge is `python3 ${CLAUDE_PLUGIN_ROOT}/skills/setup/scripts/active-agents.py` — never
+gets no DevStride write from the plugin for this feature. Every check and merge is `python3 "${CLAUDE_PLUGIN_ROOT}/skills/setup/scripts/active-agents.py"` — never
 decided by eye. The build loop's half is
 `${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/active-agents.md`; doctor's read-only half is
 `${CLAUDE_PLUGIN_ROOT}/skills/doctor/references/agents.md`.

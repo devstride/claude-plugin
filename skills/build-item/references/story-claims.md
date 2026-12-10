@@ -19,7 +19,7 @@ heartbeats, no message; build exactly as before. Hotfixes never take a `story` c
   else 240 (outside 1..1440 is ignored with a warning).
 - **`provider: devstride`**: call your own DevStride MCP tools `claim_work`, `heartbeat_claim`,
   `release_claim`, `get_claim`. `holder` is the output of
-  `${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/clearance-github.sh identity --checkout`, run in the
+  `"${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/clearance-github.sh" identity --checkout`, run in the
   leased checkout (one holder rule for
   every build-loop claim), the other fields from the record below. The holder is bearer-like: pass it only
   as that argument, never print it, log it or put it in a comment; the server returns its digest
@@ -30,7 +30,7 @@ heartbeats, no message; build exactly as before. Hotfixes never take a `story` c
   `LOST`, `OK`, `NOT HOLDER`, `ABSENT`, `FORBIDDEN`, `UNREACHABLE`, `ERROR`), then the claim JSON.
   Exit 0 won or ok, 2 lost, 4 not the holder, 1 anything else.
 - **Never decide by eye.** Pipe the answer to
-  `python3 ${CLAUDE_PLUGIN_ROOT}/skills/build-item/scripts/story-claim.py decide` (stdin
+  `python3 "${CLAUDE_PLUGIN_ROOT}/skills/build-item/scripts/story-claim.py" decide` (stdin
   `{mode, item, response, me, now, tz}`; `me` is the digest of your holder, `digest` prints it from
   stdin) and follow its `action`: `proceed`, `skip`, `stop`, `takeover` (claim again with its
   `takeoverDigest` as the takeover's expected holder digest), `reclaim` (claim again, plainly) or
@@ -41,7 +41,7 @@ heartbeats, no message; build exactly as before. Hotfixes never take a `story` c
 Every `claim_work` call takes `machine`, `sessionName` (when printed), `session` (when printed)
 and `payload`, and every `heartbeat_claim` the `session` (when printed) and `payload` (so the branch
 stays current), verbatim from
-`python3 ${CLAUDE_PLUGIN_ROOT}/skills/build-item/scripts/claim_record.py`, run in the checkout
+`python3 "${CLAUDE_PLUGIN_ROOT}/skills/build-item/scripts/claim_record.py"`, run in the checkout
 before each call. `session` names the session on the Agent Fleet and lets the session's live status
 keep the claim alive whatever holder took it (a token in the environment, not only the session's
 own id), when the session's reports come from the same person.

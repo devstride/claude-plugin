@@ -16,7 +16,7 @@ its section "The driver", run by the session that holds the `release-train` clai
    adopted (it already fixed what it carries: only the path that cuts a fresh snapshot gathers).
 3. **Run "The driver" steps 1 to 4 as written**: the plan already on the claim (read back every
    time, after a compaction too), every page of the declarations, the held units once, then
-   `python3 ${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/ship-plan.py decide`. Never decide by eye.
+   `python3 "${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/ship-plan.py" decide`. Never decide by eye.
    `goNow` is true only when the person said "go now" for this release in this session.
 4. **`wait`** → its step 5: heartbeat the `release-train` claim with phase `gathering` and the
    plan, say its `message` once, wait in the background, and decide again. The wait ends after

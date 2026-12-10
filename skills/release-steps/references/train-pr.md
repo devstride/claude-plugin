@@ -32,7 +32,7 @@ step's.
      (`${CLAUDE_PLUGIN_ROOT}/skills/release/references/ship-plan.md` "The durable record"); no
      finished plan → no line;
    - with `releaseTrain.reviewEveryLanding` true, under `## Review evidence`, the `body` of
-     `python3 ${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/train_receipts.py --config
+     `python3 "${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/train_receipts.py" --config
      .claude/ds-config.json --source-before <sourceBefore> --head <snapshot head>` (exit 2 → no
      verdict line: stop on the error), and what it does not cover: no reviewer reads how the
      one-offs interact with each other; the one CI run over the combined train checks that.

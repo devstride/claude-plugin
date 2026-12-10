@@ -9,7 +9,7 @@ agents may build one plan at once is an organization setting stored in DevStride
 in Settings; 3 unless changed, 1 for one at a time). Claims decide everything here; a
 speed bump, not a lock: a person or an older plugin that never claims is not counted.
 
-Every decision is `python3 ${CLAUDE_PLUGIN_ROOT}/skills/build-item/scripts/plan-slot.py
+Every decision is `python3 "${CLAUDE_PLUGIN_ROOT}/skills/build-item/scripts/plan-slot.py"
 <decide|mine|free|full|room|machine>` (JSON on stdin; exit 2 is one refusal line), never judged by eye. The
 holder, the record and the degrade rules are `story-claims.md`'s; the holder is never printed,
 only its digest.

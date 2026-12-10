@@ -56,8 +56,7 @@ next action. For each failure symptom, read
   helper (not Releases) and report installed/newest. If behind, record `/devstride:update`
   as the first next action (Doctor never runs it; a held move's own fix instead, "Plugin source") and continue with every remaining section. If the
   skill is unavailable, print exact id/scope bootstrap commands, then reload and check for errors.
-- **`python3` on PATH** — the session-start hook and the reviewer wait script need it. FAIL,
-  a platform install hint.
+- **Machine** — the four checks in `${CLAUDE_PLUGIN_ROOT}/skills/doctor/references/machine-checks.md`.
 - **User cache** — saved library skills (WARN for one failing its fingerprint) and learned reviewer
   latency (INFO): `${CLAUDE_PLUGIN_ROOT}/skills/doctor/references/skill-cache.md`.
 - **Session-start check** — read the per-repository record
@@ -89,7 +88,7 @@ next action. For each failure symptom, read
 - **Present and parses** — read `.claude/ds-config.json`. Absence is legal: report shipped defaults,
   but do not call ready until the effective branches pass below.
 - **Config shape** — present → run `python3
-  ${CLAUDE_PLUGIN_ROOT}/skills/doctor/scripts/validate-config.py .claude/ds-config.json` (the
+  "${CLAUDE_PLUGIN_ROOT}/skills/doctor/scripts/validate-config.py" .claude/ds-config.json` (the
   schema of this installed release) and report its lines in its own words: `ERROR` is a FAIL,
   `WARN` a warning; exit 2 (unreadable, unparsable) is a FAIL. An unknown key is never a typo
   accusation and its `did you mean` a possibility, not a verdict; keys the repository's own skills
@@ -114,14 +113,13 @@ next action. For each failure symptom, read
   `${CLAUDE_PLUGIN_ROOT}/skills/release/references/branch-patterns.md`) → WARN (unprotected);
   `releaseTrain.branch` absent on `origin` → INFO; `supportTrain` only → NOTE; both → ERROR. Explicit names win; for missing fallback only, match whole remote-head
   names: production = `main`, `master`, `production`, `prod`; development = `develop`,
-  `development`, `staging`, `stage`, `canary`, `test`, `testing`, `qa`; `trunk` may be a single
-  trunk.
+  `development`, `staging`, `stage`, `canary`, `test`, `testing`, `qa`; `trunk` is production.
 
   - One development + one production candidate: print the four-key mapping (base/release source on
     development; production/hotfix on production).
   - Multiple candidates for either role: list them as ambiguous; never pick first.
-  - One production candidate or `trunk` plus topic branches only: suggest all four on that trunk,
-    requiring confirmation.
+  - One production candidate or `trunk` plus topic branches only, or base/release source equal
+    to production: FAIL; create a development branch for them (no merge enters production).
   - Development only: suggest base/release source only; never infer production from staging,
     canary, test, or QA.
 
@@ -187,8 +185,8 @@ next action. For each failure symptom, read
   FAIL.
 - **`conventionsDoc` exists** — set → the file must be present.
 - **`consequenceNotices`, `sessionModels`** — report the lines of `python3
-  ${CLAUDE_PLUGIN_ROOT}/skills/build-item/scripts/consequence-notices.py doctor` (`ERROR` FAILs)
-  and `python3 ${CLAUDE_PLUGIN_ROOT}/hooks/session-runtime.py models-report` (`WARN` warns); a
+  "${CLAUDE_PLUGIN_ROOT}/skills/build-item/scripts/consequence-notices.py" doctor` (`ERROR` FAILs)
+  and `python3 "${CLAUDE_PLUGIN_ROOT}/hooks/session-runtime.py" models-report` (`WARN` warns); a
   `notify` name `resolve_user` cannot find WARNs.
 - **`needsYou`** — `${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/needs-you.md` "Doctor".
 - **`drillSessions`** — `${CLAUDE_PLUGIN_ROOT}/skills/setup/references/drill-sessions.md` "Doctor".
@@ -268,7 +266,7 @@ Two separate checks, and **the first is the one everyone misses**:
   `${CLAUDE_PLUGIN_ROOT}/skills/setup/references/review-engines.md` — **never fault one for being
   unrecognised**; apply a catalogued engine's extras (Codex: a literal effort tier is an
   optimization warning). **Run
-  `${CLAUDE_PLUGIN_ROOT}/skills/setup/scripts/check-review-engine.sh`** and report every line it
+  `"${CLAUDE_PLUGIN_ROOT}/skills/setup/scripts/check-review-engine.sh"`** and report every line it
   prints verbatim as that command's `Found:`. A catalogued engine whose command lacks its
   read-only flag is a **FAIL** — Why it matters: the reviewer can write to the tree it reviews;
   Fix: the script's `Fix:` line, verbatim. An `UNVERIFIABLE` line (uncatalogued engine, held to

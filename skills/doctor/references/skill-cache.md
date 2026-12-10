@@ -7,7 +7,7 @@ Both live in `${XDG_CACHE_HOME:-~/.cache}/devstride-plugin/`, outside the reposi
 
 ## Saved library skills
 
-Run `python3 ${CLAUDE_PLUGIN_ROOT}/skills/run-workflow/scripts/library_skill.py list` with `{}` on
+Run `python3 "${CLAUDE_PLUGIN_ROOT}/skills/run-workflow/scripts/library_skill.py" list` with `{}` on
 stdin. Report the number of entries and `totalBytes`. No entries, or no cache folder → INFO ("no
 saved library skills"). Each entry with `valid: false` → WARN, naming its organization, skill and
 version: "this saved copy fails its fingerprint; the next run fetches it again". The repair is Tier B

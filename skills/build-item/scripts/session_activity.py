@@ -53,7 +53,7 @@ TOOL = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")   # a tool's name as DevStride ta
 KINDS = {"PostToolUse": "tool", "PostToolUseFailure": "tool", "UserPromptSubmit": "prompt",
          "Stop": "turn-end", "StopFailure": "turn-end"}   # the hook events that note an entry
 FILE_TOOLS = {"Read": "file_path", "Edit": "file_path", "Write": "file_path", "NotebookEdit": "notebook_path"}
-DESCRIBED = ("Bash", "Agent", "Task")   # tools whose call carries its own description
+DESCRIBED = ("Bash", "PowerShell", "Agent", "Task")   # tools whose call carries its own description
 TEXT_MAX = 160           # UTF-16 units, as DevStride counts them
 SCRUB_AHEAD = 2048       # characters past the cut read for a credential the cut would split
 HOLDER = re.compile(r"^[A-Za-z0-9_-]{1,64}\Z")   # what names who switched noting on

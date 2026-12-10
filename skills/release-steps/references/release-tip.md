@@ -15,7 +15,7 @@ cited, not copied; the stamp's rules are the header of
    see exactly that tree. A dirty checkout → no verdict line, naming the files: nothing is
    discarded.
 2. **FIRST, before any check**: `python3
-   ${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/release_checks.py tip` → `PRODUCTION TIP <m>`.
+   "${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/release_checks.py" tip` → `PRODUCTION TIP <m>`.
    The stamp's baseline is the production tip the checks STARTED against, so a merge that lands
    while they run (the release ahead merging during a long dev deploy wait) reads as changed,
    never as the baseline.

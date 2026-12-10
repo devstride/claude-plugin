@@ -9,7 +9,7 @@ Three rules, each opt-in. With no `claims` block, `release.autoStart`,
 ## The train claim — every release, when a `claims` block is configured
 
 - **Kind `release-train`, key `<owner>/<repo>`** (`python3
-  ${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/auto-start.py key`). **One lock order, train then
+  "${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/auto-start.py" key`). **One lock order, train then
   tower, for every run:** the `train-claim` step claims it FIRST — before `release-shape` adopts an
   open release pull request, before the `tower-claim` step, and before the train phase opens or
   adopts a train pull request — for a hand-started
@@ -83,7 +83,7 @@ A repository's own landing command may run `check` itself after a landing on the
 the instruction to release now (trigger 1's look, made where the landing happens): the caller
 then follows this section from `START`, claiming the train claim first like any trigger.
 
-At a trigger run `python3 ${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/auto-start.py check`
+At a trigger run `python3 "${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/auto-start.py" check`
 (it fetches the train and the release source; a renamed train is an `ERROR` naming the cutover). `SKIP <reason>` → carry on, saying nothing;
 `ERROR` → say it once and carry on. `START …` → claim the train (above, mode `select`): lost → carry on
 silently; won → invoke **`release`** in this session, declaring `started-by: auto`; its train phase
@@ -115,7 +115,7 @@ nothing: it claims the tower only on the yes (`clearance.md`).
 ## The standing yes — `release.lightRelease.standingYes`, `release.fullRelease.standingYes`
 
 At `go-ahead`, after the pre-merge check and the recap, run
-`python3 ${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/standing-yes.py --pr <n> --head <head>
+`python3 "${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/standing-yes.py" --pr <n> --head <head>
 --class "<classify-release line>" --checks green|red --unresolved <count>
 --pre-ship "<pre-ship-release verdict line>" --pre-merge "<pre-merge-check verdict line>" --previous-release <gate exit> --dev-deploy <exit>|not-applicable --tower
 "<provider status output>" --reviewed-head <reviewedHead>`. `--head` is the release pull request's

@@ -5,7 +5,7 @@ load: contract
 
 Part of the `agents` section. **Doctor writes nothing here**: only `list_boards`, `list_teams`,
 `get_work_type_hierarchy`, `get_organization_metadata` and `python3
-${CLAUDE_PLUGIN_ROOT}/skills/setup/scripts/board-placement.py` (`validate`, `classify`). The
+"${CLAUDE_PLUGIN_ROOT}/skills/setup/scripts/board-placement.py"` (`validate`, `classify`). The
 rules and how they are set: `${CLAUDE_PLUGIN_ROOT}/skills/setup/references/boards-mode.md`. Each
 finding's severity is the `severity` `classify` gives it.
 

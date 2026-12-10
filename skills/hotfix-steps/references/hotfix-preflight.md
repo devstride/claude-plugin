@@ -14,7 +14,7 @@ load: contract
 - **Recommend stopping any running dev server BEFORE the switch** — production code under a server
   or a database migrated to the development schema causes confusing failures. It runs in the user's
   terminal, so remind them now; you cannot stop it.
-- **The name** comes from `python3 ${CLAUDE_PLUGIN_ROOT}/skills/hotfix-steps/scripts/hotfix-name.py`, given
+- **The name** comes from `python3 "${CLAUDE_PLUGIN_ROOT}/skills/hotfix-steps/scripts/hotfix-name.py"`, given
   `{config, userName, branchArgument, today}` on stdin (`userName` from `git config user.name`,
   `today` the local date). No branch argument and none in `answer` → `NEEDS INPUT branch name`; an
   empty or ambiguous user name (exit 2) → `NEEDS INPUT user name`: ask.

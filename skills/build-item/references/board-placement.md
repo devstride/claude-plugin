@@ -4,7 +4,7 @@ load: contract
 # The build loop's board placement step
 
 Only when `boardPlacement` is set in `.claude/ds-config.json`, and then only when `python3
-${CLAUDE_PLUGIN_ROOT}/skills/setup/scripts/board-placement.py validate` prints `VALID`. **An
+"${CLAUDE_PLUGIN_ROOT}/skills/setup/scripts/board-placement.py" validate` prints `VALID`. **An
 absent or null block does nothing here, ever**; `INVALID` is one progress-table line and nothing
 is placed. The rules and how they are set: `${CLAUDE_PLUGIN_ROOT}/skills/setup/references/boards-mode.md`.
 Work is placed when it STARTS, so this runs in plan mode and for a one-off alike, and every

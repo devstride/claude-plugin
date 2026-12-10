@@ -18,6 +18,11 @@ fi
 found=$(grep -nE '^import fcntl|^from fcntl|shell=True|strftime\([^)]*%-' hooks/*.py skills/*/scripts/*.py 2>/dev/null \
   | grep -v '^skills/build-item/scripts/portable.py:' | grep -vE ':[0-9]+:\s*#' | grep -v '# .*shell=True' || true)
 if [ -z "$found" ]; then ok "(2) no top-level fcntl import, shell=True or %- date format outside portable.py"; else bad "(2) $found"; fi
+# On Windows, Python 3.12 and later give a different st_ctime_ns for one file by path and by open
+# handle, so a check comparing the two always fails there: every use reads the creation time instead.
+found=$(grep -nE 'st_ctime_ns' hooks/*.py hooks/*.sh skills/*/scripts/*.py skills/*/scripts/*.sh 2>/dev/null \
+  | grep -v 'if os.name == "nt" else [A-Za-z_]*\.st_ctime_ns)' || true)
+if [ -z "$found" ]; then ok "(2b) no file check compares st_ctime_ns on Windows"; else bad "(2b) $found"; fi
 out=$(cd "$(mktemp -d)" && OSTYPE=msys PATH=/usr/bin:/bin HOME="$PWD" bash -uc '. "$1/hooks/python.sh"; echo "$?:${DEVSTRIDE_PY:+set}"' _ "$ROOT" 2>&1)
 case "$out" in 0:set) ok "(3) the launcher finds Python on a Windows-style shell with no cache, under set -u" ;; *) bad "(3) $out" ;; esac
 if out=$(python3 - "$ROOT" <<'PY' 2>&1

@@ -5,7 +5,7 @@ load: contract
 
 Only when `.claude/ds-config.json` sets `boardPlacement.homeSweep` to `true`; once per build-loop
 run, at the first pickup. A work type's home board is the one long-lived board a repository rule
-places that type alone on (`${CLAUDE_PLUGIN_ROOT}/skills/setup/scripts/board-placement.py home`,
+places that type alone on (`python3 "${CLAUDE_PLUGIN_ROOT}/skills/setup/scripts/board-placement.py" home`,
 repository rules only). An item on any board is never moved: that board is a person's choice.
 
 1. `get_organization_metadata`: the work types that are not archived.

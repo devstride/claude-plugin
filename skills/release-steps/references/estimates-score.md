@@ -14,12 +14,12 @@ never blocks or delays a release: every answer continues.
    already-scored quote is never scored twice.
 2. **Only after the deploy confirmation**: `confirm-deploy` answered `CONFIRMED` or
    `NOT CONFIGURED` (its confirmation skipped). Unconfirmed never reaches here: the run stopped.
-3. **List what shipped**: `python3 ${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/estimate.py
+3. **List what shipped**: `python3 "${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/estimate.py"
    shipped --merge <sha> --json` — the landings that merge brought, each with the items its commit
    message names.
 4. **Score each open quote.** For each `[estimate v1 sha=<landing>…]` token a listed item carries
    with no `[estimate-score v1 …]` token for the same `sha` and `quoted`: `python3
-   ${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/estimate.py score --sha <sha> --quoted <quoted>
+   "${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/estimate.py" score --sha <sha> --quoted <quoted>
    --low <low> --high <high>`, then `add_comment` on that item: "Estimate scored: <line>" and its
    token, exactly as `estimates.md` gives them.
 5. **Answer.** At least one quote scored → `SCORED <count>`. No open quote (none carried, or every

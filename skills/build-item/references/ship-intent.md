@@ -18,7 +18,7 @@ declare nothing, say nothing. A session on an older plugin simply does not decla
 
 - **Kind `ship-intent`, key the unit**: the item number for a story or one-off, the release unit's
   number for its release; for a hotfix or a pull request with no item, its branch name.
-- **Build it, never type it**: `python3 ${CLAUDE_PLUGIN_ROOT}/skills/build-item/scripts/ship-intent.py
+- **Build it, never type it**: `python3 "${CLAUDE_PLUGIN_ROOT}/skills/build-item/scripts/ship-intent.py"
   record` (stdin `{route, unit, branch, target, stage, class?, expiryMinutes?}`) prints the `kind`,
   `key`, `phase`, `expiryMinutes` and the seven-key `payload` (`route`, `unit`, `branch`, `target`,
   `class`, `stage`, `readyBy`) to send; it refuses any other key. `expiryMinutes` is the

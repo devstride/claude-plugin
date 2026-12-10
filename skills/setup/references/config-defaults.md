@@ -331,9 +331,11 @@ a trailing `[-n]`): `${CLAUDE_PLUGIN_ROOT}/skills/release/references/branch-patt
 
 ## Release clearance, the release tower and claims
 
-Optional, and `setup` writes none of them: each changes how work is sequenced across machines, the
+Optional, and `setup` writes none of them except `claims`, which it offers (below): each changes how work is sequenced across machines, the
 operator's decision. Absent, nothing is claimed and nothing is shown — except `workflows`, which
 keeps and sends a run's history with no other key set (its paragraph below).
+
+**Setup offers `claims`.** When the DevStride connection offers `claim_work`, setup asks once ("claim each story, so two people's agents do not build the same one? It holds while DevStride is reachable and the key may claim") and on a yes writes `"claims": { "provider": "devstride" }`; a no, or no such tool, writes nothing. It asks with Phase D's questions, before the write, and says what a yes also switches on: each release takes one claim so only one session runs it, sessions show what they are about to ship, and a starting release may wait up to 15 minutes for work a peer says is nearly ready (`release.coordination.enabled: false` turns the last two off).
 
 | Key | Shape | Absent means |
 | --- | --- | --- |

@@ -442,9 +442,10 @@ CMDS="$(python3 - "$ROOT/hooks/hooks.json" <<'PY'
 import json, sys
 hooks = json.load(open(sys.argv[1]))["hooks"]
 found = [(e, g.get("matcher"), h) for e in hooks for g in hooks[e] for h in g["hooks"] if "hooks/merge-guard.py" in h["command"]]
-assert [(e, m) for e, m, _ in found] == [("SessionStart", "startup|resume"), ("PreToolUse", "Bash")], found
+assert [(e, m) for e, m, _ in found] == [("SessionStart", "startup|resume"), ("PreToolUse", "Bash|PowerShell")], found
 for e, m, h in found:
     assert h.get("timeout") == 30 and h.get("type") == "command" and h["command"].startswith('. "${CLAUDE_PLUGIN_ROOT}/hooks/python.sh" || exit 0; "$DEVSTRIDE_PY" ') and h["command"].endswith("; exit 0"), h
+assert all(h.get("onFailure") == "continue" for e in hooks for g in hooks[e] for h in g["hooks"]), "a hook without onFailure continue"
 print(found[1][2]["command"])
 PY
 )"; WIRED=$?
@@ -453,8 +454,52 @@ P='{"tool_input":{"command":"git push origin master"},"cwd":"'"$REPO"'"}'
 A="$(printf '%s' "$P" | env -i PATH="$WORK/nobin" HOME="$HOME" CLAUDE_PLUGIN_ROOT="$ROOT" /bin/sh -c "$CMDS" 2>&1)"; RA=$?
 OUT="$(printf '%s' "$P" | CLAUDE_PLUGIN_ROOT="$ROOT" /bin/sh -c "$CMDS" 2>/dev/null)"; RC=$?
 if [ "$WIRED" = 0 ] && [ "$RA:$A" = "0:" ] && denied "Nothing pushes to master"; then
-  ok "(19) hooks.json runs banner on SessionStart startup|resume and check on Bash, 30 s each; with no python3 it is silent"
+  ok "(19) hooks.json runs banner on SessionStart startup|resume and check on Bash and PowerShell, 30 s each; with no python3 it is silent"
 else bad "(19) wired=$WIRED nopython=$RA:$A out=$OUT"; fi
+# (19b) a PowerShell command is judged too, and a path ending in a backslash hides nothing after it
+P='{"tool_name":"PowerShell","tool_input":{"command":"cd C:\\src\\repo\\; git push origin master"},"cwd":"'"$REPO"'"}'
+OUT="$(printf '%s' "$P" | CLAUDE_PLUGIN_ROOT="$ROOT" /bin/sh -c "$CMDS" 2>/dev/null)"
+if denied "Nothing pushes to master"; then ok "(19b) a PowerShell push after a path ending in a backslash is refused"
+else bad "(19b) out=$OUT P=$P"; fi
+# (19c) a PowerShell push wrapped with a backtick line continuation, and a program named in another case
+mkdir -p "$WORK/outside"
+P='{"tool_name":"PowerShell","tool_input":{"command":"git push origin `\nmaster"},"cwd":"'"$REPO"'"}'
+OUT="$(printf '%s' "$P" | CLAUDE_PLUGIN_ROOT="$ROOT" /bin/sh -c "$CMDS" 2>/dev/null)"; denied "Nothing pushes to master"; C1=$?
+P='{"tool_name":"PowerShell","tool_input":{"command":"Git push origin master"},"cwd":"'"$REPO"'"}'
+OUT="$(printf '%s' "$P" | CLAUDE_PLUGIN_ROOT="$ROOT" /bin/sh -c "$CMDS" 2>/dev/null)"; denied "Nothing pushes to master"; C2=$?
+P='{"tool_input":{"command":"GIT push origin master"},"cwd":"'"$REPO"'"}'
+OUT="$(printf '%s' "$P" | CLAUDE_PLUGIN_ROOT="$ROOT" /bin/sh -c "$CMDS" 2>/dev/null)"; denied "Nothing pushes to master"; C3=$?
+P='{"tool_name":"PowerShell","tool_input":{"command":"# see `notes`\ngit push origin master"},"cwd":"'"$REPO"'"}'
+OUT="$(printf '%s' "$P" | CLAUDE_PLUGIN_ROOT="$ROOT" /bin/sh -c "$CMDS" 2>/dev/null)"; denied "Nothing pushes to master" || C3=1
+P='{"tool_name":"PowerShell","tool_input":{"command":"git -c user.name=\"Build #42\" push origin `\nmaster"},"cwd":"'"$REPO"'"}'
+OUT="$(printf '%s' "$P" | CLAUDE_PLUGIN_ROOT="$ROOT" /bin/sh -c "$CMDS" 2>/dev/null)"; denied "Nothing pushes to master" || C3=1
+P='{"tool_name":"PowerShell","tool_input":{"command":"Push-Location; Set-Location '"$WORK/outside"'; Pop-Location; git push origin master"},"cwd":"'"$REPO"'"}'
+OUT="$(printf '%s' "$P" | CLAUDE_PLUGIN_ROOT="$ROOT" /bin/sh -c "$CMDS" 2>/dev/null)"; denied "Nothing pushes to master" || C3=1
+P='{"tool_name":"PowerShell","tool_input":{"command":"git commit -m \"Fix parser.\n\nCloses #42\" `\n; git push origin master"},"cwd":"'"$REPO"'"}'
+OUT="$(printf '%s' "$P" | CLAUDE_PLUGIN_ROOT="$ROOT" /bin/sh -c "$CMDS" 2>/dev/null)"; denied "Nothing pushes to master" || C3=1
+if [ "$C1$C2$C3" = 000 ]; then ok "(19c) a backtick-continued PowerShell push and a mixed-case program name are refused"
+else bad "(19c) continuation=$C1 Git=$C2 GIT=$C3"; fi
+# (19d) PowerShell's own change-folder commands are followed: a push after Set-Location into the
+# repository is judged by that repository's rules, from a session started outside it
+mkdir -p "$WORK/outside"
+for MOVE in "Set-Location $REPO" "Set-Location -LiteralPath $REPO" "Push-Location $REPO" "sl $REPO"; do
+  P='{"tool_name":"PowerShell","tool_input":{"command":"'"$MOVE"'; git push origin master"},"cwd":"'"$WORK/outside"'"}'
+  OUT="$(printf '%s' "$P" | CLAUDE_PLUGIN_ROOT="$ROOT" /bin/sh -c "$CMDS" 2>/dev/null)"
+  denied "Nothing pushes to master" || { bad "(19d) not refused after: $MOVE (out=$OUT)"; MOVE=; break; }
+done
+[ -n "$MOVE" ] && ok "(19d) a push after Set-Location, Push-Location or sl into a repository is judged there"
+# (19e) in Bash those names change no folder: a push after one is still judged where the shell is
+P='{"tool_input":{"command":"sl '"$WORK/outside"'; git push origin master"},"cwd":"'"$REPO"'"}'
+OUT="$(printf '%s' "$P" | CLAUDE_PLUGIN_ROOT="$ROOT" /bin/sh -c "$CMDS" 2>/dev/null)"
+E1=1; denied "Nothing pushes to master" && E1=0
+P='{"tool_input":{"command":"CD '"$WORK/outside"'; git push origin master"},"cwd":"'"$REPO"'"}'
+OUT="$(printf '%s' "$P" | CLAUDE_PLUGIN_ROOT="$ROOT" /bin/sh -c "$CMDS" 2>/dev/null)"; E2=1; denied "Nothing pushes to master" && E2=0
+P='{"tool_input":{"command":"cd -Path '"$WORK/outside"'; git push origin master"},"cwd":"'"$REPO"'"}'
+OUT="$(printf '%s' "$P" | CLAUDE_PLUGIN_ROOT="$ROOT" /bin/sh -c "$CMDS" 2>/dev/null)"; E3=1; denied "Nothing pushes to master" && E3=0
+P='{"tool_name":"PowerShell","tool_input":{"command":"Set-Location; git push origin master"},"cwd":"'"$REPO"'"}'
+OUT="$(printf '%s' "$P" | CLAUDE_PLUGIN_ROOT="$ROOT" /bin/sh -c "$CMDS" 2>/dev/null)"; E4=1; denied "Nothing pushes to master" && E4=0
+if [ "$E1$E2$E3$E4" = 0000 ]; then ok "(19e) in Bash, sl, CD and cd -Path move nothing, and a bare Set-Location in PowerShell keeps the folder: each push is refused"
+else bad "(19e) sl=$E1 CD=$E2 cd-Path=$E3 bare-Set-Location=$E4"; fi
 
 # (20) the guard runs only the plugin's own scripts and names no repository's tooling
 if ! grep -Eq 'shell=True|urllib\.request|http\.client|socket' "$HOOK" \

@@ -27,7 +27,7 @@ their own terminal, does — it is outside setup's write boundary.
 
 ## The check
 
-`python3 ${CLAUDE_PLUGIN_ROOT}/skills/setup/scripts/drill-token.py check` (from the repository root;
+`python3 "${CLAUDE_PLUGIN_ROOT}/skills/setup/scripts/drill-token.py" check` (from the repository root;
 `--file <path>` names a file directly). One verdict line, quoted as printed:
 
 - `DRILL TOKEN: N/A (drillSessions not set)` — nothing to do.

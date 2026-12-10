@@ -50,7 +50,7 @@ stops the run.
    ship-intent declaration with outcome `landed`
    (`${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/ship-intent.md`). Not configured, off or
    degraded → `claimReleased` / `shipIntentReleased` false, said once; never a failure. Whatever
-   the claims: `python3 ${CLAUDE_PLUGIN_ROOT}/skills/build-item/scripts/session_item.py clear`, so the session's live status stops naming
+   the claims: `python3 "${CLAUDE_PLUGIN_ROOT}/skills/build-item/scripts/session_item.py" clear`, so the session's live status stops naming
    the finished item.
 7. **Report** item + `[N]`, status, dates, PR link or SHA + branch, profile + source, reconciled
    (the profile is the payload's `profile`, its source the payload's `profileSource`).

@@ -24,7 +24,7 @@ cited, not copied.
    own `PRE-SHIP` line ("passed at <sha>"); any other tree needs that pre-ship step at the settled
    head first (`${CLAUDE_PLUGIN_ROOT}/skills/release/references/clearance.md` "Scope
    `merge-and-deploy`"), and then a new stamp, since the old one names a tree that will not
-   merge: `python3 ${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/release_checks.py stamp --head
+   merge: `python3 "${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/release_checks.py" stamp --head
    <settled head> --class <the class at pre-ship> --master <m>`, `<m>` the production tip the
    settled head holds when the catch-up merged production in this round (`release_checks.py tip`,
    then `contains --head <settled head>`: exit 3 → `PRODUCTION MOVED`), else the `master` of this run's

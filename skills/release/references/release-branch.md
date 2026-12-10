@@ -39,7 +39,7 @@ never the live train, is what closes items later. A pull request from before the
 
 **The exclusion check (`train_exclusions.py`).** Migrations and deploy configuration
 (`release.releaseBranchFixExclusions`) may ride the train only inside a REVIEWED release unit. The
-check is `python3 ${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/train_exclusions.py --config
+check is `python3 "${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/train_exclusions.py" --config
 .claude/ds-config.json --source-before <from> --head <to>` (its header documents the rules): over
 each first-parent commit in the range it leaves out merges of `releaseSource` and merges of a pull
 request (GitHub's for that merge commit, whatever its subject; the default subject only if GitHub
@@ -117,7 +117,7 @@ for merged ones take the latest `mergedAt`. Never trust best-match ranking or a 
    exclusion check with `--source-before <sourceBefore> --head <snapshot head>` and put each
    `allowedRenumbers` entry in the body.
 4r. **Review receipts** (`releaseTrain.reviewEveryLanding` true; else step 4 as written). Once the
-   snapshot is cut, run `python3 ${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/train_receipts.py
+   snapshot is cut, run `python3 "${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/train_receipts.py"
    --config .claude/ds-config.json --source-before <sourceBefore> --head <snapshot head>` (its
    header has the rules; exit 2 STOPS). Its `body` goes into the pull request's body under
    `## Review evidence`: every item the train carries with its receipt (engines, cycles), every unit
@@ -186,7 +186,7 @@ for merged ones take the latest `mergedAt`. Never trust best-match ranking or a 
 5. **Merge** — first `git fetch origin <releaseSource>` and run the exclusion check with
    `--source-before <sourceBefore> --head <reviewedHead>` (source merges are not train work, and a
    reviewed release unit is allowed; exit 1 STOPS); then run the `MERGE` line of
-   `python3 ${CLAUDE_PLUGIN_ROOT}/skills/pr/scripts/merge-gate.py <n> <reviewedHead> --delete-branch`
+   `python3 "${CLAUDE_PLUGIN_ROOT}/skills/pr/scripts/merge-gate.py" <n> <reviewedHead> --delete-branch`
    (the snapshot is disposable); `REFUSE` or `ERROR` STOPS. **Never a direct push to `releaseSource`**: its
    own required checks run on the pull request. A verified P1 or serious P2 that is not fixed STOPS
    the release.

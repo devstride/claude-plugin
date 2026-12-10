@@ -77,7 +77,7 @@ def same_identity(left: os.stat_result, right: os.stat_result) -> bool:
         left.st_uid,
         left.st_size,
         left.st_mtime_ns,
-        left.st_ctime_ns,
+        (getattr(left, "st_birthtime_ns", 0) if os.name == "nt" else left.st_ctime_ns),
         left.st_nlink,
     ) == (
         right.st_dev,
@@ -86,7 +86,7 @@ def same_identity(left: os.stat_result, right: os.stat_result) -> bool:
         right.st_uid,
         right.st_size,
         right.st_mtime_ns,
-        right.st_ctime_ns,
+        (getattr(right, "st_birthtime_ns", 0) if os.name == "nt" else right.st_ctime_ns),
         right.st_nlink,
     )
 

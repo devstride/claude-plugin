@@ -48,7 +48,7 @@ repository's last check and how its last session ended.
 
 ## The check
 
-`python3 ${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/backstop.py due --json [--holds <file>]`
+`python3 "${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/backstop.py" due --json [--holds <file>]`
 (`--now <ISO>` replaces the clock in tests). The first line, or the `verdict` field, decides:
 
 | Verdict | Exit | Then |
@@ -101,7 +101,7 @@ purpose `release backstop`) and `trainClaim` (key `<owner>/<repo>`). Every check
 waits computes the same key, whatever its clock or the landings since; once that landing ships, the
 key moves to the next oldest. Read it before claiming: `get_claim` (a `commands` store:
 `claims.commands.get`, which doctor requires) piped as `{"stage": "before", "response": <answer>,
-"now"}` to `python3 ${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/backstop.py decide`. `skip` → stop
+"now"}` to `python3 "${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/backstop.py" decide`. `skip` → stop
 silently: a live claim blocks a start WHOEVER holds it, this session included (a `/loop` that
 started a release at 10:02 starts nothing at 10:12), and is never claimed again, so never renewed
 or extended. `claim` → `claim_work`; `takeover` (the window lapsed) → `claim_work` with `takeover:

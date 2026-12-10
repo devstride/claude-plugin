@@ -20,11 +20,11 @@ exclusion check" and "Release holds"; all cited, not copied.
    of `${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/release-holds.md`. Held → `REFUSED`,
    naming each item and reason.
 4. **The exclusion check again**: `git fetch origin <releaseSource>`, then `python3
-   ${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/train_exclusions.py --config .claude/ds-config.json
+   "${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/train_exclusions.py" --config .claude/ds-config.json
    --source-before <sourceBefore> --head <reviewedHead>` (source merges are not train work, and a
    reviewed release unit is allowed). Exit 1 → `REFUSED`, naming the files; exit 2 → `ERROR`.
 5. **Merge** by running the `MERGE` line of `python3
-   ${CLAUDE_PLUGIN_ROOT}/skills/pr/scripts/merge-gate.py <n> <reviewedHead> --delete-branch` (the
+   "${CLAUDE_PLUGIN_ROOT}/skills/pr/scripts/merge-gate.py" <n> <reviewedHead> --delete-branch` (the
    snapshot is disposable). `REFUSE` → `REFUSED`; `ERROR` → `ERROR`; each with its reason.
    **Never a direct push to the release source**: its own required checks run on the pull request.
 6. **Answer** `MERGED`, with the pull request and the merge commit. One-offs that landed on the

@@ -102,7 +102,7 @@ calls for:
   landing session reviews its own one-off, so many reviews run at once, and the train's pull
   request waits only for its one CI run instead of a batch review.
 - **The landing gate, once settled**: `python3
-  ${CLAUDE_PLUGIN_ROOT}/skills/build-item/scripts/review-gate.py check` with `{"base":
+  "${CLAUDE_PLUGIN_ROOT}/skills/build-item/scripts/review-gate.py" check` with `{"base":
   "origin/<train>", "head": "<HEAD>"}` must answer `small`, `reviewed` or `not-applicable`; its
   `mergeBody` joins this step's `mergeBody`. Exit 2 → LOCAL-FULL (or its follow-up), which records
   the review, then check again. Asked again, check FIRST: `reviewed` settles it, no engine run.

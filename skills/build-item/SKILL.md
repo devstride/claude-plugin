@@ -114,7 +114,7 @@ Read "the working base" wherever a step says develop; re-derive it per RELEASE U
    `baseBranch` (announced); a train missing beside one other `train/*` branch rides that one.
 4. **Otherwise** → `baseBranch`. A disabled flag falls back.
 
-**This precedence is code**: `python3 ${CLAUDE_PLUGIN_ROOT}/skills/build-item/scripts/routing.py
+**This precedence is code**: `python3 "${CLAUDE_PLUGIN_ROOT}/skills/build-item/scripts/routing.py"
 target` (pass `oneOff`, and `roles` when resolved); follow its answer.
 
 **Plan scope.** The profile's marker walk also records each ancestor's `Release scope:` line; **read

@@ -19,7 +19,7 @@ is not read early: step 7's settle reads its checks. Never at another time, neve
 polled: a check still running is left to step 7's settle, which reads every check on the final
 head. LOCAL-ONLY and LOCAL-FULL have no pull request and skip it.
 
-**How.** `python3 ${CLAUDE_PLUGIN_ROOT}/skills/review/scripts/draft-checks.py <pr>` prints one
+**How.** `python3 "${CLAUDE_PLUGIN_ROOT}/skills/review/scripts/draft-checks.py" <pr>` prints one
 `DRAFT CHECKS:` line (its header lists every outcome). `CLEAN` (a cancelled check it names is
 not completed, and step 7 reads it again), `NONE`, `NOT A DRAFT` and `UNREADABLE` change nothing; record the line in the ledger. `FAILED` names each failed check with
 its title and link: read its log before deciding what it is (`gh run view <run> --log-failed` for a

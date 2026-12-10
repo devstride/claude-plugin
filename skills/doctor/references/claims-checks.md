@@ -75,7 +75,7 @@ status` (no network, never a value) and report its lines: `MACHINE:`, then `ENRO
 
 ## `release.clearance` with `provider: devstride`
 
-- **Status** → run `${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/clearance-devstride.sh status`
+- **Status** → run `"${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/clearance-devstride.sh" status`
   once and report its first line. A clear or held answer passes; `UNKNOWN` FAILs naming the cause
   it prints.
 - **Credentials** → present in the environment, in `release.clearance.credentialsFile`, or in the

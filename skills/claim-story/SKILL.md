@@ -22,17 +22,17 @@ before the first call**: the claim, the record, the modes and what degrades.
 1. No `claims` block in `.claude/ds-config.json` → `NOT CONFIGURED`: no claim, no heartbeat, no
    message.
 2. **Claim it** before the item moves to In Progress, kind `story`, key the item number: the holder
-   from `${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/clearance-github.sh identity --checkout` run in the leased checkout, the record from
+   from `"${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/clearance-github.sh" identity --checkout` run in the leased checkout, the record from
    `${CLAUDE_PLUGIN_ROOT}/skills/build-item/scripts/claim_record.py`, one claim through the
    configured provider, exactly as the reference's "The claim" and "The record" spell.
-3. Pipe the answer to `python3 ${CLAUDE_PLUGIN_ROOT}/skills/build-item/scripts/story-claim.py
+3. Pipe the answer to `python3 "${CLAUDE_PLUGIN_ROOT}/skills/build-item/scripts/story-claim.py"
    decide` with the request the reference spells (`mode` as passed) and follow its `action`:
    `proceed` → `WON`, or `RENEWED` when its message says renewed; `takeover` → claim again with its
    `takeoverDigest`, decide again, then `TOOK OVER`; `reclaim` → claim again plainly and decide
    again; `skip` or `stop` → `HELD` with the holder's machine and session and since when, as its
    message names them (an answer it could not read: that message); `degrade` → `DEGRADED` with its
    reason. Say its `message`; times are local, with the zone's abbreviation.
-4. `WON`, `RENEWED` or `TOOK OVER` → `python3 ${CLAUDE_PLUGIN_ROOT}/skills/build-item/scripts/session_item.py record <item>`, so the session's live
+4. `WON`, `RENEWED` or `TOOK OVER` → `python3 "${CLAUDE_PLUGIN_ROOT}/skills/build-item/scripts/session_item.py" record <item>`, so the session's live
    status names the story before any branch does (its answer is evidence, never the verdict).
 5. The holder token is never printed, logged or put in a comment; only its digest is ever shown.
 

@@ -15,7 +15,7 @@ consequence notices (`skills/build-item/references/consequence-notices.md`) stay
 everything else.
 
 1. **Run the gate** in the story's checkout, on `commit`:
-   `python3 ${CLAUDE_PLUGIN_ROOT}/skills/build-item/scripts/published-data.py gate` with
+   `python3 "${CLAUDE_PLUGIN_ROOT}/skills/build-item/scripts/published-data.py" gate` with
    `{"base": "origin/<workingBase>", "head": "<commit>"}`. It reads the declarations from the
    config, the changed files from git, runs each touched declaration's test in the top folder and
    keeps the result for this commit. `none` → go on. `failed` → `MERGE: BLOCKED published data

@@ -40,7 +40,7 @@ it", cited, not copied.
    memory): the merge commit (`production-merge`'s `sha`, else `merged-release`'s; the full SHA)
    and the health check's verdict line with its evidence. Here the check
    (`post-deploy-check-owed@1`) never stops the run, so every outcome reaches this step.
-3. **What to post** with `${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/post-deploy-status.sh
+3. **What to post** with `"${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/post-deploy-status.sh"
    <sha> <state> "<description>"` (the description names the release, the machine and the session
    name, as `${CLAUDE_PLUGIN_ROOT}/skills/release-steps/references/post-deploy-pending.md` step 3
    builds it, then the result):

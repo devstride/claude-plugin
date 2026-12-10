@@ -15,11 +15,11 @@ copied; the calls, the holder and the takeover of a lapsed holder are
    pull request is adopted, before the tower claim and before a train pull request is opened or
    adopted, so no session ever holds the tower while waiting for the train.
 3. **Claim** kind `release-train`, key from `python3
-   ${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/auto-start.py key`, expiry
+   "${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/auto-start.py" key`, expiry
    `claims.expiryMinutes["release-train"]`, else 30 minutes. An auto start (the payload's
    `startedBy` is `auto`) already holds it from its trigger; this claim refreshes it.
 4. **Never decide by eye.** Pipe the answer to `python3
-   ${CLAUDE_PLUGIN_ROOT}/skills/build-item/scripts/story-claim.py decide`, item `the release
+   "${CLAUDE_PLUGIN_ROOT}/skills/build-item/scripts/story-claim.py" decide`, item `the release
    train`, mode `named` for a hand start and `select` for an auto start.
 5. **Answer.**
    - Won, renewed, or taken over from a lapsed holder → `WON`. From here the run holds the train

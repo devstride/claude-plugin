@@ -46,7 +46,7 @@ with the train as the pull request's base.
   request reviewed, and, when `release.devDeployVerification` is set, waits for the development
   deploy before merging production.
 
-`python3 ${CLAUDE_PLUGIN_ROOT}/skills/build-item/scripts/routing.py` implements this routing: `target`
+`python3 "${CLAUDE_PLUGIN_ROOT}/skills/build-item/scripts/routing.py"` implements this routing: `target`
 (with `changedFiles` for the exclusion rule) at step 0, `excluded` for the check before a merge.
 
 ## Delivery path

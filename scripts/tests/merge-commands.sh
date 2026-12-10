@@ -496,7 +496,7 @@ check("a branch that exists only here: its fetch fails, changing nothing, and th
       failed and rules(local_only) == before and git(local_only, "rev-parse", "--abbrev-ref", "HEAD") == "local-only")
 
 # --- the durable proof's carry passes the bare branch the script requires ----------------------
-CARRY = command(MP, "python3 ${CLAUDE_PLUGIN_ROOT}/skills/review/scripts/reviewed-status.py post <commit> --from")
+CARRY = command(MP, 'python3 "${CLAUDE_PLUGIN_ROOT}/skills/review/scripts/reviewed-status.py" post <commit> --from')
 bin_dir = fresh("bin")
 with open(os.path.join(bin_dir, "gh"), "w") as fake:
     fake.write("#!/bin/sh\necho '{}'\n")

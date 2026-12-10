@@ -399,7 +399,7 @@ for word in list(rt.MODEL_ALIASES) + list(rt.EFFORTS) + ["match", "mismatch", "u
     assert word in text, word
 schema = json.load(open(root + "/schemas/ds-config.schema.json"))["properties"]["sessionModels"]["properties"]
 assert set(schema) == {"check", "planning", "runner"} and schema["runner"]["properties"]["effort"]["enum"] == list(rt.EFFORTS)
-assert "session-runtime.py models-report" in open(root + "/skills/doctor/SKILL.md", encoding="utf-8").read()
+assert 'session-runtime.py" models-report' in open(root + "/skills/doctor/SKILL.md", encoding="utf-8").read()
 PY
 then ok "(28) plan, insert-story, insert-defect, rebalance (planning) and build-item, ultracode-build (runner) each cite the contract once; contract, helper, registry and schema agree; doctor runs models-report"
 else bad "(28) a citing skill, the contract or the registry disagrees"; fi

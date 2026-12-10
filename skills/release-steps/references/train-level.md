@@ -40,7 +40,7 @@ its §5 step 3; both cited, not copied.
    Say how many unreleased one-offs the train now carries.
 5. **At close-out, the next release** (a `claims` block, the claim held, and
    `release.autoStart.enabled`): run `python3
-   ${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/auto-start.py check` (`auto-start.md` trigger 5).
+   "${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/auto-start.py" check` (`auto-start.md` trigger 5).
    `START` → KEEP the claim and record `autoStart` as `START`: the loop that runs the release
    starts the next one from here. Anything else → a claim taken in step 3 is released with outcome
    `handed-on`, never final; `ERROR` is said once.

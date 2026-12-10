@@ -55,7 +55,7 @@ stale, and the diff is `git diff --unified=0 -M <base>...<head>`.
    way. One that does not resolve is left out and named in the recap.
 3. **Earlier notices.** `list_comments` on the item, oldest first, every page.
 4. **Run the helper**:
-   `python3 ${CLAUDE_PLUGIN_ROOT}/skills/build-item/scripts/consequence-notices.py check` with
+   `python3 "${CLAUDE_PLUGIN_ROOT}/skills/build-item/scripts/consequence-notices.py" check` with
    `{"item", "head", "base", "findings", "author": {"username", "name"}, "notify": [...],
    "earlier": [<the list_comments rows>]}` on stdin, in the checkout. It checks every finding's
    evidence against the diff, renders the comment and answers `{post, notices, comment, recap,

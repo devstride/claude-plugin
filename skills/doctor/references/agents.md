@@ -5,7 +5,7 @@ load: contract
 
 **Doctor writes nothing here**, in DevStride or anywhere else: only `list_boards`, `get_board`,
 `search_items`, `list_comments`, `get_organization_metadata`, `get_work_type_hierarchy`,
-`list_views`, `get_view_columns`, `get_active_agents_settings`, `python3 ${CLAUDE_PLUGIN_ROOT}/skills/setup/scripts/active-agents.py`
+`list_views`, `get_view_columns`, `get_active_agents_settings`, `python3 "${CLAUDE_PLUGIN_ROOT}/skills/setup/scripts/active-agents.py"`
 (`validate`, `classify`), `board-placement.py` (`home`) and `deferred-container.py` (`match`, `settle`). The block and what it needs:
 `${CLAUDE_PLUGIN_ROOT}/skills/setup/references/agents-mode.md`. Each finding's severity is the
 `severity` `classify` gives it.

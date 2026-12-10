@@ -9,7 +9,7 @@ held release, happens only for a finding at or above it. The owner reads one pla
 and per release of what was fixed, dismissed and handed on, and why. A team may also set a
 budget: once it is spent with a serious problem still open, the loop stops and asks the owner
 rather than opening cycle after cycle. This file is the authority; `review`, `risk-check` and
-`review-story` cite it, and `python3 ${CLAUDE_PLUGIN_ROOT}/skills/review/scripts/review-bar.py`
+`review-story` cite it, and `python3 "${CLAUDE_PLUGIN_ROOT}/skills/review/scripts/review-bar.py"`
 is the code every decision runs through.
 
 ## The bar

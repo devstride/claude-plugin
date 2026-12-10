@@ -61,7 +61,7 @@ N = [
     (BI, "held → next candidate, named → STOP", "skills/claim-story/SKILL.md",
      "a selected story gives way to the next candidate, while a story the person named or the handoff resumed stops the run"),
     (BI, "`item-status.py decide`, `event: start`", "skills/story-lifecycle/references/start.md",
-     "item-status.py decide` the request with `event: start`"),
+     "item-status.py\" decide` the request with `event: start`"),
     (BI, "its step 0 places the item first", "skills/story-lifecycle/references/start.md", None),
     (BI, "confirm it moved before branching", "skills/story-lifecycle/references/start.md", None),
     # step 2

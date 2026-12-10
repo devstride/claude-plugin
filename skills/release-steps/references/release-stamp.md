@@ -15,7 +15,7 @@ and the pre-merge check did not hold: either one stops the run with the pull req
 2. **Inputs**, from this run's recorded verdicts (the runner's `status`, never memory): the head
    is the detached checkout's `HEAD` that `checks-tip` set; `<m>` is `checks-tip`'s `AT <m>`; the
    class is `classify-at-checks`' (`LIGHT` or `FULL`; anything unclear is `FULL`).
-3. **Stamp**: `python3 ${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/release_checks.py stamp --head
+3. **Stamp**: `python3 "${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/release_checks.py" stamp --head
    <head> --class <class> --master <m>`.
    - Exit `0` → `STAMPED`, with the script's whole line (`CHECKS STAMP head <h> tree <t> master
      <m> class <c> at <iso>`) as its detail and, exactly, as its first evidence line, so the stamp

@@ -787,10 +787,22 @@ def segments(command):
     return out
 
 
-def changed_dir(words, cwd, previous):
+# What moves the folder, by the shell being read. PowerShell's own names move nothing in Bash, and
+# Bash's are case-sensitive there (`CD` is /usr/bin/cd, a child process that moves nothing).
+BASH_CHANGES_DIR, BASH_POPS_DIR = ("cd", "pushd"), ("popd",)
+POWERSHELL_CHANGES_DIR = BASH_CHANGES_DIR + ("chdir", "sl", "set-location", "push-location")
+POWERSHELL_POPS_DIR = BASH_POPS_DIR + ("pop-location",)
+
+
+def changed_dir(words, cwd, previous, powershell=False):
     """The folder after `cd`/`pushd` <words>, or None when the shell's answer cannot be known
     here (a variable, `~user`, a folder that does not exist) — the caller then keeps its folder."""
-    args = [w for w in words[1:] if w not in ("-L", "-P", "-e", "-@", "--")]
+    if powershell:
+        args = [w for w in words[1:] if w.lower() not in ("-path", "-literalpath", "-l", "--")]
+        if not args:
+            return None   # Windows PowerShell stays put; PowerShell 7 goes home: not known here
+    else:
+        args = [w for w in words[1:] if w not in ("-L", "-P", "-e", "-@", "--")]
     if not args:
         return os.path.expanduser("~")
     target = args[0]
@@ -826,9 +838,10 @@ def strip_prefix(words):
 
 
 def program_name(word):
-    """The program a command word runs: its last path part, with a Windows `.exe` (any case) removed."""
-    name = re.split(r"[\\/]", word)[-1]
-    return name[:-4].lower() if name.lower().endswith(".exe") else name
+    """The program a command word runs: its last path part in lower case (macOS, Windows and
+    PowerShell find `Git` as `git`), with a Windows `.exe` removed."""
+    name = re.split(r"[\\/]", word)[-1].lower()
+    return name[:-4] if name.endswith(".exe") else name
 
 
 def asks_help(args):
@@ -1548,7 +1561,7 @@ class Repositories:
         return config
 
 
-def check_command(command, cwd, repositories):
+def check_command(command, cwd, repositories, powershell=False):
     """The reason to refuse the whole command line, or None."""
     # The folder each command runs in: `cd other-repo && gh pr merge 31` asks about other-repo's
     # #31, under other-repo's configuration. A subshell's `cd` ends with it, `pushd`/`popd` and
@@ -1572,14 +1585,18 @@ def check_command(command, cwd, repositories):
         if not words:
             continue
         program = program_name(words[0])
-        if program in ("cd", "pushd"):
-            target = changed_dir(words, cwd, previous)
+        # The folder commands keep their case in Bash; PowerShell finds a name in any case.
+        mover = program if powershell else re.sub(r"(?i)\.exe$", "", re.split(r"[\\/]", words[0])[-1])
+        if mover in (POWERSHELL_CHANGES_DIR if powershell else BASH_CHANGES_DIR):
+            target = changed_dir(words, cwd, previous, powershell)
             if target:
-                if program == "pushd":
+                if mover in ("pushd", "push-location"):
                     stack.append(cwd)
                 previous, cwd = cwd, target
+            elif powershell and mover in ("pushd", "push-location") and len(words) == 1:
+                stack.append(cwd)   # a pathless Push-Location saves the folder and stays in it
             continue
-        if program == "popd":
+        if mover in (POWERSHELL_POPS_DIR if powershell else BASH_POPS_DIR):
             if stack:
                 previous, cwd = cwd, stack.pop()
             continue
@@ -1696,6 +1713,29 @@ def payload_of(raw):
     return payload if isinstance(payload, dict) else {}
 
 
+def join_continued(command):
+    """A PowerShell command with each line a trailing backtick continues joined to the next. A
+    line that ends inside a `#` comment continues nothing: the next line runs by itself. A quoted
+    string may run over several lines (a pull request's body), so a `#` inside one is text."""
+    out, quote = [], None
+    for line in command.split("\n"):
+        bare = line[:-1] if line.endswith("\r") else line
+        comment = False
+        for i, char in enumerate(bare):
+            if quote:
+                quote = None if char == quote else quote
+            elif char in "'\"":
+                quote = char
+            elif char == "#" and (i == 0 or bare[i - 1].isspace()):
+                comment = True
+                break
+        if bare.endswith("`") and not comment:
+            out.append(bare[:-1] + " ")
+        else:
+            out.append(line + "\n")
+    return "".join(out)[:-1] if out and out[-1].endswith("\n") else "".join(out)
+
+
 def check(raw):
     payload = payload_of(raw)
     tool_input = payload.get("tool_input") or {}
@@ -1706,10 +1746,16 @@ def check(raw):
         command = " ".join(str(part) for part in tool_input["cmd"])
     if not isinstance(command, str) or not re.search(r"\b(git|gh)\b", command, re.IGNORECASE):  # GIT.EXE too
         return None
+    if payload.get("tool_name") == "PowerShell":
+        # PowerShell's escape is the backtick, and a backslash is only a path separator: read as the
+        # shell escape it is not, one at the end of a path, just before a `;`, would
+        # swallow the separator and hide the command after it.
+        # A backtick at the end of a line continues it, as a backslash does in Bash.
+        command = join_continued(command).replace("\\", "/")
     cwd = payload.get("cwd") if isinstance(payload.get("cwd"), str) and os.path.isdir(payload["cwd"]) else os.getcwd()
     repositories = Repositories(cwd)
     repositories.config(cwd)   # the session's own repository first: its extension runs for every git or gh line
-    reason = check_command(command, cwd, repositories)
+    reason = check_command(command, cwd, repositories, payload.get("tool_name") == "PowerShell")
     # Only the session's own repository runs its extension (Repositories blanks any other's), once,
     # and only when every plugin rule allowed.
     for config in repositories.used:

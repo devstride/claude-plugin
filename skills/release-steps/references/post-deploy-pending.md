@@ -23,7 +23,7 @@ pending post) and "Scope `merge-and-deploy`" (posted at the merge), cited, not c
    (the pull request's head; `#<n>` when there is no release branch); `<machine>` and
    `<session name>` are the `machine` and `session` of this session's local clearance record
    (`clearance.md` "The local record"; no session name → the machine alone).
-4. **Post it:** `${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/post-deploy-status.sh <sha> pending
+4. **Post it:** `"${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/post-deploy-status.sh" <sha> pending
    "<description>"`.
    - `POST-DEPLOY STATUS: POSTED pending …` → `PENDING POSTED`, quoting that line.
    - `SKIPPED` or `NOT GATED` (the script read the default scope) → `NOT APPLICABLE`.

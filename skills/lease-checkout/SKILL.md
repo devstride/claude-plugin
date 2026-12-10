@@ -24,7 +24,7 @@ No member → the name of the checkout directory this session works in. Command 
 2. Substitute `<member>` and `<purpose>` (shell-quoted); never pass a placeholder through.
 3. Run it once. Exit 0 → `LEASED <member>`; exit 2 → `BUSY <member>`; any other exit →
    `ERROR`. Quote its first stdout line as evidence in every case.
-   `LEASED` → `python3 ${CLAUDE_PLUGIN_ROOT}/skills/build-item/scripts/session_item.py record "<purpose>"` (shell-quoted), so the session's
+   `LEASED` → `python3 "${CLAUDE_PLUGIN_ROOT}/skills/build-item/scripts/session_item.py" record "<purpose>"` (shell-quoted), so the session's
    live status names the item it leased the checkout for before any branch does; a purpose naming
    no single item keeps nothing. Its answer is evidence, never the verdict.
 4. `BUSY` → ask the holder or the owner. **Never create another checkout or worktree to get round

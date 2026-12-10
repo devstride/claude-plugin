@@ -15,7 +15,7 @@ not copied; why the release is prepared on top of the release ahead is
    (`${CLAUDE_PLUGIN_ROOT}/skills/release-steps/references/resume-rules.md`).
 2. **The branch**: this run's release branch (`cut-branch`'s recorded verdict, or the shape's
    `branch`). `git fetch origin <productionBranch> <branch>`.
-3. **Look**: `python3 ${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/release_checks.py contains
+3. **Look**: `python3 "${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/release_checks.py" contains
    --head <origin/<branch> sha>`.
    - Exit `0` (`CONTAINS master <m>`) → `CONTAINS`: nothing to bring in.
    - Exit `3` (`BEHIND master <m>`: the release ahead merged, or a hotfix landed, and the source

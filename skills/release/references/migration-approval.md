@@ -20,7 +20,7 @@ production: it joined before.
 
 ## The check — never by eye
 
-`python3 ${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/migration-approval.py check --base
+`python3 "${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/migration-approval.py" check --base
 origin/<base> --head <head> [--already origin/<branch>]…`, after fetching those refs. The rule is
 read from the base's committed config and the approvals from the head's, never the work tree. It
 answers `{applies, approved, reason, unapproved: [{path, blob, status}]}`: exit 0 approved or not

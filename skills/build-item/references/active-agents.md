@@ -6,7 +6,7 @@ load: contract
 Only when `.claude/ds-config.json` holds an `activeAgents` block, and only in plan mode: a one-off
 has no plan root and does nothing here. **An absent or null block writes nothing and runs
 nothing.** The block and its setup: `${CLAUDE_PLUGIN_ROOT}/skills/setup/references/agents-mode.md`.
-Every decision is `python3 ${CLAUDE_PLUGIN_ROOT}/skills/setup/scripts/active-agents.py
+Every decision is `python3 "${CLAUDE_PLUGIN_ROOT}/skills/setup/scripts/active-agents.py"
 <subcommand>`, never judged by eye.
 
 ## 1. Every pickup: resolve the board root, place it
@@ -30,7 +30,7 @@ At **each** item picked up (every iteration, a given item number too), after ste
   Only a resolved root is ever placed — never a leaf (a Story or Defect). `boardId` null → nothing placed; the claim is still taken.
 - **Claim it at every pickup** (the same holder renews), after the placement check: `claim-record <root>`
   (`CLAIM NONE` → skip, said once), then `claim_work` with its fields and, as `holder`, the output
-  of `${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/clearance-github.sh identity --checkout` run in the leased checkout (never printed),
+  of `"${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/clearance-github.sh" identity --checkout` run in the leased checkout (never printed),
   then `claim-verdict` on the answer. `FORBIDDEN` is one line per run: this person's role cannot
   take agent claims, so the plan is placed but not tagged. A pickup resolving another root (or
   `ROOT NONE`) releases the old root's claim first. The session reporter renews it.
@@ -45,7 +45,7 @@ pickup: the root `resolve-root` gives with the plan root as the item):
    Done nor landed; the deferred container counts in neither.
 2. `get_item` it (on `boardId`? its work type); `came-from` on `list_comments` (every page; html,
    `dateAdded`); its home board, `homes[<its type>]` from
-   `${CLAUDE_PLUGIN_ROOT}/skills/setup/scripts/board-placement.py home` (`{"workTypes": [<its
+   `python3 "${CLAUDE_PLUGIN_ROOT}/skills/setup/scripts/board-placement.py" home` (`{"workTypes": [<its
    type>]}`); `get_board` each board named (exists, archived).
 3. `settle` with `cameFrom` and `home`: `KEEP` → nothing; `MOVE <id>` → `move_to_board` there;
    `OFF` → `update_item` with `boardId: null`. After either, `add_comment` with `comment removed`

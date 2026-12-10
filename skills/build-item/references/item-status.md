@@ -3,7 +3,7 @@ load: contract
 ---
 # Item status — the one rule for status moves at start and landing
 
-`python3 ${CLAUDE_PLUGIN_ROOT}/skills/build-item/scripts/item-status.py decide` decides an item's
+`python3 "${CLAUDE_PLUGIN_ROOT}/skills/build-item/scripts/item-status.py" decide` decides an item's
 status move and comment as its build starts (`story-lifecycle`'s start step) and lands (its
 complete step, a train merge, an epic or plan merge). Its docstring is the contract; `item-status-fixtures.json` beside
 it holds the canonical cases. Any other tool that moves item status for the loop (a repository's

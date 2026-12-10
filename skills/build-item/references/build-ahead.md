@@ -7,7 +7,7 @@ load: contract
 not stop: it builds the waiting story on that sibling's pushed branch, and lands it once, after the
 sibling has landed. Still one story per agent, still under the plan's Parallel building limit.
 
-Every decision is `python3 ${CLAUDE_PLUGIN_ROOT}/skills/build-item/scripts/build-ahead.py
+Every decision is `python3 "${CLAUDE_PLUGIN_ROOT}/skills/build-item/scripts/build-ahead.py"
 <pick|mark|status|wait>`, never judged by eye.
 
 ## When it applies

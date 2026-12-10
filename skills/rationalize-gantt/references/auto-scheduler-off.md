@@ -9,7 +9,8 @@ THIS rule by citation — none restates it.
 
 ## The setting
 
-DevStride has one global **Enable Link Mode** setting under **Settings → Organization**. It
+DevStride has one global **Enable Link Mode** setting under **Settings → Admin → Global
+Automations**, which needs the permission to manage the organization's configuration (an admin has it). It
 applies across the organization; it is NOT scoped to a parent, roadmap, or individual Gantt
 view. The organization projection exposes it as `enableStaticMode`: `false` means dependency
 propagation is off; `true` means it is on. When on, the backend can **forward-reschedule items
@@ -21,7 +22,8 @@ Dependency-free roots keep their manual dates; dependent items can be moved.
 
 READ the active organization first with `get_organization_metadata({include:"all"})` and
 inspect `enableStaticMode`. If it is `false`, proceed without asking the user. If it is `true`,
-ask the user to turn **Enable Link Mode** OFF in Settings → Organization. Never change this
+ask the user to turn **Enable Link Mode** OFF in Settings → Admin → Global Automations (it
+needs the permission to manage the organization's configuration; anyone without it asks an admin). Never change this
 global organization setting automatically just to run a planning skill.
 
 ## Probe-date verification
@@ -30,7 +32,7 @@ VERIFY propagation is off before mass-writing when the operation will touch exis
 dates: call `update_item` on one dependent item with a known date **without passing
 `staticMode`**, then `get_item` it back. If the date held, restore its original date (again
 omitting `staticMode`) and proceed. If it was overwritten, stop and have the user disable
-Enable Link Mode in Settings → Organization.
+Enable Link Mode in Settings → Admin → Global Automations.
 
 ## Omit `staticMode` from every write
 

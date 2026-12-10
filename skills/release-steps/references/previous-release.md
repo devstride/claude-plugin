@@ -11,7 +11,7 @@ the cut, the review or a hotfix.
 1. **Config wins.** Load `.claude/ds-config.json`: `release.clearance` and its `scope`. No
    clearance block, or the default scope `release` → `NOT GATED`. Shape `MERGED`
    (`${CLAUDE_PLUGIN_ROOT}/skills/release-steps/references/resume-rules.md`) → `NOT GATED`.
-2. **Read the gate**: `${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/previous-release-gate.sh`,
+2. **Read the gate**: `"${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/previous-release-gate.sh"`,
    which reads the previous release merge's `release/post-deploy` status. How it is called:
    - Scope `cut-to-deploy`: with `--wait`, in the background with a long timeout (it polls a
      pending status for up to 45 minutes).

@@ -27,7 +27,7 @@ beside the plan").
 - **Never by eye.** List the root's descendants (`search_items` with `hierarchy: [root]`, every
   page), drop archived items, keep those whose `parentNumber` is the root, and pipe
   `{"title", "legacyTitles", "children": [{"number", "title"}]}` to
-  `python3 ${CLAUDE_PLUGIN_ROOT}/skills/build-item/scripts/deferred-container.py match`. It prints
+  `python3 "${CLAUDE_PLUGIN_ROOT}/skills/build-item/scripts/deferred-container.py" match`. It prints
   `container` (the lowest matching number), `all`, `duplicates`, `matchedBy` and `create`.
   Membership: pipe `{"containers": <all>, "nodes": [{"number", "parentNumber"}]}` to the same
   script's `members`; every number it prints is in the container, duplicates included.

@@ -32,7 +32,7 @@ Optional arguments: $ARGUMENTS
   `--release-notes true`, or `draft` when that word accompanies it — never "not requested".
 - **`backstop`** — the backstop check, never a workflow step: read
   `${CLAUDE_PLUGIN_ROOT}/skills/release/references/backstop.md` in full first and run
-  `python3 ${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/backstop.py due` first. Only `START`, after
+  `python3 "${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/backstop.py" due` first. Only `START`, after
   the release-train claim is won, starts a run (`started-by: auto`); `SKIP`, `SHADOW`, `OFF`,
   `HOLDS` and `ERROR` create no run and no report.
 - **A bare profile word** (`prototype`, `standard`, `extended`) — the delivery profile the review

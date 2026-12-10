@@ -91,7 +91,7 @@ merged); read `args` defensively — `const items = Array.isArray(args) ? args :
   containers or out-of-tree items are judged as violations in step 5.
 - **Run the script — never compute a date another way.** Pipe `{"today", "start", "itemDays",
   "leaves": [{"number", "blockedBy", "groups", "fixed", "startDate", "dueDate"}]}` to
-  `python3 ${CLAUDE_PLUGIN_ROOT}/skills/rationalize-gantt/scripts/cascade-dates.py`: `leaves` is
+  `python3 "${CLAUDE_PLUGIN_ROOT}/skills/rationalize-gantt/scripts/cascade-dates.py"`: `leaves` is
   every leaf outside the deferred container, `blockedBy` its step-2 referenceIds, `groups` every
   container above it up to and including the root, and EVERY leaf carries its existing dates.
   `start` and `itemDays` are step 0's, and a run that never asked sends only what its caller
@@ -120,7 +120,7 @@ merged); read `args` defensively — `const items = Array.isArray(args) ? args :
 ## 4.5 Date the deferred items — after the plan
 
 Pipe `{"today", "start", "itemDays", "valueLeaves": [{"number", "dueDate"}], "deferred": [{"number",
-"done", "startDate", "dueDate"}]}` to `python3 ${CLAUDE_PLUGIN_ROOT}/skills/rationalize-gantt/scripts/deferred-dates.py`
+"done", "startDate", "dueDate"}]}` to `python3 "${CLAUDE_PLUGIN_ROOT}/skills/rationalize-gantt/scripts/deferred-dates.py"`
 — `start` and `itemDays` as step 3 returned them, `valueLeaves` the dates step 3 just computed for every leaf outside the container (plus the
 existing dates of Done leaves in not-done-only mode), `deferred` every member leaf with its
 `groups` (the matched containers and intermediate nodes above it). It returns the

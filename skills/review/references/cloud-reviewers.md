@@ -21,7 +21,7 @@ pull request). With none in scope, nothing here runs. Every bullet is an instruc
 ## Waiting (step 2)
 
 Nothing registered → skip. While local triage continues, ONE self-terminating background call to
-`${CLAUDE_PLUGIN_ROOT}/skills/review/scripts/wait-for-reviewers.sh` — never Monitor, re-armed
+`"${CLAUDE_PLUGIN_ROOT}/skills/review/scripts/wait-for-reviewers.sh"` — never Monitor, re-armed
 wakeups, `gh pr checks --watch` or a foreground sleep — with repo/PR, registered ids + server
 `created_at`, the review-id high-water mark and both bounds (`adaptiveReviewerWait` false →
 `--fixed-bound`). Its `RESULT` is authoritative; `proceed-p95`/`timeout` degrade the named reviewer,

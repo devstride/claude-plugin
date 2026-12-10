@@ -92,7 +92,7 @@ enumeration matter: a fresh clone commonly has exactly one local branch, and kee
 loop's first checkout. Remote-tracking refs go stale — `origin/develop` can outlive the branch it
 names — and since the loop's first act is to fetch and pull against `origin`, a role assigned
 from a stale ref fails immediately; `origin/HEAD` is set at clone time and frequently absent, so
-an error there is ordinary. The single-branch prefill exists because the four role keys all have
+an error there is ordinary. The production and hotfix prefill of a single-branch repository exists because the four role keys all have
 shipped defaults: an unstated role is not neutral — it silently becomes `develop` or `master`,
 and the failure surfaces much later, at the first release or hotfix. The release source is the
 `protectedBranches` entry people leave out because it is usually the base branch and looks
@@ -113,8 +113,8 @@ keys on every path; topic branches never candidates; no silent promotion to prod
 
 | Situation | Assignment |
 |---|---|
-| One **production-role candidate** (or `trunk`) plus topic branches | All four roles to it, `ambiguous`, saying so |
-| Only one branch at all | All four to it, `ambiguous` each — single-branch is legitimate, but so is a repository whose second branch is not created yet, and they want different answers |
+| One **production-role candidate** (or `trunk`) plus topic branches | As the next row |
+| Only one branch at all (a development-role name: the next row) | Production and hotfix roles to it, `ambiguous`; base and release source `unknown`: the loop never merges into the production branch, so say to create a development branch from it (`git push origin origin/<branch>:refs/heads/develop`) and run setup again. Phase D asks for both plainly and never offers the production branch; with no answer both stay unset, so validation's branch check fails until the branch exists |
 | One development-role candidate, no production-role one | `baseBranch` + `release.releaseSource` suggested; production and hotfix roles `ambiguous` |
 | Multiple candidates in either role set | Those roles `ambiguous`; show the matches and ask |
 | Branches but no conventional name | All four `ambiguous`, every branch offered, the `origin/HEAD` default named likeliest; `protectedBranches` offers the long-lived ones |

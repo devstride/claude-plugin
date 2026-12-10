@@ -26,7 +26,7 @@ names them — a verdict that hides a skipped test suite is claiming more than i
 
 ## The checks
 
-0. **Config shape** — run `python3 ${CLAUDE_PLUGIN_ROOT}/skills/doctor/scripts/validate-config.py
+0. **Config shape** — run `python3 "${CLAUDE_PLUGIN_ROOT}/skills/doctor/scripts/validate-config.py"
    .claude/ds-config.json`, which checks the file against the schema this installed release
    publishes (`schemas/ds-config.schema.json`, generated from the seam registry,
    `${CLAUDE_PLUGIN_ROOT}/skills/setup/references/seam-registry.md`). Report its lines verbatim.
@@ -39,7 +39,9 @@ names them — a verdict that hides a skipped test suite is claiming more than i
    `verify.test` is offered, never forced.
 2. **Branch refs** — `baseBranch`, `release.releaseSource`, `release.productionBranch` and
    `hotfixBaseBranch` all resolve, and `protectedBranches` still contains base, production and
-   release source.
+   release source. `baseBranch` or `release.releaseSource` equal to `release.productionBranch` →
+   FAIL: the loop never merges into production, so every landing would be refused; create a
+   development branch and map both to it.
 2b. **GitHub toolchain** — an `origin` remote by name, on GitHub, with `gh` installed and
    authenticated for that host. Checked unconditionally: the delivery half cannot push, open a pull
    request or merge without them.
@@ -181,6 +183,16 @@ bend for a helpful one-line change to somebody's CI. Validation itself writes no
 
 Read-only: `status` never claims. A green `status` proves the ref can be read, not that a claim
 would be allowed (a ruleset restricting ref creation shows only on the first claim).
+
+## The closing step — what must be committed
+
+Said last, after the verdict, on every full run.
+Setup changes no git state, and the first build refuses
+a tree with changes. Of the files this run and the plugin install wrote (the config, `.claude/settings.json`, the
+status line, the E2 skills), name each one `git status --porcelain --untracked-files=all` shows as changed or new, never
+another pending edit; none → say nothing. Otherwise say, in order: commit them on a branch, open a pull request into `baseBranch`, merge it, and only
+then run the first `/devstride:build-item`. Teammates get the plugin's settings from that merge.
+
 
 ## Cited by
 
