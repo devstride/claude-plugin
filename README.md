@@ -46,8 +46,9 @@ skills that build and ship work also need the repository on GitHub and the GitHu
 **On Windows**, install these first, then open a new terminal:
 
 - **Git for Windows** (git-scm.com). The plugin's hooks run in the Git Bash it brings. Without it
-  Claude Code still works, but the plugin's live status, a stop placed on the Fleet and the merge
-  guard are off.
+  Claude Code still works, but it says a hook "requires bash but Git Bash was not found", and the
+  plugin's live status, a stop placed on the Fleet and the merge guard are off. Install it, then
+  start Claude Code again.
 - **Python 3 from python.org**, with its `py` launcher, not the Microsoft Store's.
 - **The GitHub CLI** (`winget install GitHub.cli`), then `gh auth login`.
 - Keep the repository in a local folder (such as `C:\src`), not one OneDrive syncs.
@@ -852,7 +853,7 @@ jq -n --slurpfile c .claude/ds-config.json '{config: $c[0], heads: ["develop"], 
 under a committed token budget, with rationale moved to per-skill references loaded only at
 the step that needs them; the full before/after table is in the CHANGELOG.
 
-Current version: **7.11.0** — see [CHANGELOG.md](CHANGELOG.md) for what changed, and
+Current version: **7.12.0** — see [CHANGELOG.md](CHANGELOG.md) for what changed, and
 [RELEASING.md](RELEASING.md) for how releases are cut.
 
 The public repository, `devstride/claude-plugin`, is a published copy written only by the release

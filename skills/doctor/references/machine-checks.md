@@ -9,11 +9,11 @@ Four checks of doctor's plugin section, each reported on its own line.
   on Windows so does `py -3 --version` or `python --version` (the hooks find those; the Microsoft
   Store's `python3` placeholder is not Python). None → FAIL: install Python 3 (Windows: from
   python.org, never the Store), then start Claude Code again.
-- **Windows only** (the session's platform is Windows; N/A elsewhere) — Git for Windows found
+- **Windows only** (N/A elsewhere) — Git for Windows found
   (`git --version`, Git Bash at its install path or on `PATH`, and the session able to run its
-  Bash tool) else FAIL: the hooks are bash lines, so without it live
-  status, a Fleet stop and the merge guard are off; install it and start again. A checkout under a
-  OneDrive folder → WARN: move it to a local folder such as `C:\src`.
+  Bash tool) else FAIL: without it live status, Fleet stops and the merge guard are off; install
+  Git for Windows from git-scm.com, then start Claude Code again. A checkout under OneDrive → WARN:
+  move it to a local folder such as `C:\src`.
 - **Hooks ran in this session** — the session-start hook writes this session's record,
   `${XDG_CACHE_HOME:-$HOME/.cache}/devstride-plugin/sessions/$CLAUDE_CODE_SESSION_ID.json`. The
   file missing → FAIL: the plugin's hooks never ran here (no Python 3; on Windows no Git for

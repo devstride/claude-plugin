@@ -626,6 +626,22 @@ if [ "$RC" -eq 0 ] && [ "$(field status)" = current ] \
   ok "(23d) valid Claude live-session marker → ignored without hiding payload"
 else bad "(23d) rc=$RC out=$OUT"; fi
 
+# 23d2. On Windows Claude Code writes the start time as procStartFt (seen on Windows Server 2025 with
+# Claude Code 2.1.345); a marker with both keys, or another key, is still refused.
+setup_case windows-marker devstride user 3.0.0 3.0.0 3.0.0
+mkdir -p "$PLUGIN/.in_use"
+printf '{"pid":772,"procStartFt":"134414281548570710"}' > "$PLUGIN/.in_use/772"
+OUT="$(run_apply)"; RC=$?
+setup_case both-keys-marker devstride user 3.0.0 3.0.0 3.0.0
+mkdir -p "$PLUGIN/.in_use"
+printf '{"pid":772,"procStart":"x","procStartFt":"1"}' > "$PLUGIN/.in_use/772"
+SECOND="$(run_apply)"; SECOND_RC=$?
+SECOND_CODE="$(printf '%s' "$SECOND" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("code"))')"
+if [ "$RC" -eq 0 ] && [ "$(field status)" = current ] && [ "$(field safeToReload)" = True ] \
+   && [ "$SECOND_RC" -eq 4 ] && [ "$SECOND_CODE" = installed-payload-unsafe ]; then
+  ok "(23d2) Claude's Windows live-session marker (procStartFt) → ignored; one with both keys → refused"
+else bad "(23d2) rc=$RC out=$OUT second=$SECOND_RC $SECOND"; fi
+
 setup_case linked-marker devstride user 3.0.0 3.0.0 3.0.0
 mkdir "$CASE_DIR/outside-marker"; ln -s "$CASE_DIR/outside-marker" "$PLUGIN/.in_use"
 OUT="$(run_apply)"; RC=$?

@@ -68,8 +68,10 @@ unset CLAUDE_ENV_FILE
 # environment's own copy, because the kept path serves every project afterwards.
 # `py -3` picks the system's Python whatever environment is active, so `py` is hidden here and the
 # search reaches the environment's own `python`.
+# venv's pip step needs a standard input: started with none (a scheduled task), it fails with
+# "[WinError 6] The handle is invalid", so it is given an empty one.
 mkdir -p "$WORK/nopy" && printf '#!/bin/sh\nexit 1\n' >"$WORK/nopy/py" && chmod +x "$WORK/nopy/py"
-if "$PY" -m venv "$WORK/venv" >/dev/null 2>&1; then
+if "$PY" -m venv "$WORK/venv" </dev/null >/dev/null 2>&1; then
   out=$(HOME="$WORK/venv-home" USERPROFILE="$(winpath "$WORK/venv-home")" VIRTUAL_ENV="$(winpath "$WORK/venv")" \
     PATH="$WORK/nopy:$WORK/venv/Scripts:$PATH" bash -c '. "$1/hooks/python.sh" && "$DEVSTRIDE_PY" -c "import sys; print(sys.prefix == sys.base_prefix)"' _ "$ROOT" 2>&1 | tr -d '\r')
   [ "$out" = "True" ] && pass "launcher: inside a virtual environment it keeps the base Python" \

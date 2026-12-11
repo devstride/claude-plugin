@@ -5,96 +5,96 @@
       {
         "matcher": "startup|resume",
         "hooks": [
-          { "type": "command", "command": "[ -f \"${CLAUDE_PLUGIN_ROOT}/hooks/version-check.sh\" ] && bash \"${CLAUDE_PLUGIN_ROOT}/hooks/version-check.sh\"; exit 0", "onFailure": "continue" }
+          { "type": "command", "shell": "bash", "command": "[ -f \"${CLAUDE_PLUGIN_ROOT}/hooks/version-check.sh\" ] && bash \"${CLAUDE_PLUGIN_ROOT}/hooks/version-check.sh\"; exit 0", "onFailure": "continue" }
         ]
       },
       {
         "matcher": "startup|resume|fork",
         "hooks": [
-          { "type": "command", "command": ". \"${CLAUDE_PLUGIN_ROOT}/hooks/python.sh\" && \"$DEVSTRIDE_PY\" \"${CLAUDE_PLUGIN_ROOT}/hooks/session-title.py\" hook; exit 0", "timeout": 5, "onFailure": "continue" }
+          { "type": "command", "shell": "bash", "command": ". \"${CLAUDE_PLUGIN_ROOT}/hooks/python.sh\" && \"$DEVSTRIDE_PY\" \"${CLAUDE_PLUGIN_ROOT}/hooks/session-title.py\" hook; exit 0", "timeout": 5, "onFailure": "continue" }
         ]
       },
       {
         "hooks": [
-          { "type": "command", "command": ". \"${CLAUDE_PLUGIN_ROOT}/hooks/python.sh\" && \"$DEVSTRIDE_PY\" \"${CLAUDE_PLUGIN_ROOT}/hooks/session-runtime.py\" record; exit 0", "timeout": 5, "onFailure": "continue" },
-          { "type": "command", "command": ". \"${CLAUDE_PLUGIN_ROOT}/hooks/python.sh\" && \"$DEVSTRIDE_PY\" \"${CLAUDE_PLUGIN_ROOT}/hooks/presence.py\" hook; exit 0", "timeout": 5, "onFailure": "continue" }
+          { "type": "command", "shell": "bash", "command": ". \"${CLAUDE_PLUGIN_ROOT}/hooks/python.sh\" && \"$DEVSTRIDE_PY\" \"${CLAUDE_PLUGIN_ROOT}/hooks/session-runtime.py\" record; exit 0", "timeout": 5, "onFailure": "continue" },
+          { "type": "command", "shell": "bash", "command": ". \"${CLAUDE_PLUGIN_ROOT}/hooks/python.sh\" && \"$DEVSTRIDE_PY\" \"${CLAUDE_PLUGIN_ROOT}/hooks/presence.py\" hook; exit 0", "timeout": 5, "onFailure": "continue" }
         ]
       },
       {
         "matcher": "startup|resume",
         "hooks": [
-          { "type": "command", "command": ". \"${CLAUDE_PLUGIN_ROOT}/hooks/python.sh\" || exit 0; \"$DEVSTRIDE_PY\" \"${CLAUDE_PLUGIN_ROOT}/hooks/merge-guard.py\" banner; exit 0", "timeout": 30, "onFailure": "continue" }
+          { "type": "command", "shell": "bash", "command": ". \"${CLAUDE_PLUGIN_ROOT}/hooks/python.sh\" || exit 0; \"$DEVSTRIDE_PY\" \"${CLAUDE_PLUGIN_ROOT}/hooks/merge-guard.py\" banner; exit 0", "timeout": 30, "onFailure": "continue" }
         ]
       }
     ],
     "UserPromptSubmit": [
       {
         "hooks": [
-          { "type": "command", "command": ". \"${CLAUDE_PLUGIN_ROOT}/hooks/python.sh\" || exit 0; \"$DEVSTRIDE_PY\" \"${CLAUDE_PLUGIN_ROOT}/hooks/stop-gate.py\" UserPromptSubmit", "timeout": 5, "onFailure": "continue" },
-          { "type": "command", "command": ". \"${CLAUDE_PLUGIN_ROOT}/hooks/python.sh\" && \"$DEVSTRIDE_PY\" \"${CLAUDE_PLUGIN_ROOT}/hooks/session-title.py\" hook; exit 0", "timeout": 5, "onFailure": "continue" }
+          { "type": "command", "shell": "bash", "command": ". \"${CLAUDE_PLUGIN_ROOT}/hooks/python.sh\" || exit 0; \"$DEVSTRIDE_PY\" \"${CLAUDE_PLUGIN_ROOT}/hooks/stop-gate.py\" UserPromptSubmit", "timeout": 5, "onFailure": "continue" },
+          { "type": "command", "shell": "bash", "command": ". \"${CLAUDE_PLUGIN_ROOT}/hooks/python.sh\" && \"$DEVSTRIDE_PY\" \"${CLAUDE_PLUGIN_ROOT}/hooks/session-title.py\" hook; exit 0", "timeout": 5, "onFailure": "continue" }
         ]
       },
       {
         "hooks": [
-          { "type": "command", "command": "[ -f \"${CLAUDE_PLUGIN_ROOT}/hooks/session-gate.sh\" ] || exit 0; bash \"${CLAUDE_PLUGIN_ROOT}/hooks/session-gate.sh\"", "timeout": 10, "onFailure": "continue" },
-          { "type": "command", "command": ". \"${CLAUDE_PLUGIN_ROOT}/hooks/python.sh\" && \"$DEVSTRIDE_PY\" \"${CLAUDE_PLUGIN_ROOT}/hooks/session-runtime.py\" prompt; exit 0", "timeout": 5, "onFailure": "continue" },
-          { "type": "command", "command": ". \"${CLAUDE_PLUGIN_ROOT}/hooks/python.sh\" && \"$DEVSTRIDE_PY\" \"${CLAUDE_PLUGIN_ROOT}/hooks/presence.py\" hook; exit 0", "timeout": 5, "onFailure": "continue" }
+          { "type": "command", "shell": "bash", "command": "[ -f \"${CLAUDE_PLUGIN_ROOT}/hooks/session-gate.sh\" ] || exit 0; bash \"${CLAUDE_PLUGIN_ROOT}/hooks/session-gate.sh\"", "timeout": 10, "onFailure": "continue" },
+          { "type": "command", "shell": "bash", "command": ". \"${CLAUDE_PLUGIN_ROOT}/hooks/python.sh\" && \"$DEVSTRIDE_PY\" \"${CLAUDE_PLUGIN_ROOT}/hooks/session-runtime.py\" prompt; exit 0", "timeout": 5, "onFailure": "continue" },
+          { "type": "command", "shell": "bash", "command": ". \"${CLAUDE_PLUGIN_ROOT}/hooks/python.sh\" && \"$DEVSTRIDE_PY\" \"${CLAUDE_PLUGIN_ROOT}/hooks/presence.py\" hook; exit 0", "timeout": 5, "onFailure": "continue" }
         ]
       }
     ],
     "PreToolUse": [
       {
         "hooks": [
-          { "type": "command", "command": ". \"${CLAUDE_PLUGIN_ROOT}/hooks/python.sh\" || exit 0; \"$DEVSTRIDE_PY\" \"${CLAUDE_PLUGIN_ROOT}/hooks/stop-gate.py\" PreToolUse", "timeout": 5, "onFailure": "continue" },
-          { "type": "command", "command": ". \"${CLAUDE_PLUGIN_ROOT}/hooks/python.sh\" && \"$DEVSTRIDE_PY\" \"${CLAUDE_PLUGIN_ROOT}/hooks/session-runtime.py\" seen; exit 0", "timeout": 5, "onFailure": "continue" },
-          { "type": "command", "command": ". \"${CLAUDE_PLUGIN_ROOT}/hooks/python.sh\" && \"$DEVSTRIDE_PY\" \"${CLAUDE_PLUGIN_ROOT}/hooks/presence.py\" hook; exit 0", "timeout": 5, "onFailure": "continue" }
+          { "type": "command", "shell": "bash", "command": ". \"${CLAUDE_PLUGIN_ROOT}/hooks/python.sh\" || exit 0; \"$DEVSTRIDE_PY\" \"${CLAUDE_PLUGIN_ROOT}/hooks/stop-gate.py\" PreToolUse", "timeout": 5, "onFailure": "continue" },
+          { "type": "command", "shell": "bash", "command": ". \"${CLAUDE_PLUGIN_ROOT}/hooks/python.sh\" && \"$DEVSTRIDE_PY\" \"${CLAUDE_PLUGIN_ROOT}/hooks/session-runtime.py\" seen; exit 0", "timeout": 5, "onFailure": "continue" },
+          { "type": "command", "shell": "bash", "command": ". \"${CLAUDE_PLUGIN_ROOT}/hooks/python.sh\" && \"$DEVSTRIDE_PY\" \"${CLAUDE_PLUGIN_ROOT}/hooks/presence.py\" hook; exit 0", "timeout": 5, "onFailure": "continue" }
         ]
       },
       {
         "matcher": "Skill|Agent|Task",
         "hooks": [
-          { "type": "command", "command": ". \"${CLAUDE_PLUGIN_ROOT}/hooks/python.sh\" && \"$DEVSTRIDE_PY\" \"${CLAUDE_PLUGIN_ROOT}/hooks/run-watch.py\" pre; exit 0", "timeout": 5, "onFailure": "continue" }
+          { "type": "command", "shell": "bash", "command": ". \"${CLAUDE_PLUGIN_ROOT}/hooks/python.sh\" && \"$DEVSTRIDE_PY\" \"${CLAUDE_PLUGIN_ROOT}/hooks/run-watch.py\" pre; exit 0", "timeout": 5, "onFailure": "continue" }
         ]
       },
       {
         "matcher": "Bash|PowerShell",
         "hooks": [
-          { "type": "command", "command": ". \"${CLAUDE_PLUGIN_ROOT}/hooks/python.sh\" || exit 0; \"$DEVSTRIDE_PY\" \"${CLAUDE_PLUGIN_ROOT}/hooks/merge-guard.py\" check; exit 0", "timeout": 30, "onFailure": "continue" }
+          { "type": "command", "shell": "bash", "command": ". \"${CLAUDE_PLUGIN_ROOT}/hooks/python.sh\" || exit 0; \"$DEVSTRIDE_PY\" \"${CLAUDE_PLUGIN_ROOT}/hooks/merge-guard.py\" check; exit 0", "timeout": 30, "onFailure": "continue" }
         ]
       }
     ],
     "PermissionRequest": [
       {
         "hooks": [
-          { "type": "command", "command": ". \"${CLAUDE_PLUGIN_ROOT}/hooks/python.sh\" && \"$DEVSTRIDE_PY\" \"${CLAUDE_PLUGIN_ROOT}/hooks/permission-request.py\"; exit 0", "timeout": 1900, "onFailure": "continue" }
+          { "type": "command", "shell": "bash", "command": ". \"${CLAUDE_PLUGIN_ROOT}/hooks/python.sh\" && \"$DEVSTRIDE_PY\" \"${CLAUDE_PLUGIN_ROOT}/hooks/permission-request.py\"; exit 0", "timeout": 1900, "onFailure": "continue" }
         ]
       }
     ],
     "PostModelSwitch": [
       {
         "hooks": [
-          { "type": "command", "command": ". \"${CLAUDE_PLUGIN_ROOT}/hooks/python.sh\" && \"$DEVSTRIDE_PY\" \"${CLAUDE_PLUGIN_ROOT}/hooks/session-runtime.py\" seen; exit 0", "timeout": 5, "onFailure": "continue" }
+          { "type": "command", "shell": "bash", "command": ". \"${CLAUDE_PLUGIN_ROOT}/hooks/python.sh\" && \"$DEVSTRIDE_PY\" \"${CLAUDE_PLUGIN_ROOT}/hooks/session-runtime.py\" seen; exit 0", "timeout": 5, "onFailure": "continue" }
         ]
       }
     ],
     "PostToolUse": [
       {
         "hooks": [
-          { "type": "command", "command": ". \"${CLAUDE_PLUGIN_ROOT}/hooks/python.sh\" && \"$DEVSTRIDE_PY\" \"${CLAUDE_PLUGIN_ROOT}/hooks/presence.py\" hook; exit 0", "timeout": 5, "onFailure": "continue" }
+          { "type": "command", "shell": "bash", "command": ". \"${CLAUDE_PLUGIN_ROOT}/hooks/python.sh\" && \"$DEVSTRIDE_PY\" \"${CLAUDE_PLUGIN_ROOT}/hooks/presence.py\" hook; exit 0", "timeout": 5, "onFailure": "continue" }
         ]
       }
     ],
     "PostToolUseFailure": [
       {
         "hooks": [
-          { "type": "command", "command": ". \"${CLAUDE_PLUGIN_ROOT}/hooks/python.sh\" && \"$DEVSTRIDE_PY\" \"${CLAUDE_PLUGIN_ROOT}/hooks/presence.py\" hook; exit 0", "timeout": 5, "onFailure": "continue" }
+          { "type": "command", "shell": "bash", "command": ". \"${CLAUDE_PLUGIN_ROOT}/hooks/python.sh\" && \"$DEVSTRIDE_PY\" \"${CLAUDE_PLUGIN_ROOT}/hooks/presence.py\" hook; exit 0", "timeout": 5, "onFailure": "continue" }
         ]
       }
     ],
     "PostToolBatch": [
       {
         "hooks": [
-          { "type": "command", "command": ". \"${CLAUDE_PLUGIN_ROOT}/hooks/python.sh\" && \"$DEVSTRIDE_PY\" \"${CLAUDE_PLUGIN_ROOT}/hooks/presence.py\" hook; exit 0", "timeout": 5, "onFailure": "continue" }
+          { "type": "command", "shell": "bash", "command": ". \"${CLAUDE_PLUGIN_ROOT}/hooks/python.sh\" && \"$DEVSTRIDE_PY\" \"${CLAUDE_PLUGIN_ROOT}/hooks/presence.py\" hook; exit 0", "timeout": 5, "onFailure": "continue" }
         ]
       }
     ],
@@ -102,29 +102,29 @@
       {
         "matcher": "permission_prompt|idle_prompt|elicitation_dialog|elicitation_url_dialog|elicitation_response|elicitation_complete",
         "hooks": [
-          { "type": "command", "command": ". \"${CLAUDE_PLUGIN_ROOT}/hooks/python.sh\" && \"$DEVSTRIDE_PY\" \"${CLAUDE_PLUGIN_ROOT}/hooks/presence.py\" hook; exit 0", "timeout": 5, "onFailure": "continue" }
+          { "type": "command", "shell": "bash", "command": ". \"${CLAUDE_PLUGIN_ROOT}/hooks/python.sh\" && \"$DEVSTRIDE_PY\" \"${CLAUDE_PLUGIN_ROOT}/hooks/presence.py\" hook; exit 0", "timeout": 5, "onFailure": "continue" }
         ]
       }
     ],
     "Stop": [
       {
         "hooks": [
-          { "type": "command", "command": ". \"${CLAUDE_PLUGIN_ROOT}/hooks/python.sh\" && \"$DEVSTRIDE_PY\" \"${CLAUDE_PLUGIN_ROOT}/hooks/presence.py\" hook; exit 0", "timeout": 5, "onFailure": "continue" },
-          { "type": "command", "command": ". \"${CLAUDE_PLUGIN_ROOT}/hooks/python.sh\" && \"$DEVSTRIDE_PY\" \"${CLAUDE_PLUGIN_ROOT}/hooks/run-watch.py\" stop; exit 0", "timeout": 5, "onFailure": "continue" }
+          { "type": "command", "shell": "bash", "command": ". \"${CLAUDE_PLUGIN_ROOT}/hooks/python.sh\" && \"$DEVSTRIDE_PY\" \"${CLAUDE_PLUGIN_ROOT}/hooks/presence.py\" hook; exit 0", "timeout": 5, "onFailure": "continue" },
+          { "type": "command", "shell": "bash", "command": ". \"${CLAUDE_PLUGIN_ROOT}/hooks/python.sh\" && \"$DEVSTRIDE_PY\" \"${CLAUDE_PLUGIN_ROOT}/hooks/run-watch.py\" stop; exit 0", "timeout": 5, "onFailure": "continue" }
         ]
       }
     ],
     "StopFailure": [
       {
         "hooks": [
-          { "type": "command", "command": ". \"${CLAUDE_PLUGIN_ROOT}/hooks/python.sh\" && \"$DEVSTRIDE_PY\" \"${CLAUDE_PLUGIN_ROOT}/hooks/presence.py\" hook; exit 0", "timeout": 5, "onFailure": "continue" }
+          { "type": "command", "shell": "bash", "command": ". \"${CLAUDE_PLUGIN_ROOT}/hooks/python.sh\" && \"$DEVSTRIDE_PY\" \"${CLAUDE_PLUGIN_ROOT}/hooks/presence.py\" hook; exit 0", "timeout": 5, "onFailure": "continue" }
         ]
       }
     ],
     "SessionEnd": [
       {
         "hooks": [
-          { "type": "command", "command": ". \"${CLAUDE_PLUGIN_ROOT}/hooks/python.sh\" && \"$DEVSTRIDE_PY\" \"${CLAUDE_PLUGIN_ROOT}/hooks/presence.py\" hook; exit 0", "timeout": 5, "onFailure": "continue" }
+          { "type": "command", "shell": "bash", "command": ". \"${CLAUDE_PLUGIN_ROOT}/hooks/python.sh\" && \"$DEVSTRIDE_PY\" \"${CLAUDE_PLUGIN_ROOT}/hooks/presence.py\" hook; exit 0", "timeout": 5, "onFailure": "continue" }
         ]
       }
     ]

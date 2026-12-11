@@ -1103,13 +1103,17 @@ def _verify_installed_payload(
                             marker = json.loads(data)
                         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
                             raise UpdateProblem("installed-payload-unsafe") from exc
+                        # Claude Code names the start time procStart on macOS and Linux and
+                        # procStartFt (a Windows file time) on Windows: exactly one of them.
+                        started = next((k for k in ("procStart", "procStartFt") if isinstance(marker, dict) and k in marker), None)
                         if (
                             not isinstance(marker, dict)
-                            or set(marker) != {"pid", "procStart"}
+                            or started is None
+                            or set(marker) != {"pid", started}
                             or type(marker["pid"]) is not int
                             or marker["pid"] != int(name)
-                            or not isinstance(marker["procStart"], str)
-                            or len(marker["procStart"]) > 128
+                            or not isinstance(marker[started], str)
+                            or len(marker[started]) > 128
                         ):
                             raise UpdateProblem("installed-payload-unsafe")
                     if marker_identity(opened_marker) != marker_identity(stat_dir(marker_fd)):

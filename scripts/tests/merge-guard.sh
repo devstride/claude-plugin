@@ -446,6 +446,9 @@ assert [(e, m) for e, m, _ in found] == [("SessionStart", "startup|resume"), ("P
 for e, m, h in found:
     assert h.get("timeout") == 30 and h.get("type") == "command" and h["command"].startswith('. "${CLAUDE_PLUGIN_ROOT}/hooks/python.sh" || exit 0; "$DEVSTRIDE_PY" ') and h["command"].endswith("; exit 0"), h
 assert all(h.get("onFailure") == "continue" for e in hooks for g in hooks[e] for h in g["hooks"]), "a hook without onFailure continue"
+# Every hook is a bash line. Saying so means a Windows computer without Git for Windows shows the line from
+# Claude Code, "Install Git for Windows", instead of PowerShell failing to read it; elsewhere bash is the default.
+assert all(h.get("shell") == "bash" for e in hooks for g in hooks[e] for h in g["hooks"]), "a hook without shell bash"
 print(found[1][2]["command"])
 PY
 )"; WIRED=$?
