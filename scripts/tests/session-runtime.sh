@@ -77,12 +77,13 @@ if [ $KEPT = 1 ] && [ ! -e "$SESSIONS/old.json" ] && [ -e "$SESSIONS/fresh.json"
 if python3 - "$ROOT/hooks/hooks.json" <<'PY'
 import json, sys
 hooks = json.load(open(sys.argv[1]))["hooks"]
-def runtime(groups, matcherless, mode):
+def runtime(groups, matcherless, mode, limit):
     return [h for g in groups if (not matcherless or "matcher" not in g) for h in g["hooks"]
-            if ('hooks/session-runtime.py" %s;' % mode) in h["command"] and h.get("timeout") == 5]
-assert runtime(hooks["SessionStart"], True, "record") and runtime(hooks["UserPromptSubmit"], False, "prompt")
+            if ('hooks/session-runtime.py" %s;' % mode) in h["command"] and h.get("timeout") == limit]
+# a cold start reaches Python slowly, so the session-start record gets 30 s
+assert runtime(hooks["SessionStart"], True, "record", 30) and runtime(hooks["UserPromptSubmit"], False, "prompt", 5)
 PY
-then ok "(5) hooks.json records on every SessionStart (no matcher) and runs the prompt mode on every UserPromptSubmit, 5 s timeout"; else bad "(5) hooks.json registration"; fi
+then ok "(5) hooks.json records on every SessionStart (no matcher) and runs the prompt mode on every UserPromptSubmit (30 s at session start, 5 s at a prompt)"; else bad "(5) hooks.json registration"; fi
 
 # --- check ---------------------------------------------------------------------------------
 registry "\"devstride@devstride\":[$(project_row "$R" 6.16.0)]"

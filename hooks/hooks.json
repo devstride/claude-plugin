@@ -16,8 +16,8 @@
       },
       {
         "hooks": [
-          { "type": "command", "shell": "bash", "command": ". \"${CLAUDE_PLUGIN_ROOT}/hooks/python.sh\" && \"$DEVSTRIDE_PY\" \"${CLAUDE_PLUGIN_ROOT}/hooks/session-runtime.py\" record; exit 0", "timeout": 5, "onFailure": "continue" },
-          { "type": "command", "shell": "bash", "command": ". \"${CLAUDE_PLUGIN_ROOT}/hooks/python.sh\" && \"$DEVSTRIDE_PY\" \"${CLAUDE_PLUGIN_ROOT}/hooks/presence.py\" hook; exit 0", "timeout": 5, "onFailure": "continue" }
+          { "type": "command", "shell": "bash", "command": ". \"${CLAUDE_PLUGIN_ROOT}/hooks/python.sh\" && \"$DEVSTRIDE_PY\" \"${CLAUDE_PLUGIN_ROOT}/hooks/session-runtime.py\" record; exit 0", "timeout": 30, "onFailure": "continue" },
+          { "type": "command", "shell": "bash", "command": ". \"${CLAUDE_PLUGIN_ROOT}/hooks/python.sh\" && \"$DEVSTRIDE_PY\" \"${CLAUDE_PLUGIN_ROOT}/hooks/presence.py\" hook; exit 0", "timeout": 30, "onFailure": "continue" }
         ]
       },
       {

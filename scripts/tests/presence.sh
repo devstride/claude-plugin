@@ -1797,7 +1797,9 @@ h = json.load(open(sys.argv[1]))["hooks"]
 for event in ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure", "PostToolBatch",
               "Notification", "Stop", "StopFailure", "SessionEnd"):
     found = [(g, c) for g in h[event] for c in g["hooks"] if "hooks/presence.py\" hook" in c["command"]]
-    assert len(found) == 1 and found[0][1].get("timeout") == 5 and found[0][1]["command"].endswith("exit 0"), event
+    # a cold start reaches Python slowly: the session-start report gets 30 s, every other event 5
+    limit = 30 if event == "SessionStart" else 5
+    assert len(found) == 1 and found[0][1].get("timeout") == limit and found[0][1]["command"].endswith("exit 0"), event
     if event == "Notification":
         assert found[0][0].get("matcher") == "permission_prompt|idle_prompt|elicitation_dialog|elicitation_url_dialog|elicitation_response|elicitation_complete"
     elif event != "SessionStart":
@@ -1805,7 +1807,7 @@ for event in ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "
 pre = [c["command"] for g in h["PreToolUse"] for c in g["hooks"]]
 assert "stop-gate.py\" PreToolUse" in pre[0] and "session-runtime.py\" seen" in pre[1] and "presence.py\" hook" in pre[2], pre
 PY
-then ok "(12) hooks.json → presence hook on ten events (timeout 5, exit 0); Notification for the six prompt types only"
+then ok "(12) hooks.json → presence hook on ten events (timeout 30 at session start, 5 elsewhere, exit 0); Notification for the six prompt types only"
 else bad "(12) hooks.json registration"; fi
 
 # (3b, run last: it adds to the log the earlier cases count) a branch that names no item: the item the session leased a checkout or claimed a story for
