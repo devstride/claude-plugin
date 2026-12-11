@@ -31,6 +31,10 @@ WHEN_MODES = ["always", "condition", "manual"]
 CONDITIONS = ["review-path:fast", "review-path:pull-request"]
 CONDITION_MAX = 200
 ON_FAIL = ["stop", "continue"]
+# The one named exception: the contracts a built-in step may carry on past when it fails. A report
+# that only says which behaviors no test names must never stop a build (the runner still refuses
+# continue on a gate or a step another requires).
+BUILTIN_CONTINUE = ["behaviors-covered@1"]
 # An approval gate: kind gate, contract approval@1 (and only a gate's), run by the reserved built-in
 # reference gate. answerers, only on a gate: at most 20, each one of these kinds.
 GATE_CONTRACT, GATE_RUN = "approval@1", ("builtin", "gate")
@@ -186,7 +190,7 @@ def check_definition(name, document, plugin_version, helper, block_rule=None):
                 fault(at + ".when.mode", "a built-in workflow has no step a person does by hand")
             if step.get("onFail") not in ON_FAIL:
                 fault(at + ".onFail", "must be one of %s" % ", ".join(ON_FAIL))
-            elif step["onFail"] != "stop":
+            elif step["onFail"] != "stop" and step.get("contract") not in BUILTIN_CONTINUE:
                 fault(at + ".onFail", "a built-in workflow's steps stop the run when they fail")
             for where, reason in gate_faults(step):
                 fault(at + where, reason)

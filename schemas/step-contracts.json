@@ -416,6 +416,63 @@
       "shipIntentStage": "verifying",
       "neverOptional": true
     },
+    "behaviors-covered@1": {
+      "summary": "Report which of the item's behaviors no test in the repository names; it only reports, and never stops the build.",
+      "builtinSkill": "behaviors-covered",
+      "payload": {
+        "item": "context.item",
+        "workingBase": "context.workingBase"
+      },
+      "argument": null,
+      "verdict": {
+        "label": "BEHAVIORS COVERED",
+        "values": [
+          {
+            "value": "ALL COVERED",
+            "detail": "none",
+            "class": "continue"
+          },
+          {
+            "value": "UNCOVERED",
+            "detail": "required",
+            "class": "continue",
+            "detailName": "count"
+          },
+          {
+            "value": "NO BEHAVIORS",
+            "detail": "none",
+            "class": "continue"
+          },
+          {
+            "value": "NOT AVAILABLE",
+            "detail": "required",
+            "class": "continue",
+            "detailName": "reason"
+          }
+        ]
+      },
+      "result": {
+        "required": [
+          "covered",
+          "uncovered",
+          "unavailable"
+        ],
+        "types": {
+          "covered": "array",
+          "uncovered": "array",
+          "unavailable": "string|null"
+        }
+      },
+      "proof": {
+        "binding": "none"
+      },
+      "requires": [
+        "build@1"
+      ],
+      "claimPhase": null,
+      "shipIntentStage": null,
+      "since": "7.13.0"
+    },
     "review@1": {
       "summary": "Review the change with the configured reviewers and settle every finding.",
       "builtinSkill": "review-story",

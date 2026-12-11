@@ -100,7 +100,7 @@ check("the end-to-end runs each finish completed", all(driver.run_ending(scenari
 
 build = scenarios["build-to-the-end"]["events"]
 check("a Build run to the end is one step-issued and one step-answered a step, each on its first attempt",
-      [event["type"] for event in build[1:-1]] == ["step-issued", "step-answered"] * 11 and all(event["attempt"] == 1 for event in build[1:-1]))
+      [event["type"] for event in build[1:-1]] == ["step-issued", "step-answered"] * 12 and all(event["attempt"] == 1 for event in build[1:-1]))
 check("... its item, repository and machine go with the run, and a check that read the checkout says what it saw",
       scenarios["build-to-the-end"]["itemNumber"] == "I123" and scenarios["build-to-the-end"]["repository"] == "example.com/acme/app"
       and scenarios["build-to-the-end"]["machine"] == "scenario-machine"

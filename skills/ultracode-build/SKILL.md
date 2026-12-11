@@ -68,7 +68,7 @@ lists empty unless the reading finds something). A gap the reading finds is buil
 
 **No change needed.** When the item asks a question or for an investigation, and the investigation
 shows nothing should change, answer `BUILD: NO CHANGE <conclusion>` with nothing committed that differs from
-the base (uncommitted edits are discarded, never left): the runner checks the committed difference, then skips the risk check, local checks, review and
+the base (uncommitted edits are discarded, never left): the runner checks the committed difference, then skips the risk check, local checks, behaviors report, review and
 merge, and the completion closes the item with the conclusion. An item whose description calls for
 a change is never answered this way: build it, or stop (`NEEDS DECISION`, `BLOCKED`). Its result
 adds `conclusion`, `evidence` (what showed it, one sentence each) and `checks` (what was run).
@@ -113,6 +113,10 @@ description does not pin behaviour and the out-of-scope boundary), **libs/conven
 (unfamiliar utilities) or **infra/seam** (genuinely touching external services) only when
 warranted.
 
+**Behaviors.** Call `list_behaviors` for the item. Then, before synthesizing the plan,
+read `${CLAUDE_PLUGIN_ROOT}/skills/ultracode-build/references/behaviors.md` in full, unless it
+returned none and the change is trivial.
+
 Synthesize (1) a **build plan** — files, order, the contract each satisfies, tests — and (2) a
 one-line **buildable-now-vs-deferred scope line** with a rationale per deferral; it becomes the PR
 body's Deferred note. Gated on a human decision or user-provisioned infra → STOP and surface it
@@ -123,7 +127,8 @@ build a half-thing around a missing dependency.
 
 Implement in the main agent (not a Workflow), in coherent increments: targeted check → commit.
 
-- **Follow the contract per file and reuse what UNDERSTAND found.**
+- **Follow the contract per file and reuse what UNDERSTAND found.** Tests are named as
+  `behaviors.md` says.
 - **Commit per coherent step** — not every edit, not one giant commit — message per
   `commitConventions.messageFormat`, tag per `itemTagFormat` (fallback: Conventional Commits with
   scope and item tag, `fix(subscription): enforce seat-count invariant [I20130]`). AI attribution is

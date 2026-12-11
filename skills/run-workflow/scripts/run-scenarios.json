@@ -144,6 +144,10 @@
     },
     {
      "command": "done",
+     "step": "behaviors-covered"
+    },
+    {
+     "command": "done",
      "step": "review"
     },
     {
@@ -223,6 +227,10 @@
     {
      "command": "done",
      "step": "local-checks"
+    },
+    {
+     "command": "done",
+     "step": "behaviors-covered"
     },
     {
      "command": "done",
@@ -367,6 +375,10 @@
     },
     {
      "command": "done",
+     "step": "behaviors-covered"
+    },
+    {
+     "command": "done",
      "step": "review"
     },
     {
@@ -458,6 +470,10 @@
     },
     {
      "command": "done",
+     "step": "behaviors-covered"
+    },
+    {
+     "command": "done",
      "step": "review"
     },
     {
@@ -537,6 +553,10 @@
     {
      "command": "done",
      "step": "local-checks"
+    },
+    {
+     "command": "done",
+     "step": "behaviors-covered"
     },
     {
      "command": "done",
@@ -639,6 +659,10 @@
     },
     {
      "command": "done",
+     "step": "behaviors-covered"
+    },
+    {
+     "command": "done",
      "step": "review"
     },
     {
@@ -733,6 +757,10 @@
     {
      "command": "done",
      "step": "local-checks"
+    },
+    {
+     "command": "done",
+     "step": "behaviors-covered"
     },
     {
      "command": "done",
@@ -837,6 +865,10 @@
     },
     {
      "command": "done",
+     "step": "behaviors-covered"
+    },
+    {
+     "command": "done",
      "step": "review"
     },
     {
@@ -906,6 +938,10 @@
     {
      "command": "done",
      "step": "local-checks"
+    },
+    {
+     "command": "done",
+     "step": "behaviors-covered"
     },
     {
      "command": "done",
@@ -979,6 +1015,10 @@
     {
      "command": "done",
      "step": "local-checks"
+    },
+    {
+     "command": "done",
+     "step": "behaviors-covered"
     },
     {
      "command": "done",
@@ -1064,6 +1104,10 @@
     },
     {
      "command": "done",
+     "step": "behaviors-covered"
+    },
+    {
+     "command": "done",
      "step": "review"
     },
     {
@@ -1145,6 +1189,10 @@
     {
      "command": "done",
      "step": "local-checks"
+    },
+    {
+     "command": "done",
+     "step": "behaviors-covered"
     },
     {
      "command": "done",
@@ -1288,6 +1336,10 @@
     {
      "command": "done",
      "step": "local-checks"
+    },
+    {
+     "command": "done",
+     "step": "behaviors-covered"
     },
     {
      "command": "done",
@@ -1443,6 +1495,10 @@
     },
     {
      "command": "done",
+     "step": "behaviors-covered"
+    },
+    {
+     "command": "done",
      "step": "review",
      "before": [
       {
@@ -1531,6 +1587,10 @@
     {
      "command": "done",
      "step": "local-checks"
+    },
+    {
+     "command": "done",
+     "step": "behaviors-covered"
     },
     {
      "command": "done",
@@ -1678,6 +1738,10 @@
     },
     {
      "command": "done",
+     "step": "behaviors-covered"
+    },
+    {
+     "command": "done",
      "step": "review",
      "expect": "stopped"
     }
@@ -1730,6 +1794,10 @@
     {
      "command": "done",
      "step": "local-checks"
+    },
+    {
+     "command": "done",
+     "step": "behaviors-covered"
     },
     {
      "command": "done",
@@ -1904,6 +1972,10 @@
     },
     {
      "command": "done",
+     "step": "behaviors-covered"
+    },
+    {
+     "command": "done",
      "step": "review"
     },
     {
@@ -2038,6 +2110,10 @@
     {
      "command": "done",
      "step": "local-checks"
+    },
+    {
+     "command": "done",
+     "step": "behaviors-covered"
     },
     {
      "command": "done",
@@ -2179,6 +2255,10 @@
     },
     {
      "command": "done",
+     "step": "behaviors-covered"
+    },
+    {
+     "command": "done",
      "step": "review"
     },
     {
@@ -2276,6 +2356,10 @@
     {
      "command": "done",
      "step": "local-checks"
+    },
+    {
+     "command": "done",
+     "step": "behaviors-covered"
     },
     {
      "command": "done",
@@ -2401,6 +2485,10 @@
     {
      "command": "done",
      "step": "local-checks"
+    },
+    {
+     "command": "done",
+     "step": "behaviors-covered"
     },
     {
      "command": "done",
@@ -2570,6 +2658,11 @@
     },
     {
      "command": "done",
+     "step": "behaviors-covered",
+     "session": "other-session"
+    },
+    {
+     "command": "done",
      "step": "review",
      "session": "other-session",
      "byItem": true
@@ -2678,6 +2771,10 @@
     {
      "command": "done",
      "step": "local-checks"
+    },
+    {
+     "command": "done",
+     "step": "behaviors-covered"
     },
     {
      "command": "done",
@@ -2821,6 +2918,10 @@
     {
      "command": "done",
      "step": "local-checks"
+    },
+    {
+     "command": "done",
+     "step": "behaviors-covered"
     },
     {
      "command": "done",
@@ -2984,6 +3085,10 @@
     {
      "command": "done",
      "step": "local-checks"
+    },
+    {
+     "command": "done",
+     "step": "behaviors-covered"
     },
     {
      "command": "done",
@@ -3516,6 +3621,10 @@
     {
      "command": "done",
      "step": "local-checks"
+    },
+    {
+     "command": "done",
+     "step": "behaviors-covered"
     },
     {
      "command": "done",

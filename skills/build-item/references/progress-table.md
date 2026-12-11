@@ -32,6 +32,7 @@ per step of the run by its id, and the loop renders that table with its own rows
 | build | ✅ |
 | risk-check | ✅ 1 finding fixed |
 | local-checks | ✅ 3 commands passed |
+| behaviors-covered | 3 behaviors: 2 named by a test, 1 not |
 | review | #42 — draft; cloud tests wait until review finishes |
 | — Configured local review | ✅ 3 findings found and fixed |
 | — Copilot (cloud) | ⏳ request registered in timeline |
@@ -51,6 +52,7 @@ per step of the run by its id, and the loop renders that table with its own rows
 | Release scope | plan — from the plan root I20100; held by I20102 until it lands |
 | risk-check | ✅ 2 findings found and fixed |
 | local-checks | ✅ passed — file/test counts recorded in the commit body |
+| behaviors-covered | ✅ all 4 behaviors named by a test |
 | review | fast local review (no PR) — epic branch, cloud gate deferred to step 8 |
 | — Configured local review | ✅ 4 findings → 3 fixed, 1 captured |
 | — Copilot + CI | ⏸ deferred to the epic release PR (step 8) |

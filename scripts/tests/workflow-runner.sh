@@ -374,7 +374,7 @@ def section_catalog():
     real = module.check_catalog(REAL_CATALOG)
     check("the shipped catalog is sound", real == [], real)
     pinned = {
-        "build": ["claim@1", "start@1", "branch@1", "build@1", "risk-check@1", "local-checks@1", "review@1", "merge@1",
+        "build": ["claim@1", "start@1", "branch@1", "build@1", "risk-check@1", "local-checks@1", "behaviors-covered@1", "review@1", "merge@1",
                   "complete@1", "capture@1", "sync@1"],
         "plan": ["session-model@1", "plan-orient@1", "plan-ground@1", "plan-discovery@1", "plan-sign-off-record@1",
                  "plan-draft@1", "plan-draft-approval@1", "plan-create@1", "plan-wire@1", "rationalize-gantt@1",

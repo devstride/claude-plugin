@@ -125,8 +125,8 @@ The machine's own Claude Code settings still apply, as to any session a person s
 repository's own commands, which no workflow can name, go in its `unattended.allowedTools` list in
 `.claude/ds-config.json` (allow rules of the same shape as a block's, at most 200): every unattended
 session gets them beside the workflow's rules and the launcher's own (the plugin's folder, its
-scripts run by their own path, `sleep`, the read-only `get_work_type_hierarchy` under both
-connection names, a push notification). Unlike `.claude/settings.json` they
+scripts run by their own path, `sleep`, the read-only `get_work_type_hierarchy` and
+`list_behaviors` under both connection names, a push notification). Unlike `.claude/settings.json` they
 need no workspace trust and never allow anything in a session a person runs. The deny floor wins
 over all of them; a faulty entry refuses the launch (`bad-unattended-block`, naming
 `.claude/ds-config.json unattended.allowedTools[<n>]`). A Markdown file in the checkout's
@@ -380,7 +380,7 @@ sample of each kind for real (below); the launcher's own tests check that every 
 
 ## Build's block
 
-Build (version 5) allows file edits and writes, skills and subagents; reading the plugin's own
+Build (version 6) allows file edits and writes, skills and subagents; reading the plugin's own
 folder (`Read(/${CLAUDE_PLUGIN_ROOT}/**)`: two slashes make a rule's path absolute, and a session
 may already read its working folder); the git commands the loop
 uses, each by name (status, diff, log, show, the ref readers, branch, checkout, switch, add,
@@ -398,8 +398,10 @@ own scripts run with `python3`, `bash` or `sh` from its `skills/*/scripts/` and 
 and the DevStride tools the loop calls, under both names the connection
 goes by (the plugin's and a project's own), the read-only `whoami`, `resolve_user` (a published-data
 owner's notice), `get_agent_skill` (a team library step), `record_as_built_change` and
-`resolve_label` (a needs-you notice) among them; with no `hierarchyRoles` the loop's selection
-asks for the work-type hierarchy, which the launcher's own list allows. No rule allows `grep`, `rg`
+`resolve_label` (a needs-you notice) among them, and `list_behaviors` and `create_behavior` (an
+item's behaviors, read and, when there are none, written; never updated or deleted); with no
+`hierarchyRoles` the loop's selection asks for the work-type hierarchy, which the launcher's own
+list allows, as it allows `list_behaviors` to a workflow copied before the build read behaviors. No rule allows `grep`, `rg`
 or `find` (none could keep them off other folders, a redirect or `rg --pre`): the session searches
 with the Grep and Glob tools. Limits: 1000 turns,
 $100 and 480 minutes, on `opus` at `high` effort (the loop's own default; a lighter model kept

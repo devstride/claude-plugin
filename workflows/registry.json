@@ -110,6 +110,28 @@
           "sync": "sync@1"
         },
         "note": "A session with nobody at the terminal finishes the whole story, and may run the commands the repository lists for it."
+      },
+      {
+        "version": 6,
+        "pluginVersion": "7.13.0",
+        "releasedAt": "2026-12-11",
+        "sha256": "cebce921f51da18f5fdf1836c9f181008f4313320b7ddb46ab2dbb612a615d53",
+        "minPluginVersion": "7.13.0",
+        "steps": {
+          "behaviors-covered": "behaviors-covered@1",
+          "branch": "branch@1",
+          "build": "build@1",
+          "capture": "capture@1",
+          "claim": "claim@1",
+          "complete": "complete@1",
+          "local-checks": "local-checks@1",
+          "merge": "merge@1",
+          "review": "review@1",
+          "risk-check": "risk-check@1",
+          "start": "start@1",
+          "sync": "sync@1"
+        },
+        "note": "The build agent builds to the item's behaviors, and a new step reports any it missed."
       }
     ],
     "hotfix": [
@@ -1423,6 +1445,15 @@
         "releasedAt": "2026-11-22",
         "sha256": "eee7e8a243187356157463d064eb0d674a9b4a09f2d5a1c7546544d04ab9fa6a",
         "note": "Decide whether the next release starts now (first published for the Release workflow)."
+      }
+    ],
+    "behaviors-covered": [
+      {
+        "major": 1,
+        "pluginVersion": "7.13.0",
+        "releasedAt": "2026-12-11",
+        "sha256": "c6bc2dc1c0d43206bf443aceac16de41935dbc33df0e3b741cf738f4090363ac",
+        "note": "Published in 7.13.0."
       }
     ],
     "branch": [

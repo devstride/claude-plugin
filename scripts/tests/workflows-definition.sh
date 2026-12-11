@@ -1,7 +1,7 @@
 #!/bin/bash
 # Tests for the built-in workflow definitions and scripts/check-workflows.py: every shipped
-# definition passes, its eleven step ids are the published ones in order, each runs its step skill
-# always and stops on failure (the whole run with canned answers: build-workflow-run.sh), and each
+# definition passes, its twelve step ids are the published ones in order, each runs its step skill
+# always and stops on failure but the behaviors report, which carries on (the whole run with canned answers: build-workflow-run.sh), and each
 # rule the checker enforces fails a scratch copy with the right reason.
 set -u
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -21,9 +21,9 @@ def run(folder=None):
     done = subprocess.run([sys.executable, checker] + (["--root", folder] if folder else []), capture_output=True, text=True)
     return done.returncode, done.stdout.strip(), done.stderr.strip()
 
-STEPS = ["claim", "start", "branch", "build", "risk-check", "local-checks", "review", "merge", "complete",
+STEPS = ["claim", "start", "branch", "build", "risk-check", "local-checks", "behaviors-covered", "review", "merge", "complete",
          "capture", "sync"]
-SKILLS = ["claim-story", "story-lifecycle", "branch-feature", "ultracode-build", "risk-check", "local-checks",
+SKILLS = ["claim-story", "story-lifecycle", "branch-feature", "ultracode-build", "risk-check", "local-checks", "behaviors-covered",
           "review-story", "merge-story", "story-lifecycle", "capture-findings", "sync-base"]
 build = json.load(open(os.path.join(root, "workflows", "build.json"), encoding="utf-8"))
 plugin = json.load(open(os.path.join(root, ".claude-plugin", "plugin.json"), encoding="utf-8"))["version"]
@@ -36,18 +36,18 @@ counted = "WORKFLOWS: ok (%d files, %d steps)" % (len(shipped), sum(len(p["steps
 check("(1) the shipped definitions pass", (rc, out, err), (0, counted, ""))
 as_tuple = lambda v: tuple(int(p) for p in v.split("."))
 check("(2) minPluginVersion is not newer than this plugin", as_tuple(build["minPluginVersion"]) <= as_tuple(plugin))
-check("(3) the step ids are exactly the eleven published ones, in order", ids, STEPS)
-check("(4) every step id is unique and a lower-case slug", (len(set(ids)), [i for i in ids if not re.match(r"^[a-z][a-z0-9-]{0,63}$", i)]), (11, []))
+check("(3) the step ids are exactly the twelve published ones, in order", ids, STEPS)
+check("(4) every step id is unique and a lower-case slug", (len(set(ids)), [i for i in ids if not re.match(r"^[a-z][a-z0-9-]{0,63}$", i)]), (12, []))
 check("(5) the phases are start, build, review and land", [p["id"] for p in build["phases"]], ["start", "build", "review", "land"])
-check("(6) every step always runs, stops on failure and is a built-in step skill",
+check("(6) every step always runs, stops on failure but the behaviors report, which carries on, and is a built-in step skill",
       [(s["kind"], s["when"], s["onFail"], s["run"]["source"], s["run"]["version"]) for s in steps],
-      [("step", {"mode": "always", "condition": None}, "stop", "builtin", None)] * 11)
+      [("step", {"mode": "always", "condition": None}, "continue" if i == "behaviors-covered" else "stop", "builtin", None) for i in STEPS])
 check("(7a) each step runs its step skill", [s["run"]["ref"] for s in steps], SKILLS)
 check("(7b) each step's skill exists", [r for r in SKILLS if not os.path.isfile(os.path.join(root, "skills", r, "SKILL.md"))], [])
 # At most this plugin's version, never equal by rule: a later release that leaves the workflow alone
 # keeps the version that workflow first needed (check-workflows.py holds the same rule).
-check("(7c) version 5, minPluginVersion this plugin's version or an earlier one",
-      (build["version"], as_tuple(build["minPluginVersion"]) <= as_tuple(plugin)), (5, True))
+check("(7c) version 6, minPluginVersion this plugin's version or an earlier one",
+      (build["version"], as_tuple(build["minPluginVersion"]) <= as_tuple(plugin)), (6, True))
 check("(7d) step 8, the epic release, is not a step of this workflow", [s for s in ids if "release" in s], [])
 
 # (8) each rule fails a scratch copy with the right reason
@@ -71,6 +71,7 @@ def scratch(name, change=None, rename=None, schema=None):
     return run(folder)
 
 def first(d): return d["phases"][0]["steps"][0]
+def step_of(d, ident): return [s for p in d["phases"] for s in p["steps"] if s["id"] == ident][0]
 def setter(path_fn, key, value):
     def apply(d): path_fn(d)[key] = value
     return apply
@@ -110,6 +111,7 @@ CASES = [("a duplicate step id", dict(change=duplicate), "duplicate step id clai
          ("a condition with mode always", dict(change=condition_on_always), "when.condition: must be null unless the mode is condition"),
          ("a manual step in a built-in workflow", dict(change=lambda d: first(d).update(when={"mode": "manual", "condition": None})), "when.mode: a built-in workflow has no step a person does by hand"),
          ("a built-in step that carries on after a failure", dict(change=setter(first, "onFail", "continue")), "onFail: a built-in workflow's steps stop the run when they fail"),
+         ("a built-in local checks step that carries on after a failure", dict(change=setter(lambda d: step_of(d, "local-checks"), "onFail", "continue")), "onFail: a built-in workflow's steps stop the run when they fail"),
          ("a missing condition with mode condition", dict(change=no_condition), "when.condition: must be one of"),
          ("a float version", dict(change=setter(lambda d: d, "version", 1.5)), "$.version: a float is not allowed"),
          ("no phases", dict(change=setter(lambda d: d, "phases", [])), "phases: must be a list of at least one phase"),
@@ -136,12 +138,15 @@ CASES = [("a duplicate step id", dict(change=duplicate), "duplicate step id clai
 for index, (label, kwargs, reason) in enumerate(CASES):
     rc, out, err = scratch("case-%d" % index, **kwargs)
     check("(8) %s fails with its reason" % label, (rc, reason in out, out.startswith("INVALID ")), (1, True, True))
-check("(9) an unchanged scratch copy passes", scratch("clean")[:2], (0, "WORKFLOWS: ok (1 files, 11 steps)"))
-check("(9d) a gate with each kind of answerer passes", scratch("gated", change=gated())[:2], (0, "WORKFLOWS: ok (1 files, 12 steps)"))
-check("(9e) a gate with no answerers passes", scratch("gated-default", change=gated(answerers=None))[:2], (0, "WORKFLOWS: ok (1 files, 12 steps)"))
+check("(9) an unchanged scratch copy passes", scratch("clean")[:2], (0, "WORKFLOWS: ok (1 files, 12 steps)"))
+check("(9f) the behaviors report, the one named exception, carries on after a failure and passes",
+      (step_of(build, "behaviors-covered")["onFail"], scratch("carries-on", change=setter(lambda d: step_of(d, "behaviors-covered"), "onFail", "continue"))[:2]),
+      ("continue", (0, "WORKFLOWS: ok (1 files, 12 steps)")))
+check("(9d) a gate with each kind of answerer passes", scratch("gated", change=gated())[:2], (0, "WORKFLOWS: ok (1 files, 13 steps)"))
+check("(9e) a gate with no answerers passes", scratch("gated-default", change=gated(answerers=None))[:2], (0, "WORKFLOWS: ok (1 files, 13 steps)"))
 for ending in ("ship", "hand-up"):
     check("(9a) a children-complete workflow that ends by %s passes" % ending,
-          scratch("rollup-" + ending, change=lambda d, e=ending: d.update(startsWhen="children-complete", endsBy=e))[:2], (0, "WORKFLOWS: ok (1 files, 11 steps)"))
+          scratch("rollup-" + ending, change=lambda d, e=ending: d.update(startsWhen="children-complete", endsBy=e))[:2], (0, "WORKFLOWS: ok (1 files, 12 steps)"))
 check("(9b) a definition with 250 steps passes", scratch("steps-250", change=steps_in_all(250))[:2], (0, "WORKFLOWS: ok (1 files, 250 steps)"))
 rc, out, err = scratch("steps-251", change=steps_in_all(251))
 check("(9c) one with 251 steps fails with at most 250 steps in all", (rc, "at most 250 steps in all" in out), (1, True))

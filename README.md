@@ -722,6 +722,7 @@ after a fix.
 | `story-lifecycle` | Starts the story (moves it to In Progress) and completes it when it lands: status, dates, the link to its code, the as-built note, the claim released |
 | `risk-check` | The bounded risk check of the built change, with focused verifiers where it touches a critical boundary |
 | `local-checks` | The profile's complete local gate, once, on the final tree, with its receipt |
+| `behaviors-covered` | Reports which of the item's behaviors no test in the repository names; it only reports, and never stops the build |
 | `review-story` | The fast local review or the full pull-request review, whichever the route needs |
 | `merge-story` | Lands exactly the commit that was checked and reviewed onto the working base, never production |
 | `capture-findings` | Hands on the findings a change did not fix: a note on the planned item that fixes each, scope spliced into the plan, or a one-off the loop builds next |
@@ -765,8 +766,8 @@ reported as landed must name it, and a run stopped at its merge is not carried o
 driver has checked whether it landed: exactly the checked commit is recorded, and a landing the
 check cannot prove (such as one after a release fast-forwarded the base) waits for a person, who
 records it only when no later work on the story landed with it. A step already handed out is handed back unchanged if asked
-again, because it may already have acted. The catalog holds twelve contracts: the eleven Build
-steps and one for a repository's own step.
+again, because it may already have acted. The catalog's Build contracts are thirteen: the twelve
+Build steps and one for a repository's own step.
 
 **The Build loop runs through it.** `build-item` starts a run of the shipped
 `workflows/build.json` for each story and does what the runner says, so a loop stopped by a
@@ -853,7 +854,7 @@ jq -n --slurpfile c .claude/ds-config.json '{config: $c[0], heads: ["develop"], 
 under a committed token budget, with rationale moved to per-skill references loaded only at
 the step that needs them; the full before/after table is in the CHANGELOG.
 
-Current version: **7.12.0** — see [CHANGELOG.md](CHANGELOG.md) for what changed, and
+Current version: **7.13.0** — see [CHANGELOG.md](CHANGELOG.md) for what changed, and
 [RELEASING.md](RELEASING.md) for how releases are cut.
 
 The public repository, `devstride/claude-plugin`, is a published copy written only by the release

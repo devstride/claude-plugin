@@ -8,8 +8,8 @@
 # review-path from the run's own record; the skipped report and its cap; a non-blocking step whose
 # failure is recorded and gone past, never a held run; blocking and non-blocking checkpoints; a
 # required step found skipped in the state file still blocks the step that needs its proof. And no
-# built-in workflow holds a gate, a manual step, a step that carries on, or a condition other than
-# the review path. Everything happens in a throwaway directory: its own cache folder, a copy of the
+# built-in workflow holds a gate, a manual step, a step that carries on (but Build's behaviors
+# report, which only reports), or a condition other than the review path. Everything happens in a throwaway directory: its own cache folder, a copy of the
 # plugin whose step skills are placeholders, and small git repositories. No network.
 set -u
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -500,10 +500,12 @@ for path in sorted(glob.glob(os.path.join(ROOT, "workflows", "*.json"))):
         continue  # the version record beside the definitions, not a definition
     for phase in json.load(open(path, encoding="utf-8"))["phases"]:
         for one in phase["steps"]:
-            if (one["kind"] == "gate" or one["when"]["mode"] == "manual" or one["onFail"] != "stop"
+            # Build's behaviors report is the one built-in step that carries on past a failure: it only reports.
+            not_the_report = (os.path.basename(path), one["id"], one["onFail"]) != ("build.json", "behaviors-covered", "continue")
+            if (one["kind"] == "gate" or one["when"]["mode"] == "manual" or (one["onFail"] != "stop" and not_the_report)
                     or (one["when"]["condition"] or "review-path:").split(":")[0] != "review-path"):
                 found.append("%s %s" % (os.path.basename(path), one["id"]))
-check("no built-in workflow holds a gate, a manual step, a step that carries on, or a condition other than the review path", found == [], found)
+check("no built-in workflow holds a gate, a manual step, a step that carries on (but Build's behaviors report), or a condition other than the review path", found == [], found)
 PY
 OUT="$(python3 -B "$WORK/cases.py" "$ROOT" "$WORK" 2>&1)"; RC=$?
 printf '%s\n' "$OUT" | sed 's/^/  /'

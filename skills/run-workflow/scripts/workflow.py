@@ -235,8 +235,8 @@ BRANCH_CONTRACTS = ("branch@1", "hotfix-branch@1")
 MERGE_CONTRACTS = ("merge@1", "hotfix-merge@1")
 END_CLASS = re.compile(r"^end:([a-z][a-z-]*)$")
 # The steps an accepted no-change verdict (`noChange` on a verdict value) skips: with no change on the
-# branch there is nothing to screen, check, review or land. Every other step still runs.
-NO_CHANGE_SKIPS = ("risk-check@1", "local-checks@1", "review@1", "merge@1")
+# branch there is nothing to screen, check, look for tests in, review or land. Every other step still runs.
+NO_CHANGE_SKIPS = ("risk-check@1", "local-checks@1", "behaviors-covered@1", "review@1", "merge@1")
 # rewind:<contract>: the run goes back to the nearest earlier step of that contract and runs it and
 # every step after it again, in order, up to and including the step that answered.
 REWIND_CLASS = re.compile(r"^rewind:([a-z][a-z0-9-]*@[0-9]+)$")
@@ -4757,7 +4757,7 @@ class Run:
         return any(self.record(at).get("noChange") and self.record(at)["status"] == "done" for at in range(index))
 
     def skip_for_no_change(self, index):
-        """A risk check, local checks, review or merge after an accepted no-change verdict: the branch
+        """A risk check, local checks, behaviors report, review or merge after an accepted no-change verdict: the branch
         holds no change, so there is nothing for them to check or land (workflow-runner.md, No change)."""
         record, moment = self.record(index), self.world.now()
         record.update(status="skipped", verdict=REPORT.clean_verdict("SKIPPED: no change was needed"), evidence=[],

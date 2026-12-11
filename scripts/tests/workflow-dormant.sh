@@ -516,10 +516,12 @@ for name in sorted(os.listdir(os.path.join(ROOT, "workflows"))):
         used.append("%s starts when children are complete" % name)
     for phase in definition["phases"]:
         for step in phase["steps"]:
+            # Build's behaviors report is the one built-in step that carries on past a failure: it only reports.
+            not_the_report = (name, step["id"], step["onFail"]) != ("build.json", "behaviors-covered", "continue")
             if (step["kind"] != "step" or step["when"]["mode"] != "always" or step["when"]["condition"] is not None
-                    or step["onFail"] != "stop" or "answerers" in step):
+                    or (step["onFail"] != "stop" and not_the_report) or "answerers" in step):
                 used.append("%s %s" % (name, step["id"]))
-check("no built-in workflow has a gate, a checkpoint, a condition, a step that carries on or a rollup start", used == [], used)
+check("no built-in workflow has a gate, a checkpoint, a condition, a step that carries on (but Build's behaviors report) or a rollup start", used == [], used)
 check("every built-in workflow is replayed against 4.8.1 here (Build, Hotfix) or walked by its own suite (the Release ones, Plan, Rebalance)",
       REPLAYED == {"build", "hotfix"} and shipped == REPLAYED | set(RELEASES) | ELSEWHERE,
       (sorted(REPLAYED), sorted(shipped ^ (REPLAYED | set(RELEASES) | ELSEWHERE))))

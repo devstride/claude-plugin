@@ -139,10 +139,10 @@ What is reported, and what is never reported: `workflow-contracts.md`.
 nothing needed changing) is accepted only when the branch holds no change since
 `origin/<workingBase>`, read by the runner itself; otherwise it is a `proof` stop
 (`no-change-with-change`), and the change goes through every step like any other. Once accepted,
-the risk check, local checks, review and merge after it are skipped, each a `step-decided` event
-with the decision `no-change`, and the steps after them run as usual: the completion closes the
-item with the conclusion. It is the only path that skips those four, and a rewind to the build
-clears it.
+the risk check, local checks, behaviors report, review and merge after it are skipped, each a
+`step-decided` event with the decision `no-change`, and the steps after them run as usual: the
+completion closes the item with the conclusion. It is the only path that skips those five, and a
+rewind to the build clears it.
 
 ## Waiting and parked
 

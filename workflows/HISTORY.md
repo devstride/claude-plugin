@@ -7,7 +7,7 @@ version marked *shipped unused* was published as data before any released plugin
 
 ## Contents
 
-- [Build (`build`)](#build-build): version 5
+- [Build (`build`)](#build-build): version 6
 - [Hotfix (`hotfix`)](#hotfix-hotfix): version 1
 - [Plan (`plan`)](#plan-plan): version 1
 - [Rebalance (`rebalance`)](#rebalance-rebalance): version 1
@@ -17,7 +17,8 @@ version marked *shipped unused* was published as data before any released plugin
 - [Release (clearance for merge and deploy) (`release-merge-and-deploy`)](#release-clearance-for-merge-and-deploy-release-merge-and-deploy): version 4
 - [Release: release notes only (`release-notes`)](#release-release-notes-only-release-notes): version 2
 - [Release: post-deploy only (`release-post-deploy`)](#release-post-deploy-only-release-post-deploy): version 2
-- [Step contracts](#step-contracts): 104 contracts
+- [Step contracts](#step-contracts): 105 contracts
+  - [7.13.0, 2026-12-11](#7130-2026-12-11)
   - [7.0.0, 2026-12-07](#700-2026-12-07)
   - [6.12.0, 2026-12-07](#6120-2026-12-07)
   - [5.1.0, 2026-11-28](#510-2026-11-28)
@@ -29,10 +30,11 @@ version marked *shipped unused* was published as data before any released plugin
 
 ## Build (`build`)
 
-Current version **5**, minimum plugin version **4.8.0**, 5 row(s) recorded.
+Current version **6**, minimum plugin version **7.13.0**, 6 row(s) recorded.
 
 | Version | Plugin release | Date | Steps changed | Note |
 | --- | --- | --- | --- | --- |
+| 6 | 7.13.0 | 2026-12-11 | added `behaviors-covered` | The build agent builds to the item's behaviors, and a new step reports any it missed. |
 | 5 | 7.2.0 | 2026-12-08 | none | A session with nobody at the terminal finishes the whole story, and may run the commands the repository lists for it. |
 | 4 | 6.13.0 | 2026-12-07 | none | A session with nobody at the terminal can only do what its Build needs. |
 | 3 | 5.6.0 | 2026-12-01 | none | A workflow definition may carry an `unattended` block. |
@@ -137,6 +139,12 @@ Current version **2**, minimum plugin version **4.8.0**, 4 row(s) recorded.
 Each contract is `name@major`. A major version only grows by additions; a *revision* is a
 later published content of the same major, and a *slip* is one that changed more than that
 without a new major.
+
+### 7.13.0, 2026-12-11
+
+| Contract | Note |
+| --- | --- |
+| `behaviors-covered@1` | Published in 7.13.0. |
 
 ### 7.0.0, 2026-12-07
 

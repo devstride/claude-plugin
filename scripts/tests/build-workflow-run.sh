@@ -198,8 +198,8 @@ check("every step's contract is in the catalog", [s["contract"] for s in STEPS i
 check("every step's claim phase is at most 64 characters",
       [s["contract"] for s in STEPS if len(CATALOG[s["contract"]]["claimPhase"] or "") > 64] == [])
 check("every step runs its contract's own built-in skill", [s["run"]["ref"] for s in STEPS] == [CATALOG[s["contract"]]["builtinSkill"] for s in STEPS])
-# The Build workflow's own contracts are the catalog's first twelve (Hotfix, Plan, Rebalance and Release append after them).
-required = [name for name in list(CATALOG)[:12] if CATALOG[name]["builtinSkill"]]
+# The Build workflow's own contracts are the catalog's first thirteen (Hotfix, Plan, Rebalance and Release append after them).
+required = [name for name in list(CATALOG)[:13] if CATALOG[name]["builtinSkill"]]
 check("the definition's step order is the catalog's order", [s["contract"] for s in STEPS] == required, [s["contract"] for s in STEPS])
 check("each requirement comes earlier in the definition",
       all(ORDER.index(next(t["id"] for t in STEPS if t["contract"] == need)) < ORDER.index(s["id"]) for s in STEPS for need in CATALOG[s["contract"]]["requires"]))
@@ -216,7 +216,7 @@ while run.answer and run.answer["action"] == "run":
     seen[run.answer["step"]["id"]] = run.answer
     run.done()
 final = run.answer
-check("the fast path issues the eleven steps once each, in order", run.issued() == [(s, 1) for s in ORDER], run.issued())
+check("the fast path issues the twelve steps once each, in order", run.issued() == [(s, 1) for s in ORDER], run.issued())
 check("... and finishes completed, closing the run", finished(final, "completed") and closes(final, "completed"), final)
 check("the start and complete steps both run story-lifecycle, each told its contract",
       [(seen[s]["skill"]["ref"], seen[s]["payload"]["contract"], json.loads(seen[s]["argument"])["contract"]) for s in ("start", "complete")]
@@ -307,6 +307,7 @@ commit(run.repo, "export.txt", "export\nfixed the unit test\n", "fix the red che
 answer = run.resume()
 check("... and after the fix a resume screens the fix first: the risk check again", is_run(answer, "risk-check", 2), answer)
 check("... then the local checks again", is_run(run.done(), "local-checks", 2), run.answer)
+check("... then the behaviors report", is_run(run.done(), "behaviors-covered", 1), run.answer)
 check("... then the review", is_run(run.done(), "review", 1), run.answer)
 
 # --- a gate fix that adds a migration is screened before the merge (the fast path launches no finders)
@@ -340,6 +341,7 @@ for path, allowed in (("fast-local", False), ("pull-request", True)):
     run = Run()
     run.until("local-checks")
     run.done(canned("local-checks@1", run.repo, verdict="LOCAL CHECKS: NOT CONFIGURED", **{"proof.kind": "none-configured"}))
+    run.done()  # the behaviors report
     answer = run.done(**{"path": path, "proof.path": path})
     if allowed:
         check("local checks with nothing configured are accepted by the merge after a pull-request review", is_run(answer, "merge", 1), answer)
@@ -347,8 +349,9 @@ for path, allowed in (("fast-local", False), ("pull-request", True)):
         check("... and refused after a fast review", stopped(answer, "proof", "merge") and "none-configured-needs-pull-request-route" in answer["reason"], answer)
 
 # --- a step removed -----------------------------------------------------------------------
-# a step another step's contract requires cannot be left out; the four nothing requires (the claim,
-# the start, and the two after completion) are the catalog's to leave optional, not this test's
+# a step another step's contract requires cannot be left out; the five nothing requires (the claim,
+# the start, the behaviors report, and the two after completion) are the catalog's to leave optional,
+# not this test's
 needed = [s["id"] for s in STEPS if any(s["contract"] in CATALOG[t["contract"]]["requires"] for t in STEPS)]
 check("the required steps are the branch through the completion", needed == ["branch", "build", "risk-check", "local-checks", "review", "merge", "complete"], needed)
 for step_id in needed:
@@ -359,10 +362,32 @@ for step_id in needed:
     run = Run(definition=edited)
     check("a definition without the %s step is refused" % step_id, run.rc == 2 and re.match(r"^workflow: requires-missing: [^\n]+\n$", run.err) is not None and run.answer is None, (run.rc, run.err))
 
+# --- a build that changed nothing: the behaviors report is skipped beside the four checks ------
+run = Run()
+run.until("build")
+git(run.repo, "reset", "-q", "--hard", "main")  # the investigation left nothing on the branch
+answer = run.done(canned("build@1", run.repo, verdict="BUILD: NO CHANGE nothing needed changing",
+                         conclusion="nothing needed changing", evidence=["the export already works"], checks=[]))
+decided = [(e.get("stepId"), e["payload"].get("decision")) for c in answer.get("reports", []) for e in c.get("events", [])
+           if e["type"] == "step-decided"]
+check("a NO CHANGE build skips the behaviors report with the decision no-change, and the completion runs next",
+      is_run(answer, "complete", 1) and ("behaviors-covered", "no-change") in decided
+      and [s for s, _ in decided] == ["risk-check", "local-checks", "behaviors-covered", "review", "merge"], (answer, decided))
+
+# --- the behaviors report fails: the run records it, carries on past it, and reaches the review ---
+run = Run()
+run.until("behaviors-covered")
+answer = run.done("I looked through the repository.\n")
+check("a behaviors report that answers with no verdict is recorded as failed, carried on past, and the review runs next",
+      is_run(answer, "review", 1)
+      and any(r.get("stepId") == "behaviors-covered" and r.get("status") == "failed" for c in answer.get("reports", []) for r in c.get("reports", [])),
+      answer)
+
 # --- a review whose result and proof name different paths is refused -------------------------
 run = Run()
 run.until("local-checks")
 run.done(canned("local-checks@1", run.repo, verdict="LOCAL CHECKS: NOT CONFIGURED", **{"proof.kind": "none-configured"}))
+run.done()  # the behaviors report
 answer = run.done(**{"path": "fast-local", "proof.path": "pull-request"})
 check("a review answering the fast path with a pull-request proof is refused, never merged fast",
       stopped(answer, "proof", "review") and "review-names-one-path" in answer["reason"] and ("merge", 1) not in run.issued(), answer)
@@ -449,7 +474,7 @@ while run.answer["action"] == "run" and run.answer["step"]["id"] != "merge":
     order.append(run.answer["step"]["id"])
     run.done(**({"path": "pull-request", "proof.path": "pull-request", "pullRequest": 9} if run.answer["step"]["id"] == "review" else {}))
 check("... then screens, checks and reviews the moved branch on the pull-request path before the merge",
-      order == ["build", "risk-check", "local-checks", "review"] and run.answer["payload"]["review"]["path"] == "pull-request"
+      order == ["build", "risk-check", "local-checks", "behaviors-covered", "review"] and run.answer["payload"]["review"]["path"] == "pull-request"
       and run.answer["payload"]["reviewProof"]["path"] == "pull-request", (order, run.answer))
 
 # --- the merge payload carries what the merge reads after a compaction ----------------------
@@ -775,7 +800,11 @@ done = subprocess.run([sys.executable, "-B", RUNNER, "done"], capture_output=Tru
                       input=json.dumps({"item": "I123", "session": "s2", "stepId": "local-checks", "attempt": 2, "output": canned("local-checks@1", second)}))
 answer = json.loads(done.stdout) if done.returncode == 0 else None
 check("... and its proofs are read there: a commit in the old checkout changes nothing",
-      is_run(answer, "review", 1), (done.stderr, answer))
+      is_run(answer, "behaviors-covered", 1), (done.stderr, answer))
+done = subprocess.run([sys.executable, "-B", RUNNER, "done"], capture_output=True, text=True, env=env, cwd=second,
+                      input=json.dumps({"item": "I123", "session": "s2", "stepId": "behaviors-covered", "attempt": 1, "output": canned("behaviors-covered@1", second)}))
+answer = json.loads(done.stdout) if done.returncode == 0 else None
+check("... then the review", is_run(answer, "review", 1), (done.stderr, answer))
 commit(second, "new.txt", "adopting checkout\n", "a commit in the adopting checkout")
 done = subprocess.run([sys.executable, "-B", RUNNER, "done"], capture_output=True, text=True, env=env, cwd=second,
                       input=json.dumps({"item": "I123", "session": "s2", "stepId": "review", "attempt": 1, "output": canned("review@1", second)}))

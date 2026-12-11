@@ -414,6 +414,7 @@
   "build@1": "BUILD: READY\n3 files changed\n12 tests pass\n```json\n{\n \"deferrals\": [],\n \"deviations\": [],\n \"newWork\": [\n  \"tidy the export menu\"\n ],\n \"dismissed\": [],\n \"scopeLine\": \"3 files\",\n \"head\": \"{head}\"\n}\n```\n",
   "risk-check@1": "RISK CHECK: CLEAR\n```json\n{\n \"ledger\": \"ledger text\",\n \"report\": \"risk check: clear\",\n \"counts\": {\n  \"raised\": 0,\n  \"fixed\": 0,\n  \"deferred\": 0,\n  \"dismissed\": 0\n },\n \"newWork\": [],\n \"dismissed\": [],\n \"proof\": {\n  \"base\": \"origin/main\",\n  \"head\": \"{head}\",\n  \"triggers\": [],\n  \"verifiers\": 0,\n  \"lenses\": []\n }\n}\n```\n",
   "local-checks@1": "LOCAL CHECKS: PASS (2 ran)\nunit: 12 passed\nlint: clean\n```json\n{\n \"commands\": [\n  \"unit\",\n  \"lint\"\n ],\n \"results\": [\n  {\n   \"command\": \"unit\",\n   \"status\": \"pass\",\n   \"count\": 12\n  }\n ],\n \"receipt\": \"unit+lint@{tree}\",\n \"tree\": \"{tree}\",\n \"head\": \"{head}\",\n \"skippedSuites\": [],\n \"proof\": {\n  \"kind\": \"receipt\",\n  \"tree\": \"{tree}\",\n  \"head\": \"{head}\",\n  \"receipt\": \"unit+lint@{tree}\"\n }\n}\n```\n",
+  "behaviors-covered@1": "BEHAVIORS COVERED: ALL COVERED\n1 behavior: 1 named by a test, 0 not\n```json\n{\n \"covered\": [\n  {\n   \"key\": \"I20130.1\",\n   \"title\": \"rejects an expired token\",\n   \"files\": [\n    \"tests/auth.spec.ts\"\n   ],\n   \"fileCount\": 1,\n   \"inThisChange\": true\n  }\n ],\n \"uncovered\": [],\n \"unavailable\": null\n}\n```\n",
   "review@1": "REVIEW: SETTLED\n1 cycle, nothing open\n```json\n{\n \"path\": \"fast-local\",\n \"cycles\": 1,\n \"newWork\": [],\n \"dismissed\": [],\n \"pullRequest\": null,\n \"mergeBody\": null,\n \"proof\": {\n  \"path\": \"fast-local\",\n  \"head\": \"{head}\",\n  \"base\": \"main\",\n  \"patchId\": \"{patchId}\"\n }\n}\n```\n",
   "merge@1": "MERGE: LANDED main\n```json\n{\n \"target\": \"main\",\n \"sha\": \"0f0e0d0c0b0a09080706050403020100ffeeddcc\",\n \"pullRequest\": null,\n \"deletedBranch\": true,\n \"links\": {\n  \"commit\": \"https://example.com/commit/1\"\n },\n \"proof\": {\n  \"head\": \"{head}\"\n }\n}\n```\n",
   "complete@1": "COMPLETE: DONE\n```json\n{\n \"status\": \"done\",\n \"statusName\": \"Done\",\n \"startDate\": null,\n \"dueDate\": null,\n \"pullRequest\": null,\n \"asBuilt\": \"none\",\n \"claimReleased\": true,\n \"shipIntentReleased\": true\n}\n```\n",
@@ -4315,6 +4316,34 @@
    "class": "continue",
    "value": "PASS",
    "detail": "(3 ran)"
+  },
+  {
+   "contract": "behaviors-covered@1",
+   "output": "BEHAVIORS COVERED: ALL COVERED\n",
+   "class": "continue",
+   "value": "ALL COVERED",
+   "detail": ""
+  },
+  {
+   "contract": "behaviors-covered@1",
+   "output": "\n\nBEHAVIORS COVERED: UNCOVERED 2\nmore\n",
+   "class": "continue",
+   "value": "UNCOVERED",
+   "detail": "2"
+  },
+  {
+   "contract": "behaviors-covered@1",
+   "output": "BEHAVIORS COVERED: NO BEHAVIORS\n",
+   "class": "continue",
+   "value": "NO BEHAVIORS",
+   "detail": ""
+  },
+  {
+   "contract": "behaviors-covered@1",
+   "output": "BEHAVIORS COVERED: NOT AVAILABLE this DevStride does not offer behaviors yet\n",
+   "class": "continue",
+   "value": "NOT AVAILABLE",
+   "detail": "this DevStride does not offer behaviors yet"
   },
   {
    "contract": "risk-check@1",

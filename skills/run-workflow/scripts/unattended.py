@@ -591,8 +591,10 @@ PLUGIN_READ = "Read(/${CLAUDE_PLUGIN_ROOT}/**)"
 # The read-only DevStride lookups the plugin's own steps make in any repository, whatever the
 # workflow lists, under both names the connection goes by: in a repository whose configuration
 # names no work types (no `hierarchyRoles`, as straight after setup), the build loop's selection and
-# working base ask for the work-type hierarchy, and a lookup it must ask for ends a run nobody watches.
-LOOKUPS = ("mcp__plugin_devstride_devstride__get_work_type_hierarchy", "mcp__devstride__get_work_type_hierarchy")
+# working base ask for the work-type hierarchy, and a build reads its item's behaviors (a workflow
+# copied before the build read them lists no such tool); a lookup it must ask for ends a run nobody watches.
+LOOKUPS = ("mcp__plugin_devstride_devstride__get_work_type_hierarchy", "mcp__devstride__get_work_type_hierarchy",
+           "mcp__plugin_devstride_devstride__list_behaviors", "mcp__devstride__list_behaviors")
 # What every unattended session needs whatever its workflow lists: the plugin's folder read, its
 # scripts run by their own path, the step runner's wait (a step agent's stall timer, a 60-second
 # retry), the lookups above and a notice to the person.

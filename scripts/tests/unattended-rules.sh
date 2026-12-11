@@ -86,7 +86,9 @@ DENIED = [
 TOOLS = {
     "release": ["mcp__devstride__resolve_label", "mcp__plugin_devstride_devstride__resolve_user",
                 "mcp__devstride__get_work_type_hierarchy", "mcp__plugin_devstride_devstride__archive_item", "PushNotification"],
-    "build": ["mcp__devstride__record_as_built_change", "mcp__plugin_devstride_devstride__resolve_label", "PushNotification"],
+    "build": ["mcp__devstride__record_as_built_change", "mcp__plugin_devstride_devstride__resolve_label", "PushNotification",
+              "mcp__plugin_devstride_devstride__list_behaviors", "mcp__devstride__list_behaviors",
+              "mcp__plugin_devstride_devstride__create_behavior", "mcp__devstride__create_behavior"],
 }
 for workflow in ("release", "build"):
     allowed, denied = rules(workflow)
@@ -120,7 +122,7 @@ for workflow in ("release", "build"):
 # workflow the launcher starts.
 SELECTION = ("get_item", "search_items", "get_item_hierarchy", "get_work_type_hierarchy", "list_claims", "get_claim",
              "claim_work", "release_claim", "get_active_agents_settings", "get_workspace_context", "get_board",
-             "list_boards", "get_organization_metadata", "list_comments", "whoami")
+             "list_boards", "get_organization_metadata", "list_comments", "whoami", "list_behaviors")
 for workflow in ("build", "release"):
     allowed, denied = rules(workflow)
     for tool in SELECTION:
@@ -132,6 +134,17 @@ for workflow in ("build", "release"):
     for command in ("grep -rn token ~/.config", "rg -n x", "rg --pre ./x.sh x", "grep x y > z", "find . -name x"):
         verdict = rule_match.decide(allowed, denied, "Bash", command)
         check("%s: no command rule lets `%s` run" % (workflow, command), verdict != "allow", verdict)
+
+# An item's behaviors: every workflow may read them (the launcher's own lookups), only Build writes
+# them, and Build runs the Behaviors covered step's search by its own path.
+allowed, denied = rules("release")
+for server in ("mcp__plugin_devstride_devstride__", "mcp__devstride__"):
+    verdict = rule_match.decide(allowed, denied, server + "create_behavior")
+    check("release: is not given %screate_behavior" % server, verdict != "allow", verdict)
+allowed, denied = rules("build")
+command = 'python3 -B "%s/skills/behaviors-covered/scripts/coverage.py" --base origin/main I20130.1 I20130.2' % R
+verdict = rule_match.decide(allowed, denied, "Bash", command)
+check("build: runs the behaviors search %s" % command.replace(R, "<plugin>"), verdict == "allow", verdict)
 
 # The stand-in itself, on the two rules it must read as Claude Code does.
 check("the stand-in reads quotes: `'+main'` is refused as `+main`",

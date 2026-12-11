@@ -159,9 +159,10 @@ rc, lines, err, cwd = launch([[{"start": True}, {"finish": True}, {"result": {}}
 started = (by(lines, "started") or [{}])[0]
 RUNTIME = ["Read(/%s/**)" % ROOT, "Bash(%s/*)" % ROOT, "Bash(\"%s/*)" % ROOT, "Bash(sleep *)",
            "mcp__plugin_devstride_devstride__get_work_type_hierarchy", "mcp__devstride__get_work_type_hierarchy",
+           "mcp__plugin_devstride_devstride__list_behaviors", "mcp__devstride__list_behaviors",
            "PushNotification"]
 check("the organization's sound workflow governs: its name, version and tools, then the launcher's own (the plugin "
-      "folder read, its scripts by their path, sleep, the work-type hierarchy lookup, a notice)",
+      "folder read, its scripts by their path, sleep, the work-type hierarchy and behaviors lookups, a notice)",
       started.get("workflow") == {"id": "wf-ours", "name": "Our build", "version": 4, "source": "organization", "fallback": None}
       and started.get("allowedTools") == ["Edit", "Bash(npm test *)"] + RUNTIME
       and started.get("limits") == {"maxTurns": 50, "maxBudgetUsd": 5, "maxMinutes": 60}, started)

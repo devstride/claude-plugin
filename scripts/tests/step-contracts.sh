@@ -200,6 +200,7 @@ PUBLISHED = {
     "build@1": ("ultracode-build", "BUILD: READY=continue | NEEDS DECISION=ask | BLOCKED=stop | NO CHANGE=continue", "none", ["branch@1"], "Build", "building"),
     "risk-check@1": ("risk-check", "RISK CHECK: CLEAR=continue | FIXED=continue | NEEDS DECISION=ask | BLOCKED=stop", "story", ["build@1"], "STORY RISK CHECK", None),
     "local-checks@1": ("local-checks", "LOCAL CHECKS: PASS=continue | NOT CONFIGURED=continue | FAIL=stop", "tree", ["risk-check@1"], "Verify", "verifying"),
+    "behaviors-covered@1": ("behaviors-covered", "BEHAVIORS COVERED: ALL COVERED=continue | UNCOVERED=continue | NO BEHAVIORS=continue | NOT AVAILABLE=continue", "none", ["build@1"], None, None),
     "review@1": ("review-story", "REVIEW: SETTLED=continue | COVERED=continue | BLOCKED=stop", "patch", ["risk-check@1", "local-checks@1"], "Review", "reviewing"),
     "merge@1": ("merge-story", "MERGE: LANDED=continue | REFRESHED=redo:self | HELD=end:held | BLOCKED=stop", "none", ["review@1", "local-checks@1", "risk-check@1"], "Merge", "landing"),
     "complete@1": ("story-lifecycle", "COMPLETE: DONE=continue | LANDED=continue | NO CHANGE=continue | FAILED=stop", "none", ["merge@1"], "Completion ritual", None),
@@ -455,7 +456,7 @@ RELEASE_PAYLOADS = {
     'release-recap@1': ({'scope': 'context.scope?', 'startedBy': 'context.startedBy?', 'shape': 'result:release-shape@1?', 'tower': 'result:tower-claim@1?'}, None),
     'auto-start@1': ({'scope': 'context.scope?', 'startedBy': 'context.startedBy?', 'shape': 'result:release-shape@1?', 'tower': 'result:tower-claim@1?'}, None),
 }
-OWN = {"Build": 12, "Hotfix": 10, "Release": 57}
+OWN = {"Build": 13, "Hotfix": 10, "Release": 57}
 check("each workflow's own contracts are pinned: %d Build, %d Hotfix, %d Release" % (OWN["Build"], OWN["Hotfix"], OWN["Release"]),
       (len(PUBLISHED), len(RELEASE_PUBLISHED)) == (OWN["Build"] + OWN["Hotfix"], OWN["Release"]), (len(PUBLISHED), len(RELEASE_PUBLISHED)))
 # The approval gate's contract: no skill (the reserved built-in reference gate runs it), and the
@@ -469,7 +470,7 @@ PUBLISHED.update(RELEASE_PUBLISHED)
 PUBLISHED.update(GATE_PUBLISHED)
 check("the catalog holds exactly the published contracts (the Build ones, then the Hotfix ones, then the Release ones, then the gate and the checkpoint), in order", list(contracts) == list(PUBLISHED), list(contracts))
 STAMP = r"^(unreleased|[0-9]+\.[0-9]+\.[0-9]+)$"
-NEW = ["owner-go-ahead-recheck@1", "post-deploy-check-owed@1", "approval@1", "checkpoint@1"]  # every contract added since since was written
+NEW = ["behaviors-covered@1", "owner-go-ahead-recheck@1", "post-deploy-check-owed@1", "approval@1", "checkpoint@1"]  # every contract added since since was written
 check("approval@1 and checkpoint@1 are the only contracts with a park verdict, and each contract added since carries since: unreleased until a release stamps it",
       [n for n, e in all_contracts.items() if any(v["class"] == "park" for v in e["verdict"]["values"])] == ["approval@1", "checkpoint@1"]
       and all(re.match(STAMP, str(all_contracts[n].get("since"))) is not None for n in NEW)
@@ -597,8 +598,8 @@ for mark, value in (("ask", "NEEDS DECISION"), ("records", "NO CHANGE"), ("not t
     check("a no-change mark on a %s verdict fails the catalog" % ("non-continue" if mark == "ask" else "recording" if mark == "records" else "non-true"),
           any(f.startswith("no-change: build@1: ") for f in runner.check_catalog(edited)), runner.check_catalog(edited))
 needs = dict((name, [v["value"] for v in entry["verdict"]["values"] if v["detail"] == "required"]) for name, entry in contracts.items())
-check("the values that must carry a detail: a held claim's holder, the two questions and the no-change conclusion",
-      dict((k, v) for k, v in needs.items() if v and contracts[k]["builtinSkill"] not in ("hotfix-steps", "release-steps") and k not in ("approval@1", "checkpoint@1")) == {"claim@1": ["HELD"], "build@1": ["NEEDS DECISION", "NO CHANGE"], "risk-check@1": ["NEEDS DECISION"]}, needs)
+check("the values that must carry a detail: a held claim's holder, the two questions, the no-change conclusion, and the uncovered count and unavailable reason",
+      dict((k, v) for k, v in needs.items() if v and contracts[k]["builtinSkill"] not in ("hotfix-steps", "release-steps") and k not in ("approval@1", "checkpoint@1")) == {"claim@1": ["HELD"], "build@1": ["NEEDS DECISION", "NO CHANGE"], "risk-check@1": ["NEEDS DECISION"], "behaviors-covered@1": ["UNCOVERED", "NOT AVAILABLE"]}, needs)
 check("a gate that cannot be requested names why", needs["approval@1"] == ["UNAVAILABLE"], needs["approval@1"])
 check("a checkpoint that cannot be requested names why", needs["checkpoint@1"] == ["UNAVAILABLE"], needs["checkpoint@1"])
 # Every value's detail, as the step skills a later release writes must repeat it: <name> must, [<name>] may.
@@ -609,6 +610,7 @@ LINES = {
     "build@1": "BUILD: READY | NEEDS DECISION <question> | BLOCKED [<reason>] | NO CHANGE <conclusion>",
     "risk-check@1": "RISK CHECK: CLEAR | FIXED [<count>] | NEEDS DECISION <question> | BLOCKED [<reason>]",
     "local-checks@1": "LOCAL CHECKS: PASS [<count>] | NOT CONFIGURED | FAIL [<checks>]",
+    "behaviors-covered@1": "BEHAVIORS COVERED: ALL COVERED | UNCOVERED <count> | NO BEHAVIORS | NOT AVAILABLE <reason>",
     "review@1": "REVIEW: SETTLED | COVERED [<reason>] | BLOCKED [<reason>]",
     "merge@1": "MERGE: LANDED [<target>] | REFRESHED | HELD [<reason>] | BLOCKED [<reason>]",
     "complete@1": "COMPLETE: DONE | LANDED | NO CHANGE | FAILED [<reason>]",
@@ -644,6 +646,7 @@ RESULTS = {
                       "deferrals": "array", "deviations": "array", "resolved": "array"}),
     "local-checks@1": (["commands", "results", "receipt", "tree", "head", "skippedSuites"],
                        {"commands": "array", "results": "array", "receipt": "string|null", "tree": "string", "head": "string", "skippedSuites": "array"}),
+    "behaviors-covered@1": (["covered", "uncovered", "unavailable"], {"covered": "array", "uncovered": "array", "unavailable": "string|null"}),
     "review@1": (["path", "cycles", "newWork", "dismissed", "pullRequest", "mergeBody"],
                  {"path": "string", "cycles": "count", "newWork": "array", "dismissed": "array", "pullRequest": "number|null", "mergeBody": "string|null",
                   "deferrals": "array", "deviations": "array"}),
@@ -689,6 +692,7 @@ PAYLOADS = {
                    "releaseUnit": "context.releaseUnit", "route": "context.route", "profileSource": "context.profile.source", "merge": "result:merge@1",
                    "build": "result:build@1", "riskCheck": "result:risk-check@1", "review": "result:review@1"},
 }
+PAYLOADS["behaviors-covered@1"] = {"item": "context.item", "workingBase": "context.workingBase"}
 PAYLOADS["approval@1"] = {"item": "context.item?"}
 PAYLOADS["checkpoint@1"] = {"item": "context.item?"}
 for name, payload in PAYLOADS.items():
@@ -782,8 +786,8 @@ PLAN_SKILLS = ["plan-steps", "comprehend-plan", "rationalize-gantt", "insert-sto
 # The existing seam step skills the release uses unchanged at several positions: each keeps its own
 # verdict line, and every contract it serves must use that line's label and values.
 SEAM_STEPS = {"classify-release", "pre-ship", "pre-merge-check", "post-deploy"}
-BUILD_STEPS = ["claim-story", "story-lifecycle", "risk-check", "local-checks", "review-story", "merge-story", "capture-findings", "sync-base"]
-check("the eight Build step skills are the catalog's own skills, less the two engines", sorted(BUILD_STEPS) == sorted(set(named) - {"branch-feature", "ultracode-build", "hotfix-steps", "release-steps"} - SEAM_STEPS - set(PLAN_SKILLS)), named)
+BUILD_STEPS = ["claim-story", "story-lifecycle", "risk-check", "local-checks", "behaviors-covered", "review-story", "merge-story", "capture-findings", "sync-base"]
+check("the nine Build step skills are the catalog's own skills, less the two engines", sorted(BUILD_STEPS) == sorted(set(named) - {"branch-feature", "ultracode-build", "hotfix-steps", "release-steps"} - SEAM_STEPS - set(PLAN_SKILLS)), named)
 for name in named:
     if name in pending:
         continue

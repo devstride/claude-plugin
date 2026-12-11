@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "build",
-  "version": 5,
+  "version": 6,
   "name": "Build",
   "startsWhen": "item-picked-up",
   "endsBy": null,
@@ -10,7 +10,7 @@
     "tags": [],
     "repositories": []
   },
-  "minPluginVersion": "7.2.0",
+  "minPluginVersion": "7.13.0",
   "unattended": {
     "allowedTools": [
       "Edit",
@@ -181,7 +181,11 @@
       "mcp__plugin_devstride_devstride__record_as_built_change",
       "mcp__devstride__record_as_built_change",
       "mcp__plugin_devstride_devstride__resolve_label",
-      "mcp__devstride__resolve_label"
+      "mcp__devstride__resolve_label",
+      "mcp__plugin_devstride_devstride__list_behaviors",
+      "mcp__devstride__list_behaviors",
+      "mcp__plugin_devstride_devstride__create_behavior",
+      "mcp__devstride__create_behavior"
     ],
     "maxTurns": 1000,
     "maxBudgetUsd": 100,
@@ -301,6 +305,23 @@
             "condition": null
           },
           "onFail": "stop"
+        },
+        {
+          "id": "behaviors-covered",
+          "name": "Report uncovered behaviors",
+          "summary": "Every behavior of the item that no test in the repository names is reported; the build carries on whatever it finds.",
+          "contract": "behaviors-covered@1",
+          "kind": "step",
+          "run": {
+            "source": "builtin",
+            "ref": "behaviors-covered",
+            "version": null
+          },
+          "when": {
+            "mode": "always",
+            "condition": null
+          },
+          "onFail": "continue"
         }
       ]
     },
