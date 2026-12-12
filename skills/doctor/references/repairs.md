@@ -26,7 +26,7 @@ config beyond the narrow personal `statusLine` exception.
 
 | Finding | Tier | What Phase 2 does |
 | --- | --- | --- |
-| Status line missing or half-configured (§4) | **A** | Write it — mechanics below |
+| Status line half-configured (§4) | **A** | Write it — mechanics below |
 | `.claude/statusline.sh` carries `# ds-statusline: managed` — a full copy, not the launcher (§4) | **A** | Move it to the launcher, step 2 |
 | Status line set only in `~/.claude/settings.json` (§4) | **A** | Offer the same repair, which is what makes it repository-wide |
 | Personal `statusLine` in local or user settings (§4) | **A, narrow exception** | After the shared pair is committed and clean, offer key-only cleanup separately |
@@ -50,7 +50,7 @@ config beyond the narrow personal `statusLine` exception.
 | More than one DevStride MCP server connected (§3) | **C** | Doctor cannot know which organization is the right one, and removing the wrong server disconnects work elsewhere |
 | Not a git repository, no `origin`, `git`/`gh` not installed (§1) | **C** | Outside the repository, or the precondition for having one |
 
-Anything absent from this table is **tier C**.
+Anything absent from this table is **tier C**. No status line at all is N/A (§4), never offered.
 
 ## The status-line repair
 
