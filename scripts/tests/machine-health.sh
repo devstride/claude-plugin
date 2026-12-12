@@ -9,7 +9,7 @@ FAIL=0; ok() { echo "  ok   $1"; }; bad() { echo "  FAIL $1"; FAIL=1; }
 WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT
 export PYTHONDONTWRITEBYTECODE=1
 
-python3 - "$ROOT" "$WORK" <<'PY' && ok "(1) every word: not enrolled (a key's organization, another person's, a credential with no secret), waiting, Windows, Linux with no service manager or no user manager, no supervisor, the person's own service (stopped, not checking in, its key refused), just installed, stopped, connected, removed (and enrolled again, waiting), a renewed enrollment's grace, a stale check-in, a dropped connection, a new enrollment's grace; the reminder's lines name one command" || bad "(1) see above"
+python3 - "$ROOT" "$WORK" <<'PY' && ok "(1) every word: not enrolled (a key's organization, a credential with no secret), another person's enrollment (the session-start line too), waiting, Windows, Linux with no service manager or no user manager, no supervisor, the person's own service (stopped, not checking in, its key refused), just installed, stopped, connected, removed (and enrolled again, waiting), a renewed enrollment's grace, a stale check-in, a dropped connection, a new enrollment's grace; the reminder's lines name one command" || bad "(1) see above"
 import json, os, sys, time
 root, work = sys.argv[1], sys.argv[2]
 sys.path.insert(0, os.path.join(root, "skills", "build-item", "scripts"))
@@ -48,7 +48,15 @@ enroll("o-1", "acme")
 check("a key in another organization", word(key_org=lambda: ("o-9", "nine"))[0], "not-enrolled")
 check("names that organization", word(key_org=lambda: ("o-9", "nine"))[1]["organization"], "nine")
 write(os.path.join(cache, "session-org", "s1.json"), {"organizationId": "o-1", "organizationSlug": "acme", "username": "bob"})
-check("another person's enrollment", word(sid="s1")[0], "not-enrolled")
+check("another person's enrollment", word(sid="s1"), ("other-owner", {"organization": "acme", "owner": "jane", "user": "bob",
+      "fix": "/devstride:machine unenroll --organization acme, then /devstride:machine enroll"}))
+check("another person's enrollment names both and the fix", mh.line(*word(sid="s1")),
+      "DevStride: this machine is enrolled in acme for jane, not for bob, the member this session is signed in as. "
+      "Type /devstride:machine unenroll --organization acme, then /devstride:machine enroll.")
+sys.path.insert(0, os.path.join(root, "hooks"))
+import presence
+check("the session-start line says the same", presence.other_person_line("acme", "jane", "bob"), mh.line(*word(sid="s1")))
+check("another person's enrollment, the key's organization named", word(sid="s1", key_org=lambda: ("o-9", "nine"))[0], "other-owner")
 write(os.path.join(cache, "session-org", "s1.json"), {"organizationId": "o-1", "organizationSlug": "acme", "username": "jane"})
 
 real = mh.system
@@ -120,4 +128,24 @@ OUT="$(HOME="$WORK/u2" XDG_CONFIG_HOME="$WORK/c2" XDG_CACHE_HOME="$WORK/k2" DEVS
 case "$OUT" in "MACHINE HEALTH: not-enrolled"*"SAYS: this machine is not enrolled"*"FIX: type /devstride:machine enroll"*)
   ok "(2) machine.py health: the word, what the reminder says, and the one command" ;;
   *) bad "(2) out=$OUT" ;; esac
+
+# (3) enrolled in two organizations, one for another member: health judges the session's organization
+# and lists every enrollment with its owner
+C3="$WORK/c3/devstride-plugin"; K3="$WORK/k3/devstride-plugin"
+mkdir -p "$C3/machines" "$K3/session-org"
+printf '{"apiKey":"k","secret":"s","organizationId":"o-1","organizationSlug":"acme","username":"jane"}' > "$C3/machines/o-1.json"
+printf '{"apiKey":"k","secret":"s","organizationId":"o-2","organizationSlug":"beta","username":"bob"}' > "$C3/machines/o-2.json"
+printf '{"organizationId":"o-1","organizationSlug":"acme","username":"bob"}' > "$K3/session-org/s3.json"
+OUT="$(HOME="$WORK/u3" XDG_CONFIG_HOME="$WORK/c3" APPDATA="$WORK/c3" XDG_CACHE_HOME="$WORK/k3" CLAUDE_CODE_SESSION_ID=s3 \
+  DEVSTRIDE_BASE_URL=http://127.0.0.1:9 CLAUDE_CONFIG_DIR="$WORK/cl3" python3 "$ROOT/skills/machine/scripts/machine.py" health 2>&1)"
+WANT="MACHINE HEALTH: other-owner (acme)
+ENROLLED: acme (owner jane)
+ENROLLED: beta (owner bob)
+SAYS: this machine is enrolled in acme for jane, not for bob, the member this session is signed in as. Type /devstride:machine unenroll --organization acme, then /devstride:machine enroll.
+FIX: type /devstride:machine unenroll --organization acme, then /devstride:machine enroll"
+if [ "$OUT" = "$WANT" ]; then
+  ok "(3) machine.py health: the session's organization enrolled for another member, and every enrollment listed"
+else
+  bad "(3) out=$OUT"
+fi
 exit "$FAIL"

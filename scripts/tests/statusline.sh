@@ -411,10 +411,15 @@ esac
 NOSUP="$(machine "$R25")"
 [ -n "$SVC" ] && { mkdir -p "$(dirname "$SVC")"; printf 'devstride-plugin supervisor: managed\n' > "$SVC"; }
 FRESH="$(machine "$R25")"
+mkdir -p "$M/cache/devstride-plugin/session-org"
+printf '{"organizationId":"o-1","organizationSlug":"acme","username":"bob"}' > "$M/cache/devstride-plugin/session-org/s25.json"
+OTHER="$(machine "$R25")"
+rm "$M/cache/devstride-plugin/session-org/s25.json"
 if [ "$(printf '%s\n' "$NOTE" | sed -n 2p)" = "Machine: not enrolled · /devstride:machine enroll" ] && no_dangling "$NOTE" \
    && { [ -z "$SVC" ] || [ "$(printf '%s\n' "$NOSUP" | sed -n 2p)" = "Machine: no supervisor · /devstride:machine supervisor install" ]; } \
+   && [ "$(printf '%s\n' "$OTHER" | sed -n 2p)" = "Machine: other owner · /devstride:machine unenroll --organization acme, then /devstride:machine enroll" ] \
    && [ "$(printf '%s\n' "$FRESH" | grep -c Machine)" = 0 ] && [ "$(printf '%s\n' "$HID$NUL$OFF$BLANK$NOSESSION" | grep -c Machine)" = 0 ]; then
-  ok "(25) Machine segment: not enrolled, no supervisor, each with its one command; nothing once installed, hidden, switched off, null, blank or without a session"
-else bad "(25) note=$NOTE | nosup=$NOSUP | fresh=$FRESH | hidden=$HID | null=$NUL | off=$OFF | blank=$BLANK | nosession=$NOSESSION"; fi
+  ok "(25) Machine segment: not enrolled, no supervisor, another member's enrollment, each with its command; nothing once installed, hidden, switched off, null, blank or without a session"
+else bad "(25) note=$NOTE | nosup=$NOSUP | other=$OTHER | fresh=$FRESH | hidden=$HID | null=$NUL | off=$OFF | blank=$BLANK | nosession=$NOSESSION"; fi
 
 exit $FAIL

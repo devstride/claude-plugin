@@ -275,8 +275,6 @@ QUIET_REFUSED = 1800     # seconds the built-in reporter stays quiet after a def
 QUIET_TRANSIENT = 120    # and after a failure that may pass
 NEEDS_ORGANIZATION = ("This session is not on the DevStride Fleet yet: it joins once its first DevStride skill shows "
                       "which organization it works in.")
-OTHER_PERSON = ("This session is not on the DevStride Fleet: this machine is enrolled in %s for %s, and this session is "
-                "signed in as %s. Type /devstride:machine enroll.")
 ASK_ORGANIZATION = ("Before the DevStride skill this prompt runs: call the DevStride tool `whoami` once with `include: "
                     "[\"identity\"]` (read-only), so the DevStride plugin knows which organization this session works in "
                     "and can show it on the Fleet. It only reads; it needs no comment to the person. Then run the skill as asked.")
@@ -808,8 +806,14 @@ def unresolved_line(word, top, place):
     if problem is not None and problem.word == "not-enrolled-here":
         return not_enrolled_line(problem.slug)
     if problem is not None and problem.word == "other-person":
-        return OTHER_PERSON % (problem.slug, problem.owner, problem.user)
+        return other_person_line(problem.slug, problem.owner, problem.user)
     return not_enrolled_line(None)
+
+
+def other_person_line(slug, owner, user):
+    """The line for a machine enrolled here for another member, worded as the per-prompt reminder words it."""
+    import machine_health
+    return machine_health.line("other-owner", machine_health.other_owner(slug, owner, user))
 
 
 def not_enrolled_line(slug):

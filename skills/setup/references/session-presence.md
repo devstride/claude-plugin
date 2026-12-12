@@ -29,7 +29,7 @@ Decided per session by `skills/build-item/scripts/presence_settings.py`, in this
    every session start shows the person one line saying why the session is not on the Fleet.
    Separately, **every prompt a person types** (and the status line's Machine segment) names the one
    command to type while this machine is not enrolled in the session's organization (a key does not
-   count) or, on macOS and on Linux run by systemd, its supervisor is not installed, running or connected
+   count) or is enrolled there for another member, or, on macOS and on Linux run by systemd, its supervisor is not installed, running or connected
    (`skills/build-item/scripts/machine_health.py`: local files only). The person's own `unenroll` or
    `supervisor remove` never silences it; reporting switched off does, and it is silent in a session
    nobody is at, at a prompt nobody typed (a loop's), at a typed `/devstride:machine` line and where
@@ -160,10 +160,11 @@ machine's enrollment.
 
 It needs no repository: run it from any directory, with none of setup's repository checks.
 
-1. Run `python3 "${CLAUDE_PLUGIN_ROOT}/hooks/presence-report.py" check` and read its first line
+1. First call `whoami` over your own DevStride connection, when it works, so both checks below judge
+   this session's own organization and member. Run `python3 "${CLAUDE_PLUGIN_ROOT}/hooks/presence-report.py" check` and read its first line
    (and the `Fix:` line under a `NOT READY`). With a `READY` and no `PRESENCE: OFF`, setup's full run included, also run
    `python3 "${CLAUDE_PLUGIN_ROOT}/skills/machine/scripts/machine.py" health`: a word but `ok` is a
-   warning, never ready, with its `SAYS:` and `FIX:` lines, unless this prompt's hook line says it
+   warning, never ready, with its `SAYS:` and `FIX:` lines (and each `ENROLLED:` line it prints), unless this prompt's hook line says it
    started or found the enrollment or the supervisor's install: then say that, as step 3 does, and
    name no command.
 2. `AGENT CONNECTION: READY (enrolled machine, …)` → say the machine reports as an enrolled

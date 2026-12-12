@@ -339,6 +339,11 @@ assert rc.note_session_org("s2", "org-c", "gamma", "alice", env)
 assert src(env, "s2") == ("not-enrolled-here", "gamma")
 assert rc.note_session_org("s3", "org-b", "beta", "dave", env)
 assert src(env, "s3") == ("other-person", "beta"), "another person's session is not reported with this credential"
+import subprocess
+check = subprocess.run([sys.executable, os.path.join(sys.argv[1], "hooks", "presence-report.py"), "check"], cwd=base,
+                       env=dict(env, APPDATA=env["XDG_CONFIG_HOME"], PRESENCE_SESSION_ID="s3", CLAUDE_CONFIG_DIR=base + "/claude",
+                                PATH=os.environ.get("PATH", "")), capture_output=True, text=True).stdout.splitlines()
+assert check[1] == "Fix: /devstride:machine unenroll --organization beta, then /devstride:machine enroll", check
 key = dict(env, DEVSTRIDE_API_KEY="own-key", DEVSTRIDE_API_SECRET="own-secret", DEVSTRIDE_ORG_ID="org-b")
 assert src(key) == ("machine", "org-b"), "a key's organization where the machine is enrolled: the machine's credential"
 assert src(key, "s3") == ("environment", "org-b"), "another person: the key itself"

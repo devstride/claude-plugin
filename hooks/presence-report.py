@@ -571,7 +571,11 @@ def check(environ):
         else:
             print("AGENT CONNECTION: NOT READY (this machine is enrolled for %s, and this session is signed in as %s)"
                   % ((problem.owner, problem.user) if problem else ("another person", "someone else")))
-            print(FIX)
+            if problem:
+                import machine_health
+                print("Fix: %s" % machine_health.other_owner(problem.slug, problem.owner, problem.user)["fix"])
+            else:
+                print(FIX)
     else:
         unsafe = connection.unsafe_reason(environ, path, where, reporter=True) if word == "unsafe-config" else None
         if unsafe is not None and unsafe.kind in ("machine", "reporter"):

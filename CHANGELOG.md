@@ -8,14 +8,81 @@ for what each version component means here and how a release is cut.
 
 ## [Unreleased]
 
+## [7.15.3] — 2026-12-12
+
 ### Fixed
 
+- **The machine health check says when this computer is enrolled for someone else.** When the
+  computer is enrolled in the session's organization under a different member than the one the
+  session is signed in as, the machine health check setup and doctor run and the reminder at each prompt now say whose
+  enrollment it is, the status line shows "other owner", and each names the fix: `/devstride:machine unenroll --organization
+  <slug>`, then `/devstride:machine enroll`. Before, they said the computer was not enrolled
+  there, which pointed the person at the wrong command. The line shown when such a session starts
+  names the same fix, and so does setup's connection check; both used to say only
+  `/devstride:machine enroll`, which DevStride refuses while the other member's enrollment stands. With more than one enrollment, the health check also lists each
+  organization and its owner, so a check that judged the wrong organization is plain to see.
+- **Setup's connect check judges this session's own enrollment.** It now asks DevStride who the
+  session is before it checks the connection and the machine, so an enrollment that belongs to
+  another member, or a check that would otherwise read another organization's enrollment, is
+  reported instead of passing.
 - **The README names everything a session's live status sends.** Its list of what is sent to
   DevStride now also names the catalog the plugin is registered from, whether the session runs with
   nobody at it, the time of a Fleet rename the session has already taken, and this computer's check
   budget, with the expected wait and what the session is waiting for (which can name the session
   holding a check slot). It also says which fields an end report leaves out. The reporter sent all
   of these before; the list just left them out.
+
+### Cost
+
+<!-- scripts/measure-cost.sh --table --since 9244ef2b60 @ af2fd3c631, method: tokens = ceil(utf8_bytes / 3); bytes as `wc -c` -->
+| File | bytes@9244ef2b60 | tokens@9244ef2b60 | bytes now | tokens now | Δ tokens | budget |
+|---|---:|---:|---:|---:|---:|---:|
+| skills/setup/SKILL.md | 32,096 | 10,699 | 32,096 | 10,699 | +0 | 10,700 |
+| skills/review/SKILL.md | 23,998 | 8,000 | 23,998 | 8,000 | +0 | 8,000 |
+| skills/doctor/SKILL.md | 23,989 | 7,997 | 23,989 | 7,997 | +0 | 8,000 |
+| skills/build-item/SKILL.md | 23,981 | 7,994 | 23,981 | 7,994 | +0 | 8,000 |
+| skills/rationalize-gantt/SKILL.md | 12,336 | 4,112 | 12,336 | 4,112 | +0 | 4,200 |
+| skills/release/SKILL.md | 11,972 | 3,991 | 11,972 | 3,991 | +0 | 4,000 |
+| skills/pr/SKILL.md | 11,547 | 3,849 | 11,547 | 3,849 | +0 | 3,853 |
+| skills/ultracode-build/SKILL.md | 11,281 | 3,761 | 11,281 | 3,761 | +0 | 3,770 |
+| skills/rebalance/SKILL.md | 8,617 | 2,873 | 8,617 | 2,873 | +0 | 2,873 |
+| skills/plan/SKILL.md | 8,464 | 2,822 | 8,464 | 2,822 | +0 | 2,822 |
+| skills/ci-audit/SKILL.md | 7,570 | 2,524 | 7,570 | 2,524 | +0 | 2,600 |
+| skills/create-defect/SKILL.md | 6,612 | 2,204 | 6,612 | 2,204 | +0 | 2,500 |
+| skills/create-story/SKILL.md | 6,283 | 2,095 | 6,283 | 2,095 | +0 | 2,108 |
+| skills/comprehend-plan/SKILL.md | 6,073 | 2,025 | 6,073 | 2,025 | +0 | 2,100 |
+| skills/insert-defect/SKILL.md | 5,565 | 1,855 | 5,565 | 1,855 | +0 | 1,869 |
+| skills/machine/SKILL.md | 4,957 | 1,653 | 4,957 | 1,653 | +0 | 1,653 |
+| skills/insert-story/SKILL.md | 4,891 | 1,631 | 4,891 | 1,631 | +0 | 1,643 |
+| skills/branch-hotfix/SKILL.md | 4,882 | 1,628 | 4,882 | 1,628 | +0 | 1,636 |
+| skills/branch-feature/SKILL.md | 4,413 | 1,471 | 4,413 | 1,471 | +0 | 1,471 |
+| skills/update/SKILL.md | 4,011 | 1,337 | 4,011 | 1,337 | +0 | 1,400 |
+| skills/local-checks/SKILL.md | 3,597 | 1,199 | 3,597 | 1,199 | +0 | 1,200 |
+| skills/pre-ship/SKILL.md | 3,594 | 1,198 | 3,594 | 1,198 | +0 | 1,200 |
+| skills/risk-check/SKILL.md | 3,590 | 1,197 | 3,590 | 1,197 | +0 | 1,200 |
+| skills/run-workflow/SKILL.md | 3,591 | 1,197 | 3,591 | 1,197 | +0 | 1,200 |
+| skills/hotfix-steps/SKILL.md | 3,585 | 1,195 | 3,585 | 1,195 | +0 | 1,200 |
+| skills/plan-steps/SKILL.md | 3,578 | 1,193 | 3,578 | 1,193 | +0 | 1,200 |
+| skills/merge-story/SKILL.md | 3,376 | 1,126 | 3,376 | 1,126 | +0 | 1,126 |
+| skills/release-steps/SKILL.md | 3,288 | 1,096 | 3,288 | 1,096 | +0 | 1,200 |
+| skills/capture-findings/SKILL.md | 3,236 | 1,079 | 3,236 | 1,079 | +0 | 1,100 |
+| skills/claim-story/SKILL.md | 3,163 | 1,055 | 3,163 | 1,055 | +0 | 1,055 |
+| skills/push/SKILL.md | 3,005 | 1,002 | 3,005 | 1,002 | +0 | 1,100 |
+| skills/review-story/SKILL.md | 3,006 | 1,002 | 3,006 | 1,002 | +0 | 1,007 |
+| skills/story-lifecycle/SKILL.md | 2,867 | 956 | 2,867 | 956 | +0 | 956 |
+| skills/update-docs/SKILL.md | 2,614 | 872 | 2,614 | 872 | +0 | 900 |
+| skills/behaviors-covered/SKILL.md | 2,576 | 859 | 2,576 | 859 | +0 | 860 |
+| skills/sync-knowledge-base/SKILL.md | 2,427 | 809 | 2,427 | 809 | +0 | 900 |
+| skills/lease-checkout/SKILL.md | 2,210 | 737 | 2,210 | 737 | +0 | 737 |
+| skills/post-deploy/SKILL.md | 2,203 | 735 | 2,203 | 735 | +0 | 735 |
+| skills/local-environment/SKILL.md | 2,083 | 695 | 2,083 | 695 | +0 | 700 |
+| skills/return-checkout/SKILL.md | 1,839 | 613 | 1,839 | 613 | +0 | 613 |
+| skills/sync-base/SKILL.md | 1,652 | 551 | 1,652 | 551 | +0 | 551 |
+| skills/pre-merge-check/SKILL.md | 1,589 | 530 | 1,589 | 530 | +0 | 600 |
+| skills/write-release-notes/SKILL.md | 1,563 | 521 | 1,563 | 521 | +0 | 600 |
+| skills/classify-release/SKILL.md | 1,423 | 475 | 1,423 | 475 | +0 | 500 |
+| alwaysOn.context (skill listing) | 6,661 | 2,221 | 6,661 | 2,221 | +0 | 2,300 |
+| **total (bodies)** | 289,193 | 96,413 | 289,193 | 96,413 | +0 | |
 
 ## [7.15.2] — 2026-12-12
 
@@ -11514,7 +11581,8 @@ holes found while fixing them.
 - Initial scaffold: plugin manifest, marketplace entry, MIT license, and repository conventions.
   Installed an empty plugin — no skills yet.
 
-[unreleased]: https://github.com/devstride/claude-plugin/compare/devstride--v7.15.2...HEAD
+[unreleased]: https://github.com/devstride/claude-plugin/compare/devstride--v7.15.3...HEAD
+[7.15.3]: https://github.com/devstride/claude-plugin/compare/devstride--v7.15.2...devstride--v7.15.3
 [7.15.2]: https://github.com/devstride/claude-plugin/compare/devstride--v7.15.1...devstride--v7.15.2
 [7.15.1]: https://github.com/devstride/claude-plugin/compare/devstride--v7.15.0...devstride--v7.15.1
 [7.15.0]: https://github.com/devstride/claude-plugin/compare/devstride--v7.14.1...devstride--v7.15.0

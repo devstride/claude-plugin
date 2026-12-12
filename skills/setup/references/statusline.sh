@@ -336,13 +336,14 @@ if [ -n "$SL_PLUGIN" ]; then
 fi
 
 # --- machine: this computer's enrollment and supervisor ------------------------
-# Shown only while something needs doing, in yellow, with the one command that fixes it: not enrolled
-# in the session's organization, an enrollment waiting for approval, no supervisor, a supervisor not
+# Shown only while something needs doing, in yellow, with the command that fixes it: not enrolled
+# in the session's organization, enrolled there for another member, an enrollment waiting for approval, no supervisor, a supervisor not
 # running, or one not connected (macOS and Linux only). A healthy machine shows nothing.
 if [ -n "$SL_MACHINE" ]; then
   IFS='|' read -r mword mfix <<<"$SL_MACHINE"
   case "$mword" in
     not-enrolled)       mtext="not enrolled" ;;
+    other-owner)        mtext="other owner" ;;
     waiting)            mtext="enrollment waiting · approve it in your browser" ;;
     no-supervisor)      mtext="no supervisor" ;;
     supervisor-stopped) mtext="supervisor not running" ;;

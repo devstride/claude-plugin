@@ -29,9 +29,10 @@ secret goes only into the pending and credential files and to the DevStride API 
                    credential. With more than one enrollment the slug is needed. --notify (the hook's)
                    also leaves the line for the next hook event.
   refresh          the keeper's once-a-day GET …/self per enrollment, quietly.
-  health           no network: MACHINE HEALTH: <word> (machine_health.py: ok, not-enrolled, waiting,
-                   no-supervisor, supervisor-stopped or not-connected), then SAYS: the reminder's words
-                   and FIX: the one command to type, for doctor.
+  health           no network: MACHINE HEALTH: <word> (machine_health.py: ok, not-enrolled, other-owner,
+                   waiting, no-supervisor, supervisor-stopped or not-connected), then SAYS: the reminder's
+                   words and FIX: the command to type, for doctor and setup. Enrolled in more than one
+                   organization, it also prints ENROLLED: <slug> (owner <username>) for each.
   supervisor install [--dry-run [--platform darwin|linux]] [--notify]
                    keep this machine connected to DevStride with no session open (supervisor.py): copy
                    supervisor-launcher.py and write supervisor.json (this copy and this Python) in the
@@ -889,6 +890,10 @@ def health(environ=None):
     sid = environ.get("CLAUDE_CODE_SESSION_ID") or None
     word, info = machine_health.state(environ, sid, key_org=lambda: key_organization(environ, os.getcwd()))
     print("MACHINE HEALTH: %s%s" % (word, (" (%s)" % info["organization"]) if info.get("organization") else ""))
+    enrollments = machine_health.enrollments(environ)
+    if len(enrollments) > 1:
+        for enrollment in enrollments:
+            print("ENROLLED: %s (owner %s)" % (enrollment["organizationSlug"] or "unknown", enrollment["username"] or "unknown"))
     sentence = machine_health.line(word, info)
     if sentence:
         print("SAYS: %s" % sentence[len("DevStride: "):])

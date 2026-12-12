@@ -12,6 +12,8 @@ silences what is said about it, and that is each caller's to check.
 
   ok                  enrolled, and (macOS, Linux) the supervisor running and connected
   not-enrolled        no enrollment in the session's organization (a personal key does not count)
+  other-owner         enrolled in the session's organization, but for another member than the one the
+                      session's own whoami named
   waiting             an enrollment started here is waiting for the person's approval in the browser
   no-supervisor       enrolled, and no supervisor service is installed
   supervisor-stopped  enrolled, and the plugin's supervisor service is installed but not running
@@ -41,7 +43,7 @@ LABEL = "com.devstride.plugin.supervisor"
 UNIT = "devstride-plugin-supervisor.service"
 ENROLL = "/devstride:machine enroll"
 INSTALL = "/devstride:machine supervisor install"
-UNHEALTHY = ("not-enrolled", "waiting", "no-supervisor", "supervisor-stopped", "not-connected")
+UNHEALTHY = ("not-enrolled", "other-owner", "waiting", "no-supervisor", "supervisor-stopped", "not-connected")
 
 
 def system():
@@ -189,9 +191,11 @@ def state(environ=None, sid=None, key_org=None, now=None):
             org_id, slug = key[0], text(key[1])
     rows = enrollments(environ)
     if org_id:
-        mine = [row for row in rows if row["organizationId"] == org_id and (not user or row["username"] == user)]
+        mine = [row for row in rows if row["organizationId"] == org_id]
     else:
         mine = rows  # the organization is not known yet: any enrollment counts
+    if user and mine and mine[0]["username"] != user:
+        return "other-owner", other_owner(mine[0]["organizationSlug"] or slug, mine[0]["username"], user)
     if not mine:
         if waiting(environ, now):
             return "waiting", {"organization": slug, "fix": None}
@@ -238,12 +242,21 @@ def state(environ=None, sid=None, key_org=None, now=None):
     return "ok", {"organization": slug, "fix": None}
 
 
+def other_owner(organization, owner, user):
+    """What the other-owner word reports: the organization, its enrollment's owner, the session's member and the fix."""
+    return {"organization": organization, "owner": owner, "user": user,
+            "fix": "/devstride:machine unenroll --organization %s, then %s" % (organization, ENROLL)}
+
+
 def line(word, info):
     """The person's one line for an unhealthy word, naming the one command to type; None for ok."""
     where = (" in %s" % info["organization"]) if info.get("organization") else ""
     if word == "not-enrolled":
         return ("DevStride: this machine is not enrolled%s, so it is not on the Fleet as one of your machines. "
                 "Type %s to enroll it." % (where, ENROLL))
+    if word == "other-owner":
+        return ("DevStride: this machine is enrolled%s for %s, not for %s, the member this session is signed in as. "
+                "Type %s." % (where, info.get("owner") or "another member", info.get("user") or "you", info["fix"]))
     if word == "waiting":
         return ("DevStride: this machine's enrollment is waiting for your approval in the browser. Type "
                 "/devstride:machine status to see its link and check code again.")
