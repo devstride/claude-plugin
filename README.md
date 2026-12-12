@@ -297,10 +297,16 @@ quiet. It works wherever the plugin is loaded, inside a git repository or not, a
 the session runs a DevStride skill.
 
 - **What is sent** is a short fixed list: the session's id and name, the machine's name and the id
-  it made for itself (and its machine record, when it is enrolled), the
-  branch, the checkout folder's base name, an item number the branch names, the plugin version,
-  the event (start, beat or end) with its state, the report interval, timestamps, and why a
-  session ended. **Never** a prompt, a reply, a command line, a tool's output, a file's content, a
+  it made for itself (and its machine record, when it is enrolled), the branch, the checkout
+  folder's base name, an item number (the one the branch names, else the one the session is working
+  on), the plugin version and the catalog it is registered from now (one fixed word: github,
+  devstride or other; left out when that cannot be read), the event (start, beat or end), the
+  report interval, timestamps and, on an end, why the session ended. A start or a beat also carries
+  the session's state; that it runs with nobody at it, only when it does; the time of a rename
+  request from the Fleet the session has already taken; and this computer's check budget when it
+  has one: its limits, how many heavy checks are running or waiting, the expected wait for a new
+  one, and what this session is waiting for, which can name the session holding a check slot, that
+  session's checkout folder base name and item, and since when. **Never** a prompt, a reply, a command line, a tool's output, a file's content, a
   path outside the checkout or the machine's address.
 - **What a session did** is sent too, while your organization keeps agent conversations (the
   **Agent conversations** setting under Settings → AI & Agents → Agents, on by default; the same

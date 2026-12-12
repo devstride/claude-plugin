@@ -8,6 +8,15 @@ for what each version component means here and how a release is cut.
 
 ## [Unreleased]
 
+### Fixed
+
+- **The README names everything a session's live status sends.** Its list of what is sent to
+  DevStride now also names the catalog the plugin is registered from, whether the session runs with
+  nobody at it, the time of a Fleet rename the session has already taken, and this computer's check
+  budget, with the expected wait and what the session is waiting for (which can name the session
+  holding a check slot). It also says which fields an end report leaves out. The reporter sent all
+  of these before; the list just left them out.
+
 ## [7.15.2] — 2026-12-12
 
 ### Fixed
