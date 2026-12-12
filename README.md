@@ -854,7 +854,7 @@ jq -n --slurpfile c .claude/ds-config.json '{config: $c[0], heads: ["develop"], 
 under a committed token budget, with rationale moved to per-skill references loaded only at
 the step that needs them; the full before/after table is in the CHANGELOG.
 
-Current version: **7.14.1** — see [CHANGELOG.md](CHANGELOG.md) for what changed, and
+Current version: **7.15.0** — see [CHANGELOG.md](CHANGELOG.md) for what changed, and
 [RELEASING.md](RELEASING.md) for how releases are cut.
 
 The public repository, `devstride/claude-plugin`, is a published copy written only by the release
@@ -947,8 +947,14 @@ running, and always finishes under a deadline. Per-repository config may disable
 project/local copy bound to that repo, or pin a version. A shared user copy hands off to
 `/devstride:update`; a managed copy stays with its administrator; an ambiguous copy hands off to
 Doctor. Claude marketplace auto-update remains the automatic option for user-scope installs.
-`DEVSTRIDE_PLUGIN_UPDATE_CHECK=0` disables the check for CI/headless runs. Doctor reports the last
-result. Repository automatic updates remain session-start-only; direct `/devstride:update` is
+`DEVSTRIDE_PLUGIN_UPDATE_CHECK=0` disables the check for CI/headless runs. When Claude asks whether
+to update, you can answer update now, not now (a later session asks again) or skip this version: no
+session on that computer, in any repository, asks about a skipped version (or an older one) or
+gives the plain reminder to run `/devstride:update` for it until a newer one is published. The
+status line still shows that a newer version exists, notices about the install itself still
+appear, a session left
+running an older copy than the one installed is still told to reload, and a repository with
+`plugin.autoUpdate` on is not offered the skip and keeps updating itself where it can. Doctor reports the last result. Repository automatic updates remain session-start-only; direct `/devstride:update` is
 separate user authority and stops before newly loaded behavior can enter an active delivery loop.
 
 ## License

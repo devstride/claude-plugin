@@ -1045,6 +1045,24 @@ except Exception: pass' 2>/dev/null)
   finish
 fi
 
+# The person chose "skip this version" for this release, or a newer one, on this computer
+# (hooks/session-runtime.py skip): say nothing about it; a newer release is told as usual. An
+# unreadable record counts as no skip.
+SKIPPED=$(python3 - "${CACHE_DIR:+$CACHE_DIR/skipped.json}" "$NEWEST" <<'PY' 2>/dev/null
+import json,os,re,stat,sys
+try:
+  fd=os.open(sys.argv[1],os.O_RDONLY|getattr(os,"O_NONBLOCK",0)|getattr(os,"O_NOFOLLOW",0)|getattr(os,"O_BINARY",0)); info=os.fstat(fd)
+  if not stat.S_ISREG(info.st_mode) or info.st_uid!=getattr(os,"getuid",lambda:0)() or info.st_size>4096: raise ValueError()
+  data=os.read(fd,4097); os.close(fd); value=json.loads(data); version=value.get("version")
+  v=lambda x: tuple(int(p) for p in x.split("."))
+  if type(value.get("schema")) is int and value["schema"]==1 and isinstance(version,str) and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+",version) and v(sys.argv[2])<=v(version): print("yes")
+except Exception:
+  try: os.close(fd)
+  except Exception: pass
+PY
+)
+if [ "$SKIPPED" = "yes" ]; then RESULT="skipped"; finish; fi
+
 RESULT="behind"
 echo "devstride plugin: $RUNNING running, $NEWEST available. Run /devstride:update; it will verify the exact tagged install before asking you to reload."
 finish

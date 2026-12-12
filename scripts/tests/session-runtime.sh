@@ -494,4 +494,92 @@ then
   else bad "(31) loop=[$O4] removed=[$O5] 6.x=[$O6]"; fi
 else bad "(31) [$O1]"; fi
 
+# --- skip this version ------------------------------------------------------------------------
+# (32) the skip command records one version per computer, owner-only; anything that is not a
+#      version is refused and records nothing; an unwritable cache says it failed
+SKIPF="$XDG_CACHE_HOME/devstride-plugin/skipped.json"; rm -f "$SKIPF"
+K1="$(python3 "$HELPER" skip 6.16.1)"; KRC1=$?
+K2="$(python3 "$HELPER" skip 'abc; rm -rf x')"; KRC2=$?
+K3="$(python3 "$HELPER" skip)"; KRC3=$?
+K4="$(XDG_CACHE_HOME="$WORK/ro" python3 "$HELPER" skip 6.16.1)"; KRC4=$?
+if [ $KRC1 -eq 0 ] && printf '%s' "$K1" | grep -q '^SKIPPED 6.16.1' && [ $KRC2 -eq 2 ] && printf '%s' "$K2" | grep -q '^SKIP REFUSED' \
+   && [ $KRC3 -eq 2 ] && printf '%s' "$K3" | grep -q '^SKIP REFUSED' && [ $KRC4 -eq 1 ] && printf '%s' "$K4" | grep -q '^SKIP FAILED' \
+   && python3 - "$SKIPF" <<'PY'
+import json, os, stat, sys
+r = json.load(open(sys.argv[1]))
+assert r["schema"] == 1 and r["version"] == "6.16.1" and isinstance(r["at"], int)
+assert stat.S_IMODE(os.stat(sys.argv[1]).st_mode) == 0o600
+PY
+then ok "(32) skip 6.16.1 → recorded (mode 600); not a version, or none → refused, nothing recorded; unwritable cache → SKIP FAILED"
+else bad "(32) [$K1|$KRC1] [$K2|$KRC2] [$K3|$KRC3] [$K4|$KRC4] $(cat "$SKIPF" 2>/dev/null)"; fi
+
+# (33) the ask to update offers the three answers and names the exact skip command; once that version
+#      is skipped, no new session in any repository on this computer is asked about it; a newer
+#      release is asked about as usual; with no skip, not now keeps the once-per-session ask
+S1="$(mkrepo skip1)"; S2="$(mkrepo skip2)"
+registry "\"devstride@devstride\":[$(project_row "$S1" 6.16.0),$(project_row "$S2" 6.16.0),$(project_row "$R" 6.16.0)]"
+newest 6.16.1 0; rm -f "$SKIPF"
+A1="$(prompt "$P16" k1 "$S1")"; A1B="$(prompt "$P16" k1 "$S1")"; A1C="$(prompt "$P16" k1b "$S1")"
+python3 "$HELPER" skip 6.16.1 >/dev/null
+A2="$(prompt "$P16" k2 "$S1")$(prompt "$P16" k3 "$S2")"
+newest 6.16.2 0; A3="$(prompt "$P16" k4 "$S2")"
+if printf '%s' "$A1" | grep -q 'runs 6.16.0 and 6.16.1 is published' && printf '%s' "$A1" | grep -q 'update now' \
+   && printf '%s' "$A1" | grep -q 'not now' && printf '%s' "$A1" | grep -q 'skip this version' \
+   && printf '%s' "$A1" | grep -qF "python3 \"$(cd "$ROOT" && pwd -P)/hooks/session-runtime.py\" skip 6.16.1" \
+   && [ -z "$A1B" ] && printf '%s' "$A1C" | grep -q '6.16.1 is published' && [ -z "$A2" ] \
+   && printf '%s' "$A3" | grep -q '6.16.2 is published' && printf '%s' "$A3" | grep -q 'skip 6.16.2'; then
+  ok "(33) three answers with the exact skip command; not now asks once per session; a skipped 6.16.1 is never asked about in a new session in any repository; 6.16.2 is"
+else bad "(33) [$A1] [$A1B] [$A1C] [$A2] [$A3]"; fi
+
+# (34) a skip never hides the reload line; a corrupt, foreign-schema or non-version record counts as
+#      no skip
+newest 6.16.1 0; rm -f "$SKIPF"; python3 "$HELPER" skip 6.16.0 >/dev/null   # the reload line's own target
+D1="$(prompt "$P15" k5 "$S1")"
+printf 'not json' > "$SKIPF"; D2="$(prompt "$P16" k6 "$S1")"
+printf '{"schema":2,"version":"6.16.1","at":1}' > "$SKIPF"; D3="$(prompt "$P16" k7 "$S1")"
+printf '{"schema":1,"version":"latest","at":1}' > "$SKIPF"; D4="$(prompt "$P16" k8 "$S1")"
+rm -f "$SKIPF"
+if printf '%s' "$D1" | grep -q 'still running 6.15.0, and 6.16.0 is installed' && printf '%s' "$D2" | grep -q '6.16.1 is published' \
+   && printf '%s' "$D3" | grep -q '6.16.1 is published' && printf '%s' "$D4" | grep -q '6.16.1 is published'; then
+  ok "(34) a skip leaves the reload line alone; a corrupt, other-schema or non-version skip record → asked as usual"
+else bad "(34) [$D1] [$D2] [$D3] [$D4]"; fi
+
+# (34b) a repository with plugin.autoUpdate true is asked only update now or not now: its session
+#       start would install a skipped version anyway
+AU="$(mkrepo autoup '{"plugin":{"autoUpdate":true}}')"
+registry "\"devstride@devstride\":[$(project_row "$S1" 6.16.0),$(project_row "$AU" 6.16.0)]"
+newest 6.16.1 0; rm -f "$SKIPF"; G1="$(prompt "$P16" k10 "$AU")"
+if printf '%s' "$G1" | grep -q '6.16.1 is published' && printf '%s' "$G1" | grep -q '/devstride:update' \
+   && ! printf '%s' "$G1" | grep -q 'skip'; then
+  ok "(34b) autoUpdate on → the update ask offers no skip"
+else bad "(34b) [$G1]"; fi
+
+# (35) a skip never hides the notice that a pinned version is ending, even a skip of the very release
+#      that notice would have the person update to
+newest 6.16.1 0; python3 "$HELPER" skip 6.16.1 >/dev/null
+END="$(mkrepo endpin '{"plugin":{"pin":"5.8.0"}}')"; E1="$(prompt "$P16" k9 "$END")"; rm -f "$SKIPF"
+if printf '%s' "$E1" | grep -q 'Show the user this notice' && printf '%s' "$E1" | grep -q '5.8.0'; then ok "(35) a skip leaves the ending-version notice alone"; else bad "(35) [$E1]"; fi
+
+# (36) a late "skip" of an older release (a question another session asked earlier) keeps the newer
+#      skip, which also covers that older release if it is offered again (a channel moved back);
+#      skipping the same version again is an ordinary skip; a version with a line ending is
+#      refused, and a record holding one, or whose schema is not the number 1, is no skip
+rm -f "$SKIPF"; python3 "$HELPER" skip 6.16.2 >/dev/null
+L1="$(python3 "$HELPER" skip 6.16.1)"; LRC1=$?; L1K="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$SKIPF")"
+L2="$(python3 "$HELPER" skip 6.16.2)"; LRC2=$?
+L3="$(python3 "$HELPER" skip "6.16.3
+")"; LRC3=$?
+newest 6.16.2 0; L4="$(prompt "$P16" k11 "$S1")"
+newest 6.16.1 0; L6="$(prompt "$P16" k13 "$S1")"
+newest 6.16.2 0
+printf '{"schema":true,"version":"6.16.2","at":1}' > "$SKIPF"; L5="$(prompt "$P16" k12 "$S1")"
+printf '{"schema":1,"version":"6.16.2\\n","at":1}' > "$SKIPF"; L7="$(prompt "$P16" k14 "$S1")"; rm -f "$SKIPF"
+rm -f "$SKIPF"; python3 "$HELPER" skip 6.16.2 >/dev/null
+newest 6.16.10 0; L8="$(prompt "$P16" k15 "$S1")"; rm -f "$SKIPF"; newest 6.16.2 0
+if [ $LRC1 -eq 0 ] && printf '%s' "$L1" | grep -q 'already skipped' && [ "$L1K" = 6.16.2 ] && printf '%s' "$L8" | grep -q '6.16.10 is published' && [ $LRC2 -eq 0 ] && printf '%s' "$L2" | grep -q '^SKIPPED 6.16.2: no session' \
+   && [ $LRC3 -eq 2 ] && [ -z "$L4" ] && [ -z "$L6" ] && printf '%s' "$L5" | grep -q '6.16.2 is published' \
+   && printf '%s' "$L7" | grep -q '6.16.2 is published'; then
+  ok "(36) a late skip of 6.16.1 keeps 6.16.2, which also quiets 6.16.1 offered again; re-skip is ordinary; line ending refused; schema true or a version with a line ending is no skip; 6.16.10 is newer than a skipped 6.16.2"
+else bad "(36) [$L1|$LRC1|$L1K] [$L2|$LRC2] [$L3|$LRC3] [$L4] [$L6] [$L5] [$L7] [$L8]"; fi
+
 exit $FAIL

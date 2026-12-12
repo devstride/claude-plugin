@@ -25,14 +25,27 @@ plugin data, so the loaded copy writes down what it is:
            plugin than it could, prints ONE context line asking Claude to tell or ask the person:
            once per session per target version (`nudged`), never on a loop or scheduled prompt,
            never with the check switched off, and in a pinning repository only a reload onto
-           the pinned version. Before that, when the session-start check left a line about moving
-           this machine's plugin to DevStride, the first prompt that is not a loop prompt passes it
+           the pinned version. The ask to update offers three answers: update now, not now (asked
+           again next session), or skip this version, which Claude records with `skip` below; a
+           skipped version is never asked about again on this computer (the reload line and a
+           version-ending notice are never skipped), nor is an older one it offers later. A repository with `plugin.autoUpdate` true is
+           asked only update now or not now: its session-start check updates the plugin anyway, so
+           a skip there would not hold.
+           Before that, when the session-start check left a line about moving this machine's plugin to DevStride, the first prompt that is not a loop prompt passes it
            on once and clears it: a move made is told, a move a yes would finish is asked (yes runs
            `/devstride:update`), a fix only the person can make is told with it. The check decides
            how often a line comes back (a question at every session start, a fix weekly), and while
            it waits on either no update is offered, since that would only find GitHub's last version.
            It changes nothing itself:
            an update stays the person's own `/devstride:update`, a reload their `/reload-plugins`.
+  skip <version>  records that the person chose to skip that published version:
+           ${XDG_CACHE_HOME:-~/.cache}/devstride-plugin/skipped.json = {schema: 1, version, at}, one
+           per computer; a skip never lowers it (an older version than the one recorded is already
+           covered). The prompt's ask to update and the session-start check's plain "run
+           /devstride:update" line stay quiet while the newest release is that version or older;
+           a newer release is asked about as usual. Prints `SKIPPED <version>` (exit 0); anything
+           that is not a version is refused (`SKIP REFUSED`, exit 2) and a write that fails says so
+           (`SKIP FAILED`, exit 1). An unreadable record counts as no skip.
   refresh-newest  the background half of `prompt`: one bounded `update-plugin.py latest` and an
            atomic write of newest.json in the session-start check's own format.
   check --session <id> [--repo <dir>]
@@ -87,6 +100,7 @@ TAIL = 131072                 # the transcript tail read for a reload
 REFRESH_AFTER = 300           # a prompt or a status-line redraw refreshes a newest-release cache older than this
 REFRESH_LOCK = 300            # one background refresh at a time; a dead one's lock lapses
 FETCH_TIMEOUT = 30            # the background fetch's own bound
+SKIPPED = "skipped.json"       # the version this computer's person chose to skip
 NUDGED = re.compile(r"^(reload|update):[0-9]+\.[0-9]+\.[0-9]+$")
 MODEL_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@\[\]-]{0,127}$")
 MODEL_NAME = re.compile(r"^[^\x00-\x1f\x7f]{1,64}$")
@@ -629,8 +643,42 @@ def refresh_newest():
         pass
 
 
-def nudge_text(result):
-    """(kind, target version, the one context line) for a session behind what it could run."""
+def skipped_version():
+    """The version this computer's person chose to skip, or None (no record, or one that cannot be
+    read or trusted: the question is then asked as usual)."""
+    value = read_json(os.path.join(cache_dir(), SKIPPED), limit=4096)
+    version = value.get("version") if isinstance(value, dict) and type(value.get("schema")) is int and value["schema"] == 1 else None
+    return version if isinstance(version, str) and SEMVER.fullmatch(version) else None
+
+
+def skip(version):
+    """Record the person's "skip this version"; (exit code, the line to print)."""
+    if not isinstance(version, str) or not SEMVER.fullmatch(version):
+        named = "%r is not a version" % (version,) if isinstance(version, str) else "give exactly one version"
+        return 2, "SKIP REFUSED: %s, such as 7.14.0; nothing was recorded." % named
+    kept = skipped_version()
+    if kept and version_tuple(kept) > version_tuple(version):
+        # A late answer to an older question (another session asked about an earlier release)
+        # never undoes the skip of a newer one, which already covers it.
+        return 0, "SKIPPED %s: %s, a newer release, is already skipped on this computer; nothing changed." % (version, kept)
+    try:
+        write_atomic(private_dir(cache_dir()), SKIPPED, {"schema": 1, "version": version, "at": int(time.time())})
+    except Exception as error:
+        return 1, "SKIP FAILED: could not record the skip (%s); the update question will still be asked." % (error,)
+    return 0, ("SKIPPED %s: no session on this computer will ask about updating to %s again; "
+               "a newer release will be asked about as usual." % (version, version))
+
+
+def skip_command(target):
+    """The command Claude runs to record a skip of `target` (forward slashes, so it pastes into the
+    bash Claude Code runs on Windows too)."""
+    return 'python3 "%s" skip %s' % (os.path.realpath(__file__).replace(os.sep, "/"), target)
+
+
+def nudge_text(result, offer_skip=True):
+    """(kind, target version, the one context line) for a session behind what it could run.
+    `offer_skip` False (a repository that updates the plugin by itself at session start, which a skip
+    would not stop) asks the two-answer question: update now, or carry on."""
     verdict, running = result.get("verdict"), result.get("running")
     if verdict == "reload":
         target = result.get("installed")
@@ -638,13 +686,23 @@ def nudge_text(result):
                         "Tell the user so in one short line at the start of your reply: they load it by typing "
                         "/reload-plugins themselves (you cannot run it). Then carry on with their request; if no person "
                         "is at the keyboard (a scheduled or unattended run), just mention it in your final report." % (running, target))
-    if verdict == "update":
+    if verdict == "update" and not offer_skip:
         target = result.get("newest")
         return "update", target, ("devstride plugin: this session runs %s and %s is published. Ask the user once whether to "
                         "update now: on yes, run /devstride:update and follow its handoff (they then type "
                         "/reload-plugins); on no, carry on. If you are part-way through a multi-step task, finish "
                         "the step you are on and ask before the next one. If no person is at the keyboard (a scheduled "
                         "or unattended run), do not ask: carry on and mention it in your final report." % (running, target))
+    if verdict == "update":
+        target = result.get("newest")
+        return "update", target, ("devstride plugin: this session runs %s and %s is published. Ask the user once whether to "
+                        "update, offering three answers: update now (run /devstride:update and follow its handoff; "
+                        "they then type /reload-plugins), not now (carry on; a later session asks again), or skip "
+                        "this version (run %s and carry on; no session on this computer asks about %s again, and a "
+                        "newer release is asked about as usual). If you are part-way through a multi-step task, finish "
+                        "the step you are on and ask before the next one. If no person is at the keyboard (a scheduled "
+                        "or unattended run), do not ask: carry on and mention it in your final report."
+                        % (running, target, skip_command(target), target))
     return None, None, None
 
 
@@ -756,11 +814,14 @@ def prompt():
         if kind:
             print(source_text(kind, pending))  # taken once: cleared from the record above
             return
-        kind, target, line = nudge_text(check(sid, cwd))
+        kind, target, line = nudge_text(check(sid, cwd), plugin.get("autoUpdate") is not True)
         if not line or not isinstance(target, str) or not SEMVER.match(target):
             return
         if kind == "update" and source_held(record_top, bool(top)):
             return  # the move's own notice is what the person acts on
+        skipped = skipped_version() if kind == "update" else None
+        if skipped and SEMVER.fullmatch(target) and version_tuple(target) <= version_tuple(skipped):
+            return  # the person chose to skip this version on this computer
         if kind == "reload" and plugin.get("pin") is not None and plugin.get("pin") != target:
             return  # a pinned repository is told to reload only onto its pinned version
         marker = "%s:%s" % (kind, target)
@@ -794,6 +855,10 @@ def main(argv):
         options = dict(zip(argv[1::2], argv[2::2]))
         print("\n".join(models_report(options.get("--repo"))))
         return 0
+    if argv[:1] == ["skip"]:
+        code, line = skip(argv[1] if len(argv) == 2 else None)
+        print(line)
+        return code
     if argv[:1] == ["refresh-newest"]:
         refresh_newest()
         return 0

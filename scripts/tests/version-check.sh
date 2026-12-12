@@ -549,4 +549,30 @@ if [ "$RCW" = 0 ] && [ "$(printf '%s\n' "$OUTW" | grep -c 'devstride plugin (Win
   ok "(windows-line) on Windows the session start says once which shell runs the plugin's commands; elsewhere it does not"
 else bad "(windows-line) rc=$RCW win=$OUTW other=$OUTD"; fi
 
+# (skip) "skip this version" for exactly the newest release keeps the behind line quiet; a skip of
+#        another version, or a record that cannot be read, still says it
+skip_record() { mkdir -p "$XDG_CACHE_HOME/devstride-plugin"; printf '%s' "$1" > "$XDG_CACHE_HOME/devstride-plugin/skipped.json"; }
+setup_case skip-same 2.9.0 '{}' project 2.9.0; skip_record '{"schema":1,"version":"2.9.0","at":1}'; OUTS1="$(run_hook)"; RS1=0; result_is skipped || RS1=1; not_called 'plugin update' || RS1=1
+setup_case skip-older 2.9.0 '{}' project 2.9.0; skip_record '{"schema":1,"version":"2.8.5","at":1}'; OUTS2="$(run_hook)"; RS2=0; result_is behind || RS2=1
+setup_case skip-corrupt 2.9.0 '{}' project 2.9.0; skip_record 'not json'; OUTS3="$(run_hook)"; RS3=0; result_is behind || RS3=1
+setup_case skip-newer 2.9.0 '{}' project 2.9.0; skip_record '{"schema":1,"version":"3.0.0","at":1}'; OUTS6="$(run_hook)"; RS6=0; result_is skipped || RS6=1
+setup_case skip-bool 2.9.0 '{}' project 2.9.0; skip_record '{"schema":true,"version":"2.9.0","at":1}'; OUTS7="$(run_hook)"; RS7=0; result_is behind || RS7=1
+setup_case skip-schema2 2.9.0 '{}' project 2.9.0; skip_record '{"schema":2,"version":"2.9.0","at":1}'; OUTS8="$(run_hook)"; RS8=0; result_is behind || RS8=1
+setup_case skip-tens 2.10.0 '{}' project 2.10.0; skip_record '{"schema":1,"version":"2.9.0","at":1}'; OUTS9="$(run_hook)"; RS9=0; result_is behind || RS9=1
+setup_case skip-pinned 2.9.0 '{"plugin":{"pin":"2.8.0"}}' project 2.9.0; skip_record '{"schema":1,"version":"2.9.0","at":1}'; OUTS4="$(run_hook)"; RS4=0; result_is behind-pinned || RS4=1
+if [ -z "$OUTS1" ] && [ $RS1 -eq 0 ] && [ $RS2 -eq 0 ] && printf '%s' "$OUTS2" | grep -q '2.9.0 available' \
+   && [ $RS3 -eq 0 ] && printf '%s' "$OUTS3" | grep -q '2.9.0 available' \
+   && [ $RS4 -eq 0 ] && printf '%s' "$OUTS4" | grep -q 'pinned at 2.8.0' \
+   && [ -z "$OUTS6" ] && [ $RS6 -eq 0 ] && [ $RS7 -eq 0 ] && printf '%s' "$OUTS7" | grep -q '2.9.0 available' \
+   && [ $RS8 -eq 0 ] && printf '%s' "$OUTS8" | grep -q '2.9.0 available' && [ $RS9 -eq 0 ] && printf '%s' "$OUTS9" | grep -q '2.10.0 available'; then
+  ok "(skip) a skip of the newest release or a newer one → silent, result skipped; a skip of an older version, a corrupt record or schema true → the behind line as usual; a pinned repository is still told"
+else bad "(skip) same=[$OUTS1|$RS1] older=[$OUTS2|$RS2] corrupt=[$OUTS3|$RS3] pinned=[$OUTS4|$RS4] newer=[$OUTS6|$RS6] bool=[$OUTS7|$RS7] schema2=[$OUTS8|$RS8] tens=[$OUTS9|$RS9]"; fi
+
+# (skip-auto) a skip made elsewhere never stops a repository that updates by itself
+setup_case skip-auto 2.9.0 '{"plugin":{"autoUpdate":true}}' project 2.9.0; skip_record '{"schema":1,"version":"2.9.0","at":1}'
+OUTS5="$(run_hook)"
+if result_is updated && grep -q 'claude:plugin update devstride@devstride --scope project' "$VC_LOG"; then
+  ok "(skip-auto) autoUpdate on with the newest release skipped → still updated at session start"
+else bad "(skip-auto) out=[$OUTS5] calls=$(cat "$VC_LOG" 2>/dev/null)"; fi
+
 exit $FAIL
