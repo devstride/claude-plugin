@@ -110,12 +110,13 @@ until_gone "$CONF/enroll.pending.json"
 CRED="$CONF/machines/org-acme.json"
 GOT="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["secret"]==sys.argv[2], d["apiKey"], d["organizationSlug"], d["username"], d["machineId"], d["ownerHasOtherOrganizations"])' "$CRED" "$SECRET" 2>&1)"
 until_there "$CACHE/machine-notice.json"  # left after the supervisor's install the approval also runs
-N1="$(fire SessionStart s4 | field system)"; N2="$(fire SessionStart s4b | field system)"
+O4="$(fire SessionStart s4)"; N1="$(printf '%s' "$O4" | field system)"; C1="$(printf '%s' "$O4" | field context)"
+N2="$(fire SessionStart s4b | field system)"
 if [ "$GOT" = "True mk-${FP:0:12} acme alice machine-${FP:0:8} False" ] && [ "$(mode "$CRED")" = 0o600 ] \
    && [ "$(mode "$CONF/machines")" = 0o700 ] && case "$N1" in "DevStride: this machine is now enrolled in Acme (acme) as test-box, for alice. Remove it any time on Agents → Fleet, or with /devstride:machine unenroll. DevStride: the supervisor is installed"*) true ;; *) false ;; esac \
-   && [ -z "$N2" ] && [ -z "$(waiter)" ] && [ ! -e "$CRED.refusing" ]; then
-  ok "(4) approved: the credential is kept owner-only with the machine's own secret (an older key's refusals forgotten); the next start says so once; the waiting process ended"
-else bad "(4) got=$GOT cred=$(mode "$CRED") n1=$N1 n2=$N2 waiter=$(waiter)"; fi
+   && [ "$C1" = "The DevStride plugin's hook just showed the person this line about an attempt to change this machine's enrollment or supervisor that had already ended, before anything the hook started now; it replaces whatever was said earlier about that attempt: $N1" ] && [ -z "$N2" ] && [ -z "$(waiter)" ] && [ ! -e "$CRED.refusing" ]; then
+  ok "(4) approved: the credential is kept owner-only with the machine's own secret (an older key's refusals forgotten); the next start says so once, to the person and to Claude; the waiting process ended"
+else bad "(4) got=$GOT cred=$(mode "$CRED") n1=$N1 c1=$C1 n2=$N2 waiter=$(waiter)"; fi
 
 nokeepers
 # (5) status after: ENROLLED with the owner, and --check asks the machine's own record with its own key

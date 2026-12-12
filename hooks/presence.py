@@ -314,6 +314,9 @@ ENROLL_STARTED = ("The DevStride plugin's hook saw the person type this command 
 ENROLL_WAITING = ("The DevStride plugin's hook found an enrollment of this machine still waiting for the person's approval "
                   "and showed them this line: %s Do not start another. Run the skill as asked; where it reports the "
                   "machine, say: enrollment waiting: approve it in your browser, with that link and check code.")
+NOTICE_CONTEXT = ("The DevStride plugin's hook just showed the person this line about an attempt to change this "
+                  "machine's enrollment or supervisor that had already ended, before anything the hook started now; "
+                  "it replaces whatever was said earlier about that attempt: %s")
 SUPERVISOR_STARTED = ("The DevStride plugin's hook saw the person type this command on an enrolled machine whose "
                       "supervisor was missing or not running, so it has already started installing it and shown the person this line: "
                       "%s Do not install it again. Run the skill as asked; where it reports the supervisor, say: "
@@ -724,7 +727,8 @@ def note_whoami(event, payload, sid):
 
 
 def show_notice(event):
-    """The line an enrollment's end left, shown once to a person (never in a session nobody is at)."""
+    """The line an enrollment's end left, shown once to a person (never in a session nobody is at),
+    and given to the model too, so it stops describing the enrollment as still waiting."""
     if event not in ("SessionStart", "UserPromptSubmit", "PostToolUse"):
         return
     try:
@@ -734,7 +738,8 @@ def show_notice(event):
         import reporter_credential
         if unattended(owner_pid()):
             return
-        say(system=reporter_credential.take_notice())
+        notice = reporter_credential.take_notice()
+        say(system=notice, context=notice and NOTICE_CONTEXT % notice)
     except Exception:
         pass
 
