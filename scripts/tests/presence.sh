@@ -132,7 +132,7 @@ R="$(mkrepo repo "$(config)" "phil/26-01-01/$ITEM_NO-some-story")"
 
 # (1) no key on this machine: an absent block, a null block and a directory outside any repository
 #     send nothing and write no record. Every SessionStart shows the person one line, as JSON.
-START_JSON='{"systemMessage": "This session is not on the DevStride Fleet: this machine is not enrolled. Type /devstride:machine enroll to add it."}'
+START_JSON='{"systemMessage": "DevStride: this machine is not enrolled, so it is not on the Fleet as one of your machines. Type /devstride:machine enroll to enroll it."}'
 N="$(mkrepo plain '{"presence":null}')"; mkdir -p "$WORK/loose"
 OUT0="$(fire SessionStart s0 "$N")$(fire UserPromptSubmit s0 "$WORK/loose")"      # a null block, and a plain prompt: never
 OUT1="$(fire SessionStart s0 "$(mkrepo none)" 2>&1)"                                # a start with no key

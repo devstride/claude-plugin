@@ -273,11 +273,8 @@ import session_activity  # noqa: E402  what a session did, noted for its next re
 REPORTER = os.path.join(os.path.dirname(SCRIPT), "presence-report.py")
 QUIET_REFUSED = 1800     # seconds the built-in reporter stays quiet after a definite refusal
 QUIET_TRANSIENT = 120    # and after a failure that may pass
-NOT_ENROLLED = ("This session is not on the DevStride Fleet: this machine is not enrolled. Type /devstride:machine "
-                "enroll to add it.")
 NEEDS_ORGANIZATION = ("This session is not on the DevStride Fleet yet: it joins once its first DevStride skill shows "
                       "which organization it works in.")
-NOT_ENROLLED_HERE = "This machine is not enrolled in %s. Type /devstride:machine enroll."
 OTHER_PERSON = ("This session is not on the DevStride Fleet: this machine is enrolled in %s for %s, and this session is "
                 "signed in as %s. Type /devstride:machine enroll.")
 ASK_ORGANIZATION = ("Before the DevStride skill this prompt runs: call the DevStride tool `whoami` once with `include: "
@@ -294,6 +291,10 @@ NOBODY_HERE_RUNS = ("DevStride: /devstride:machine runs allow and remove need a 
 STARTED = ("The DevStride plugin's hook has already handled this /devstride:machine command itself (started it, or "
            "refused it and said why) and shown the person its line. Do not run it again: run nothing for it but the "
            "skill's status step.")
+ENROLL_TYPED = ("The DevStride plugin's hook has already started enrolling this machine, as the person typed, and shown "
+                "them this line: %s Do not start it again: run nothing for it but the skill's status step. In your answer, "
+                "repeat that link and that check code in full, and say the browser may open the approval page by itself; "
+                "never say it has opened.")
 # A prompt that runs a DevStride skill: it begins `/devstride:`, anchored like the session gate's test, and
 # never `/ds:` (installed through the short marketplace entry, the skills still invoke as `/devstride:`).
 # Never setup (connecting a full key is what it is for), doctor (a check, which may start an enrollment) or
@@ -310,10 +311,12 @@ LOOK_AFTER_COMMAND = re.compile(r"\s*/devstride:(?:setup|doctor)(?![A-Za-z0-9_-]
 ENROLL_STARTED = ("The DevStride plugin's hook saw the person type this command on a machine not enrolled in this "
                   "organization, so it has already started enrolling the machine and shown the person this line: %s "
                   "Do not start the enrollment again. Run the skill as asked; where it reports the machine, say: "
-                  "enrollment started: approve it in your browser, with that link and check code.")
+                  "enrollment started: approve it in your browser, with that link and check code in full; the "
+                  "browser may open the page by itself, never say it has.")
 ENROLL_WAITING = ("The DevStride plugin's hook found an enrollment of this machine still waiting for the person's approval "
                   "and showed them this line: %s Do not start another. Run the skill as asked; where it reports the "
-                  "machine, say: enrollment waiting: approve it in your browser, with that link and check code.")
+                  "machine, say: enrollment waiting: approve it in your browser, with that link and check code in full; the "
+                  "browser may open the page by itself, never say it has.")
 NOTICE_CONTEXT = ("The DevStride plugin's hook just showed the person this line about an attempt to change this "
                   "machine's enrollment or supervisor that had already ended, before anything the hook started now; "
                   "it replaces whatever was said earlier about that attempt: %s")
@@ -561,8 +564,12 @@ def machine_command(event, payload):
             line = (machine.begin_supervisor(action) if not match.group(2).strip() else
                     "DevStride: type /devstride:machine supervisor %s on its own." % action)
         elif match.group(1) == "enroll":
-            line = (machine.begin_enrollment() if not match.group(2).strip() else
-                    "DevStride: type /devstride:machine enroll on its own.")
+            if match.group(2).strip():
+                line = "DevStride: type /devstride:machine enroll on its own."
+            else:
+                line = machine.begin_enrollment()
+                say(system=line, context=ENROLL_TYPED % line)  # Claude repeats the link and code, never "it opened"
+                return
         else:
             args = MACHINE_ARGS.match(match.group(2))
             line = (machine.begin_unenroll(args.group(1)) if args else
@@ -788,7 +795,7 @@ def no_key_notice(event, reason, prompt="", sid=None, top=None, place=None):
 def unresolved_line(word, top, place):
     """The person's line for a readiness word that keeps this session off the Fleet."""
     if word == "no-key":
-        return NOT_ENROLLED
+        return not_enrolled_line(None)
     if word == "needs-organization":
         return NEEDS_ORGANIZATION
     try:
@@ -799,10 +806,17 @@ def unresolved_line(word, top, place):
     except Exception:
         problem = None
     if problem is not None and problem.word == "not-enrolled-here":
-        return NOT_ENROLLED_HERE % problem.slug
+        return not_enrolled_line(problem.slug)
     if problem is not None and problem.word == "other-person":
         return OTHER_PERSON % (problem.slug, problem.owner, problem.user)
-    return NOT_ENROLLED
+    return not_enrolled_line(None)
+
+
+def not_enrolled_line(slug):
+    """The one "not enrolled" line, worded as the per-prompt reminder words it (machine_health), so a guide
+    can quote it once."""
+    import machine_health
+    return machine_health.line("not-enrolled", {"organization": slug})
 
 
 _VERSION = []

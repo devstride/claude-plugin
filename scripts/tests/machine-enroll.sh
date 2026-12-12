@@ -77,7 +77,7 @@ FP="$(printf '%s' "$SECRET" | shasum -a 256 | cut -c1-64)"; CODE="$(printf '%s' 
 LINK="$URL/oauth/enroll-machine?fingerprint=$FP&uid=$UID_&name=test-box&platform="
 case "$SYS" in *"$LINK"*"approve it in your browser within 10 minutes"*"Check code $CODE"*) L=1 ;; *) L=0 ;; esac
 if [ "$L" = 1 ] && [ "${#SECRET}" = 64 ] && [ "${#UID_}" -ge 16 ] && [ "$(printf '%s' "$OUT" | grep -c .)" = 1 ] \
-   && case "$CTX" in *"already handled this"*) true ;; *) false ;; esac \
+   && case "$CTX" in *"already started enrolling this machine"*"$LINK"*"Check code $CODE"*"repeat that link and that check code in full"*"never say it has opened"*) true ;; *) false ;; esac \
    && [ "$(mode "$CONF/enroll.pending.json")" = 0o600 ] && [ "$(mode "$CONF/machine.json")" = 0o600 ] && [ "$(mode "$CONF")" = 0o700 ]; then
   ok "(1) typed enroll: one JSON line with the link (fingerprint, uid, name, platform, version), the check code and the 10 minutes; files owner-only"
 else bad "(1) out=$OUT secret-length=${#SECRET} uid=$UID_ pending=$(mode "$CONF/enroll.pending.json") folder=$(mode "$CONF")"; fi
@@ -208,7 +208,7 @@ env PRESENCE_EVENT=beat PRESENCE_STATE=working PRESENCE_SESSION_ID=s10 PRESENCE_
     PRESENCE_MACHINE_UID=some-other-computer-01 python3 "$RP" >>"$ALL" 2>&1; RC=$?
 S10="$(fire SessionStart s10 | field system)"
 if [ "$RC" = 4 ] && [ "$(grep -c '"s10"' "$DS/presence.jsonl")" = "$BEFORE" ] && [ -e "$CRED.refused" ] && [ ! -e "$CRED" ] \
-   && [ "$S10" = "This session is not on the DevStride Fleet: this machine is not enrolled. Type /devstride:machine enroll to add it." ]; then
+   && [ "$S10" = "DevStride: this machine is not enrolled, so it is not on the Fleet as one of your machines. Type /devstride:machine enroll to enroll it." ]; then
   ok "(10) wrong-machine: the credential is set aside, nothing is recorded, and the next start says the machine is not enrolled"
 else bad "(10) rc=$RC refused=$(ls "$CONF/machines") s10=$S10"; fi
 mv "$CRED.refused" "$CRED"; cp "$WORK/machine.json.keep" "$CONF/machine.json"
@@ -232,7 +232,7 @@ PY
 )"
 if [ "$(printf '%s' "$OUT" | field system)" = "DevStride: removing this machine from acme. Type /devstride:machine status to see it is done." ] \
    && grep -q "\"DELETE\", \"path\": \"/v1/organizations/org-acme/agent-machines/machine-${FP:0:8}\"" "$DS/machine-calls.log" \
-   && case "$U" in "DevStride: this machine is no longer enrolled in acme. This session is not on the DevStride Fleet: this machine is not enrolled."*) true ;; *) false ;; esac \
+   && case "$U" in "DevStride: this machine is no longer enrolled in acme. DevStride: this machine is not enrolled, so"*) true ;; *) false ;; esac \
    && [ "$SELF" = 401 ] && [ ! -e "$CONF/machines/org-acme.json.refusing" ]; then
   ok "(11) typed unenroll: DELETE …/agent-machines/<id> with its own key, the credential and any refusals noted for it removed, the key refused at once"
 else bad "(11) out=$OUT u=$U self=$SELF calls=$(tail -2 "$DS/machine-calls.log")"; fi
@@ -400,7 +400,7 @@ nokeepers
 # (15) a whoami naming an organization this machine is not enrolled in says so at once
 RESP='{"tool_name": "mcp__devstride__whoami", "tool_response": {"organization": {"id": "org-nine", "slug": "nine"}, "identity": {"username": "alice"}}}'
 W="$(fire PostToolUse s15 "$RESP" | field system)"
-[ "$W" = "This machine is not enrolled in nine. Type /devstride:machine enroll." ] \
+[ "$W" = "DevStride: this machine is not enrolled in nine, so it is not on the Fleet as one of your machines. Type /devstride:machine enroll to enroll it." ] \
   && ok "(15) a whoami for an organization the machine is not enrolled in: the line names it" || bad "(15) w=$W"
 
 nokeepers

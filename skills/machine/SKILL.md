@@ -12,9 +12,9 @@ Enrolled once per organization, a computer's sessions show as one machine under 
 (removable on Agents → Fleet). The contract is in
 `${CLAUDE_PLUGIN_ROOT}/skills/setup/references/session-presence.md` ("The one key", its paragraph on an enrolled machine).
 
-- `enroll`: the plugin's own hook has already started it the moment the line was typed (or, with words after it, refused it). It made
-  this computer's secret, opened the approval page in the browser and showed the person a link and
-  a six-character check code. The approval happens in the browser, within 10 minutes; the hook
+- `enroll`: the plugin's own hook already started it when the line was typed (or, with words after it, refused it): it made
+  this computer's secret, asked the browser to open the approval page and showed a link and check code.
+  Repeat both; never say the page opened. Approval is in the browser, within 10 minutes; the hook
   tells the person when it is done, and on macOS and on Linux run by systemd the supervisor installs right after it
   (unless the person removed it, or keeps a service file of their own).
 - A person's typed `/devstride:setup` or `/devstride:doctor` makes the hook start the enrollment where
