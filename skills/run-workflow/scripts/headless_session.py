@@ -124,7 +124,14 @@ class HeadlessSession:
     def start(self):
         """Start the process; returns once it is running."""
         tool = portable()
-        program = self.claude if os.path.isabs(self.claude) else tool.which(self.claude)
+        if os.path.isabs(self.claude):
+            program = self.claude
+        elif self.claude == "claude":
+            program, reason = tool.native_claude()  # never npm's claude.cmd on Windows
+            if not program:
+                raise FileNotFoundError(reason)
+        else:
+            program = tool.which(self.claude)
         if not program:
             raise FileNotFoundError("%s is not on the search path" % self.claude)
         args = self.command()
@@ -159,7 +166,7 @@ class HeadlessSession:
         go on reading); ends when the child's output closes."""
         while not self._done:
             try:
-                event = self._queue.get(timeout=timeout)
+                event = self._next(timeout)
             except queue.Empty:
                 yield None
                 continue
@@ -168,6 +175,21 @@ class HeadlessSession:
                 self._reap(wait=5)
                 return
             yield event
+
+    def _next(self, timeout):
+        """The next event, waiting at most `timeout` seconds (None: as long as it takes), in slices of
+        0.2 seconds: on Windows a wait on the queue is never woken by a signal, so a stop raised for
+        this process would otherwise wait out the whole timeout."""
+        import time
+        deadline = None if timeout is None else time.monotonic() + timeout
+        while True:
+            left = None if deadline is None else deadline - time.monotonic()
+            if left is not None and left <= 0:
+                raise queue.Empty
+            try:
+                return self._queue.get(timeout=0.2 if left is None else min(0.2, left))
+            except queue.Empty:
+                continue
 
     def _write(self, message):
         if self._closed or self._process is None:
@@ -197,7 +219,7 @@ class HeadlessSession:
         held, acknowledged = [], False
         while time.monotonic() < deadline:
             try:
-                event = self._queue.get(timeout=max(0.05, deadline - time.monotonic()))
+                event = self._next(max(0.05, deadline - time.monotonic()))
             except queue.Empty:
                 break
             held.append(event)

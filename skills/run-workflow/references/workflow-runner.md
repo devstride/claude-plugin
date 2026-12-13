@@ -10,7 +10,6 @@ skill run, git only to read, and one bounded send per command (one time limit fo
 sends the run's own history to DevStride ("History", below). Whoever drives it runs the steps.
 It decides which step is next, checks each step's answer and proof, and remembers where the run is,
 also across a restart or a cleared conversation.
-This file is what a driver needs: the commands, the answers, the stops, the history and resuming.
 **Read `${CLAUDE_PLUGIN_ROOT}/skills/run-workflow/references/workflow-contracts.md` in full before
 writing or changing a definition or a contract, or when a stop names a refused proof and you need
 why**: what `start` refuses, payloads, proofs and their bindings, the named rules, and what is
@@ -28,13 +27,13 @@ run with no item is named only by its `runId`; a session holds one open such run
 | Command | Request | What it does |
 |---|---|---|
 | `start` | `definition` or `definitionFile` (a file of at most 256 KB), `context`, `fetched`?, `replace`?, `rehearsal`?, `beside`? | Validates everything before writing anything, then issues the first step. An open run for the same session and item (no item: the same workflow) is refused (`run-open`) unless `replace` is true, which ends the old run as interrupted; with `fetched`, its current position comes back instead. `beside` true (no item, no `replace`) starts a second one on purpose (two open: `ambiguous-run`). `fetched` is the tracker's answer for the item (`fetching-the-workflow.md`): `start` pins the organization's definition or the built-in one and adds `definitionSource`, `workflow` and `notice`. `rehearsal` true runs what is not switched on yet (`skill-dormant`): only for a rehearsal a person asked for |
-| `next` | `gateAnswer`?, `facts`? | The next action. Asked again before `done`, it hands back the issued step and attempt as they were: the step may already have acted, so only its `done` moves the run on. `gateAnswer` is what `get_workflow_gate` read for the gate or checkpoint the run is parked at (refused `not-parked` when it is parked at none). `facts` decide a condition (`need-facts`; `start`, `done` and `resume` take them too) |
-| `done` | `stepId`, `attempt`, `output` (the step's whole final answer, as text); optionally `model` and `effort`, what the step ran on, kept as a record and never checked (a word that does not read as one is left out) | Records the issued step's answer and returns the next action plus `recorded`. Any other step or attempt is refused (`not-current-step`), except the step a stopped run stopped on, repaired by hand. A gate takes only `APPROVAL: REQUESTED` or `APPROVAL: UNAVAILABLE`, a checkpoint only `CHECKPOINT: REQUESTED` or `CHECKPOINT: UNAVAILABLE` (`gate-answered-by-agent`) |
-| `wait` | `stepId`, `attempt`, `reason`? (one line) | For a step that waits inside itself (a queue, a deploy, another release): the issued step is reported `waiting` with the reason, on the same attempt, until its `done`. Nothing else changes: the step still ends with its verdict, and any other step or attempt is refused (`not-current-step`). Never for a gate or a checkpoint (`wait-not-a-step`): those park the run ("Waiting and parked") |
-| `hand-back` | `stepId`, `attempt`, `reason` (one line), `question`?, `questionText`? | For something outside the session that ran the issued step (an unattended launcher whose session met what it may not do, or ended with the step open): the step is recorded `waiting` with the reason as its verdict, and the run stops for a person (`needs-person`); `resume` issues it again. With `question` true (the launcher's word that the session ended its turn asking its person something) the step's `question` is `questionText` (the session's whole last message, line breaks kept, cut to 1,000 characters and then not whole; the reason instead when the part shown looks like a credential), else the reason; an error, an exit, a limit, a refusal or a stop is not one. A handed-back merge answers `resume` with the stop until `landed` is `false`. Refused as `wait` refuses (`bad-request`, `not-current-step`, `wait-not-a-step`), and for a session a person stopped (`stopped-by-director`) |
-| `status` | `evidence`?; or `all`, `others`?, `unsent`?, `cwd`? | Read-only (but the conversation switch seen off keeps the session's conversation local): `state` (running, stopped, parked or finished), `position`, one row per step, a ready Markdown `table`, `parkedAt` (the gate a parked run is at: `stepId`, `id`, `since`; else null) and `history` (`events` kept so far, `unsent`: how many DevStride does not hold yet, `stopped`: why no more are kept, or null, `off`: true when history is switched off, `lost`: why part of it is not in DevStride, or null, `dropped`: how many events this machine did not keep) and `conversation` (`status`: how far the run's conversation got, `waiting`: batches still on this machine; `workflow-reports.md`). With `evidence` `true`, each row also carries its step's recorded `evidence`, `result` and `waiting`: a later step reads them there, never from memory. With `all` `true` and no run named: `runs`, this session's unfinished runs, oldest first, each with `runId`, `item`, `workflowId`, `state`, `position`, `stopped`, `waiting`, `parkedAt` and `cwd` (the checkout it is bound to); `others` `true` adds `others`: other sessions' unfinished runs in this checkout (`cwd`), with `sessionId`, adopted by run id once that session has ended; `unsent` `true` adds `unsent`: every run of this user on this machine whose history DevStride does not hold yet (`runId`, `sessionId`, `item`, `events`, `since`, `ended`), and `lost`: every run that lost part of its history (`runId`, `sessionId`, `item`, `reason`, `dropped`, `since`, `ended`, `told`: whether DevStride was told) |
+| `next` | `facts`? | The next action. Asked again before `done`, it hands back the issued step and attempt as they were: the step may already have acted, so only its `done` moves the run on. `facts` answer a `need-facts` in a run DevStride hands out (below) |
+| `done` | `stepId`, `attempt`, `output` (the step's whole final answer, as text); optionally `model` and `effort`, what the step ran on, kept as a record and never checked (a word that does not read as one is left out) | Records the issued step's answer and returns the next action plus `recorded`. Any other step or attempt is refused (`not-current-step`), except the step a stopped run stopped on, repaired by hand |
+| `wait` | `stepId`, `attempt`, `reason`? (one line) | For a step that waits inside itself (a queue, a deploy, another release): the issued step is reported `waiting` with the reason, on the same attempt, until its `done`. Nothing else changes: the step still ends with its verdict, and any other step or attempt is refused (`not-current-step`) |
+| `hand-back` | `stepId`, `attempt`, `reason` (one line), `question`?, `questionText`? | For something outside the session that ran the issued step (an unattended launcher whose session met what it may not do, or ended with the step open): the step is recorded `waiting` with the reason as its verdict, and the run stops for a person (`needs-person`); `resume` issues it again. With `question` true (the launcher's word that the session ended its turn asking its person something) the step's `question` is `questionText` (the session's whole last message, line breaks kept, cut to 1,000 characters and then not whole; the reason instead when the part shown looks like a credential), else the reason; an error, an exit, a limit, a refusal or a stop is not one. A handed-back merge answers `resume` with the stop until `landed` is `false`. Refused as `wait` refuses (`bad-request`, `not-current-step`), and for a session a person stopped (`stopped-by-director`) |
+| `status` | `evidence`?; or `all`, `others`?, `unsent`?, `cwd`? | Read-only (but the conversation switch seen off keeps the session's conversation local): `state` (running, stopped or finished), `position`, one row per step, a ready Markdown `table` and `history` (`events` kept so far, `unsent`: how many DevStride does not hold yet, `stopped`: why no more are kept, or null, `off`: true when history is switched off, `lost`: why part of it is not in DevStride, or null, `dropped`: how many events this machine did not keep) and `conversation` (`status`: how far the run's conversation got, `waiting`: batches still on this machine; `workflow-reports.md`). With `evidence` `true`, each row also carries its step's recorded `evidence`, `result` and `waiting`: a later step reads them there, never from memory. With `all` `true` and no run named: `runs`, this session's unfinished runs, oldest first, each with `runId`, `item`, `workflowId`, `state`, `position`, `stopped`, `waiting` and `cwd` (the checkout it is bound to); `others` `true` adds `others`: other sessions' unfinished runs in this checkout (`cwd`), with `sessionId`, adopted by run id once that session has ended; `unsent` `true` adds `unsent`: every run of this user on this machine whose history DevStride does not hold yet (`runId`, `sessionId`, `item`, `events`, `since`, `ended`), and `lost`: every run that lost part of its history (`runId`, `sessionId`, `item`, `reason`, `dropped`, `since`, `ended`, `told`: whether DevStride was told) |
 | `result` | `session`, `runId` or `item` | Read-only: the result an unattended launch left (`run-result.md`) |
-| `resume` | `workflow`, `answer`?, `cwd`?, `landed`?, `close`?, `beside`? | Continues after a restart or a stop, only a run of `workflow` (the id of the built-in definition this entry starts, such as `build` or `hotfix`; an organization's workflow standing in for it counts): this session's run of another workflow is refused `other-workflow`, another session's is never adopted. An issued step comes back as it was, otherwise as `next`. `answer`, a person's reply to a question, reaches that step's payload (as `answer`, whatever its contract maps; a gate's excepted) for that attempt only, never an attempt issued for another cause (a stale proof); at a `confirm` stop it must start with yes or no (the table below). At a `needs-person` stop given no `answer`, resume reads the one the person gave in DevStride (`get_workflow_run_answer`, one bounded call, none when history is off) and hands it on the same way; its `run-resumed` is the person's, with `answer` null and `answeredIn` `devstride`. Not answered yet, closed, not reachable, or not a yes or no at a `confirm`, the step is issued again with no answer. A merge stop comes back as the stop until `landed` is `false`. `close` `true` ends the run as interrupted |
+| `resume` | `workflow`, `answer`?, `cwd`?, `landed`?, `close`?, `beside`? | Continues after a restart or a stop, only a run of `workflow` (the id of the built-in definition this entry starts, such as `build` or `hotfix`; an organization's workflow standing in for it counts): this session's run of another workflow is refused `other-workflow`, another session's is never adopted. An issued step comes back as it was, otherwise as `next`. `answer`, a person's reply to a question, reaches that step's payload (as `answer`, whatever its contract maps) for that attempt only, never an attempt issued for another cause (a stale proof); at a `confirm` stop it must start with yes or no (the table below). At a `needs-person` stop given no `answer`, resume reads the one the person gave in DevStride (`get_workflow_run_answer`, one bounded call, none when history is off) and hands it on the same way; its `run-resumed` is the person's, with `answer` null and `answeredIn` `devstride`. Not answered yet, closed, not reachable, or not a yes or no at a `confirm`, the step is issued again with no answer. A merge stop comes back as the stop until `landed` is `false`. `close` `true` ends the run as interrupted |
 
 The context: `item` (an item number or null), `goal`, `profile` (`name` and `source`),
 `workingBase`, `oneOff`, `route` (`train`, `develop-pr` or `epic-release`), `releaseUnit`,
@@ -54,19 +53,16 @@ An action is one of:
   (where the step runs, `routine`, `judgement` or `conversation`: `step-agents.md` beside this file).
 - **`finished`**: `outcome` (`completed`, the outcome a step ended the run with, such as `held`, or
   `declined` after a no at a `confirm` stop), `recordedOutcome` (below), `results` (each finished
-  step's result by contract),
-  `continuedPastFailures` (`stepId`, `verdict`: non-blocking steps that failed, still shown failed),
-  `openCheckpoints` (`stepId`, `gateId`: non-blocking checkpoints a person has not answered yet) and
-  `skippedByCondition` (step ids whose condition was false). Say each list that is not empty.
+  step's result by contract), `continuedPastFailures` (`stepId`, `verdict`: failed steps carried on
+  past, shown failed: here only the behaviors report, on DevStride any step allowed to fail)
+  and, there, `skippedByCondition` (steps their condition skipped) and `openCheckpoints`
+  (steps done by hand awaiting a person, with each request). Say each non-empty list.
 - **`stopped`**: `kind`, `reason`, `stepId`; a stop that waits for a yes or no adds `confirm`
   (true); a stop of a merge that answered adds `mayHaveLanded` (true), its `attempt` and the
   `commit` it was handed.
-- **`request-gate`**, **`parked`** and **`address-changes`**: an approval gate or a checkpoint (`step`,
-  `kind`, `blocking`, the tool's `arguments`, `then`). **Read
-  `${CLAUDE_PLUGIN_ROOT}/skills/run-workflow/references/gates.md` in full before acting on one.**
-- **`need-facts`**: a conditional step (`step`, `condition`) needs the facts named in `needs`.
-  **Read `${CLAUDE_PLUGIN_ROOT}/skills/run-workflow/references/conditions.md` in full before acting
-  on one.**
+- **`waiting-for-person`** and **`need-facts`**: only in a run DevStride hands out ("Runs DevStride
+  hands out", below). **Read `${CLAUDE_PLUGIN_ROOT}/skills/run-workflow/references/gates.md` in
+  full before acting on `waiting-for-person`.**
 
 Every answer also carries `runId`, and `say` when there is one line for the person ("History",
 below); `start` adds the definition's hash. An answer
@@ -106,7 +102,7 @@ passing answer per contract. The value's class decides what happens:
 | `ask` | waiting | stops, kind `needs-person`; the detail is the question |
 | `confirm` | waiting | stops, kind `needs-person`, with `confirm` true; the reason is the verdict line |
 | `rewind:<contract>` | done | runs again the nearest earlier step of that contract, the later steps whose proof no longer holds, then this one |
-| `park` | parked (a gate, or a checkpoint the run waits for) or open (a checkpoint it does not), with its gate kept | is parked until a person answers the gate in the tracker; after an open checkpoint it goes on |
+| `park` | never here: only a step a person does by hand gives it, and DevStride runs those | |
 | `end:<outcome>` | done | ends with that outcome |
 
 An `ask` or `confirm` answer, and a `hand-back` marked as a question, send what the person is
@@ -144,23 +140,14 @@ the risk check, local checks, behaviors report, review and merge after it are sk
 completion closes the item with the conclusion. It is the only path that skips those five, and a
 rewind to the build clears it.
 
-## Waiting and parked
+## Waiting
 
-Two different things, with two names; neither is a stop.
-
-| | Waiting | Parked |
-|---|---|---|
-| What it is | An issued step that waits inside itself (a queue, a deploy) | A run that waits for a person to answer a gate or a checkpoint in the tracker |
-| How it starts | The `wait` command, on the issued step | The step's `REQUESTED` verdict (class `park`) |
-| The step's row in `status` | `waiting` | `parked` (`open` for a checkpoint the run does not wait for) |
-| The run's `state` | `running` | `parked`; no step is issued |
-| Where it is | `position` is the issued step; `status` with `all` gives the reason as `waiting` | `position` is the gate; `parkedAt` names it (`stepId`, `id`, `since`), in `status` and in `status` with `all` |
-| How it ends | The step's `done` | `next` with the `gateAnswer` (`gates.md`) |
-
-Both reach the tracker as `waiting`, a parked one with `waitingOn: person`. A step that asked a
-question (`ask`, `confirm`) is a stop, not either of these: its row says `waiting` (that mark too) and the run's
-`state` is `stopped`. `wait` on a gate or a checkpoint is refused (`wait-not-a-step`), and a `next`
-with a `gateAnswer` for a run that is not parked is refused (`not-parked`).
+An issued step that waits inside itself (a queue, a deploy) says so with the `wait` command: its
+row in `status` says `waiting`, the run's `state` stays `running`, `position` is the issued step,
+`status` with `all` gives the reason as `waiting`, and the step's `done` ends it. It reaches the
+tracker as `waiting`. It is not a stop. A step that asked a question (`ask`, `confirm`) is a stop:
+its row says `waiting` too, the tracker marks it `waitingOn: person`, and the run's `state` is
+`stopped`.
 
 ## Going back
 
@@ -173,10 +160,7 @@ runs and stops on failure (`start` refuses any other, `rewind-not-always`). For 
 | Switched off | Stays off |
 | Passed, its proof bound to the tree, patch or story | Kept while that proof holds and no step it requires answered differently; else runs again |
 | Passed, with no proof binding (every release step) | Runs again |
-| Conditional | Its condition is decided again when the run reaches it, from the facts passed then; it may be skipped this time, or run although it was skipped before |
 | Failed and carried on past (`onFail` `continue`) | Runs again; the old failure no longer counts and leaves `continuedPastFailures` unless it fails again |
-| A gate, or a checkpoint the run waits for | Asked again as a new attempt, whatever was answered before: the approval was for what the rewind replaced |
-| A checkpoint the run does not wait for | Left exactly as it is, open or answered; it is never asked twice |
 | A step whose verdict recorded the run's outcome | Its record is dropped until it answers again |
 
 A bound step recorded again with its last accepted verdict, on a proof that still holds
@@ -194,10 +178,8 @@ is the contract's `maxAutoRedo`, else five.
 | Its proof went stale or did not match (the runner's own re-issue) | Yes |
 | A rewind went back to it | Yes |
 | Its own verdict asked for another go (`redo:self`) | Only where its contract sets `maxAutoRedo` |
-| A person asked for changes at a gate (`CHANGES`) | Yes: changes asked on the fifth attempt stop the run |
-| The story claim asked again for an adopted parked run | Never |
 
-The count goes back to zero when the step's proof holds, when a gate is approved, and when a person
+The count goes back to zero when the step's proof holds, and when a person
 resumes the stop. A step is never handed out more than 50 times, whatever the cause.
 
 ## Stops
@@ -278,14 +260,13 @@ remote, or, with none, the same git folder; another repository's is refused,
 `run-other-repository`; one of another organization than the session's, when both are known, is
 refused `run-other-organization`), keeps its run id, re-binds it to the adopting checkout (`cwd`, default the
 current directory) and names the old session and checkout in `adoptedFrom`; its history records the
-takeover and carries on, with what the old session left unsent. A run parked at a gate asks its story claim step again
-first. Both kinds of run are adopted the same way: one with an item by the item, one with no item
-only by its run id (listed by `status` with `all` and `others`); a run with no item is never parked, because `start` refuses a gate or a
-checkpoint in it (`gate-needs-item`). A finished run is never adopted, and an adoption that
+takeover and carries on, with what the old session left unsent. Both kinds of run are adopted the
+same way: one with an item by the item, one with no item only by its run id (listed by `status`
+with `all` and `others`). A finished run is never adopted, and an adoption that
 would overwrite this session's own open run for that item (no item: of that workflow) is refused (`run-open`), unless a resume by run id says `beside` `true`, as a start may. **An adopted
 run goes on only on its story branch** (the branch step's `branch`) until its merge has finished:
-while the checkout is on any other branch, or none, every command that would hand out a step is
-refused (`wrong-branch`, naming the branch; nothing changes, the adoption included), so check the
+while the checkout is on another branch or none, every command that would hand out a step (a
+stop's answer too) is refused (`wrong-branch`, naming the branch; nothing changes, the adoption included), so check the
 branch out and send the same request again: `git fetch origin
 "+refs/heads/<branch>:refs/remotes/origin/<branch>"` (for a branch only here it fails,
 harmlessly); then `git checkout <branch>` when it exists here, else `git checkout -b
@@ -293,8 +274,8 @@ harmlessly); then `git checkout <branch>` when it exists here, else `git checkou
 branch.<branch>.merge refs/heads/<branch>` (so a bare `git push` works where the clone's
 fetch rule misses the branch); `git rev-parse --abbrev-ref HEAD` printing it. The branch held by
 another worktree (`git worktree list`), or absent here and on the remote → STOP, naming what a
-person must do: free it there, or push it from the checkout that has it. Stops are still answered, and a merge handed back as it
-was issued is exempt: it may have landed and deleted the branch, and its landing is checked first.
+person must do: free it there, or push it from the checkout that has it. Only `close` and a merge handed back
+as it was issued are exempt: the merge may have landed and deleted the branch, and its landing is checked first.
 **A run is carried on only by a plugin at least as new as the newest that started or carried it**, and as the
 workflow it pinned needs (`minPluginVersion`): a `start` that meets it, a `resume`, an adoption, `next`, `done`, `wait` or
 `hand-back` from an older plugin is refused (`plugin-older-than-run`) before anything is written,
@@ -306,19 +287,38 @@ sessions driving one run at once are not supported.
 ## Runs DevStride hands out
 
 Once an organization switches Plan, Rebalance or Build over, DevStride decides every step of a
-new run; commands and answers stay the same (`start` asks first; unswitched, no key or history
-off: everything above). Each command is one DevStride call; the runner reads answers and the
-machine's facts, never orders or counts steps. `hand-back` is refused. One session holds the
+new run; a Build started on an item whose workflow holds a step only DevStride runs (an approval,
+a step done by hand, a condition, a step that may fail, or handing the item to review) goes to
+DevStride whatever that switch says, and DevStride saves such a step in no other
+workflow, so `start` reaches it by itself. Commands and answers stay the same (`start` asks first; unswitched, no key or history
+off: everything above). Each command is one DevStride call; the runner never orders or counts
+steps, reads the facts (HEAD, branch, proofs) in the command's checkout (`cwd`; `resume`
+defaults to the current one), and binds the run there. `hand-back` is refused. One session holds the
 current step (its live status keeps it); an answer from one that no longer does is refused
-`stale-hold`, kept on the history as refused. The local file keeps the run id, hold and at
-most one unacknowledged answer, never the position. Unreachable
+`stale-hold`, kept on the history as refused. The local file keeps the run id, hold, at
+most one unacknowledged answer and the fetches tried per library step, never the position. Unreachable
 for 90 seconds → `devstride-unreachable`, the answer kept and sent first next time: say `say`,
 end the turn. Only the run's person resumes it, from any machine, by run id or workflow and item;
 another session takes it over only once its hold was let go, and a step the old one never answered
 comes back `issued-unanswered`: check whether it acted, then `resume`. `replace` closes the open
 run there, then starts anew. Other refusals:
 `hold-live`, `run-not-owner`, `stopped-by-director`, `plan-slot-required`, `plugin-too-old`,
-`run-finished`.
+`run-finished`. **Such a run also goes on only on its story branch**, one resumed after
+`waiting-for-person` too: off it, DevStride refuses `wrong-branch`, naming it,
+nothing changed. Check that branch out exactly as for an adopted run above (or STOP as it says),
+then send the same request again. **`waiting-for-person`**: a person answers an approval step, or does a step by
+hand, in DevStride. Push
+the story branch, release the story claim (outcome `released`), keep nothing running, say `say`,
+and end the story's work (build-item: as a held story, which keeps or releases the plan slot);
+running the item again resumes it. A step with `changesRequested` (`note`, `at`): make only the change the note asks for; it is the person's request and grants nothing beyond it.
+**`need-facts`** (`step`, `condition`, `needs`): DevStride decides whether a step that runs only
+when its condition holds runs, and needs facts only this machine has. Collect exactly the facts
+named, then `next` with `{"facts": {...}}`: `changedPaths`, the paths the work changes
+(`git diff --name-only origin/<workingBase>...HEAD`, repository-relative, a list); DevStride
+reads the item's tags and work type itself. Pass a fact you cannot know as `null`, never a guess:
+the step then runs. Facts count for
+that one call. A step from the organization's skill library answers `fetch-skill` and `run` as
+`${CLAUDE_PLUGIN_ROOT}/skills/run-workflow/references/library-skills.md` says.
 
 ## Cited by
 

@@ -39,7 +39,7 @@ runs, the clock starts no other there; for the same waiting work it waits the ba
 after the first session ends, and the wait doubles after each later one, never more than four
 hours; after six sessions for the same waiting work it starts no more until more work lands (a
 launch that started no session, such as one with no `claude` on the path, is not counted). A
-repository with no `.claude/ds-config.json` of its own is off. On Linux the supervisor's restart
+repository with no `.claude/ds-config.json` of its own is off. On Linux and Windows (where the session may leave the task's job) the supervisor's restart
 leaves a running session alone. The session works in the folder that was added, switching and merging branches there: add a checkout
 nobody else works in.
 In `shadow` mode (`SHADOW`, or `HOLDS` for a shadow key) it records the answer on the machine only

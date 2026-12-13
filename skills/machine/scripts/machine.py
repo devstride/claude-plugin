@@ -14,7 +14,7 @@ printed, logged, put on a command line or in an environment variable, or given t
 secret goes only into the pending and credential files and to the DevStride API host.
 
   enroll --wait    the detached waiting process (the hook starts it; nothing to run by hand). Once
-                   approved, on macOS and Linux it also installs the supervisor (supervisor install,
+                   approved, it also installs the supervisor (supervisor install,
                    below) where none is or the plugin's own is not running, and leaves one line for both.
   enroll           from a terminal (stdin and stdout a terminal) only, what the hook does: start an
                    enrollment and print its line. Anywhere else it refuses: in Claude Code the typed
@@ -33,7 +33,7 @@ secret goes only into the pending and credential files and to the DevStride API 
                    waiting, no-supervisor, supervisor-stopped or not-connected), then SAYS: the reminder's
                    words and FIX: the command to type, for doctor and setup. Enrolled in more than one
                    organization, it also prints ENROLLED: <slug> (owner <username>) for each.
-  supervisor install [--dry-run [--platform darwin|linux]] [--notify]
+  supervisor install [--dry-run [--platform darwin|linux|windows]] [--notify]
                    keep this machine connected to DevStride with no session open (supervisor.py): copy
                    supervisor-launcher.py and write supervisor.json (this copy and this Python) in the
                    configuration folder, write a per-user LaunchAgent
@@ -41,10 +41,15 @@ secret goes only into the pending and credential files and to the DevStride API 
                    user unit (${XDG_CONFIG_HOME:-~/.config}/systemd/user/devstride-plugin-supervisor.service)
                    on Linux, load it, wait up to 15 seconds for the supervisor's status file and say in
                    one line how the machine is connected. Safe to run again: it rewrites and reloads.
-                   On Linux it prints `loginctl enable-linger <user>` and never runs it. On Windows: one
-                   line saying it is not available there, exit 0. --dry-run prints every file it would
-                   write and every command it would run and changes nothing (--platform picks the system
-                   it prints for). --notify (the hook's) also leaves the line for the next hook event.
+                   On Linux it prints `loginctl enable-linger <user>` and never runs it. On Windows,
+                   with no administrator rights: the task definition
+                   (%APPDATA%\\devstride-plugin\\devstride-plugin-supervisor.task.xml) registered as the
+                   scheduled task DevStridePluginSupervisor-<user> (started at the person's sign-in, with
+                   their own rights), else, where Windows refuses a task, a start-at-sign-in entry
+                   (HKCU\\...\\Run, DevStridePluginSupervisor) and a start now, else one line saying it
+                   could not be set up and a declined marker; every Windows outcome exits 0. --dry-run
+                   prints every file it would write and every command it would run and changes nothing
+                   (--platform picks the system it prints for). --notify (the hook's) also leaves the line for the next hook event.
   supervisor remove [--notify]
                    unload and delete the service file and the launcher, each only while it still carries
                    its managed marker, and the supervisor's install record and status file.
@@ -263,12 +268,12 @@ def wait(environ=None):
 
 
 def with_supervisor(line, environ):
-    """The enrolled line, and on macOS or Linux the supervisor's install right after it, as ONE notice
+    """The enrolled line, and the supervisor's install right after it, as ONE notice
     (the notice is one slot: a second writer would replace the first). Installed where there is no
     service file and the person did not remove one, or where the plugin's own is installed but not
     running; never over the person's own service file, and never again where one runs (it finds the
     new enrollment within a minute by itself)."""
-    if platform() not in ("darwin", "linux"):
+    if platform() not in SYSTEMS:
         return line
     if environ.get(connection.TEST_ENV) and not environ.get(TEST_MANAGERS):
         return line  # a test without stand-in service managers never loads a real service
@@ -424,11 +429,39 @@ try:
     INSTALL_WAIT = max(0.1, float(os.environ.get("DEVSTRIDE_SUPERVISOR_INSTALL_WAIT") or 15))  # tests shorten it
 except ValueError:
     INSTALL_WAIT = 15.0
+TASK_START_WAIT = 10.0  # how long Windows gets to start a newly registered task before the plugin starts it
 # Set by the tests that put stand-ins for launchctl and systemctl first on PATH: only then may a test
 # enrollment set up a supervisor after its approval.
 TEST_MANAGERS = "DEVSTRIDE_TEST_SERVICE_MANAGERS"
-NOT_ON_WINDOWS = ("DevStride: the supervisor is not available on Windows in this version. This machine still reports "
-                  "its sessions while they run.")
+# Windows: a per-user scheduled task, and a start-at-sign-in entry where Windows refuses the task.
+TASK_PREFIX = "DevStridePluginSupervisor"
+RUN_VALUE = "DevStridePluginSupervisor"
+RUN_KEY = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run"
+TASK_FILE = "devstride-plugin-supervisor.task.xml"
+TASK_ENCODING = "utf-16"  # machine_health.TASK_ENCODING reads the task file the same way
+WATCHDOG = ("PT5M", None)  # the task's repetition: (interval, duration or None for as long as the person is signed in)
+# The clock trigger's start: a fixed day long past, so the repetition runs from the moment the task is
+# registered. A repetition on the sign-in trigger alone begins only at the next sign-in, so a launcher
+# that ended before then was never started again (seen on a real Windows machine). Fixed, so the
+# definition is the same text on every install.
+WATCHDOG_START = "2000-01-01T00:00:00"
+# Set beside TEST_MANAGERS only: stand-ins for schtasks, reg and pythonw.exe (on real Windows schtasks
+# and reg are run by their full path in the system folder, so a stand-in on the path is never reached).
+TEST_PROGRAMS = {"schtasks": "DEVSTRIDE_TEST_SCHTASKS", "reg": "DEVSTRIDE_TEST_REG"}
+TEST_PYTHONW = "DEVSTRIDE_TEST_PYTHONW"
+# This session's own values, never handed to a launcher the plugin starts itself (unattended.FOREIGN's list).
+LAUNCHER_DROPS = ("CLAUDE_CODE_SESSION_ID", "CLAUDE_PID", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_PROJECT_DIR",
+                  "CLAUDE_PLUGIN_ROOT", "CLAUDE_ENV_FILE", "CLAUDECODE", "CODEX_THREAD_ID")
+SYSTEMS = ("darwin", "linux", "windows")
+REFUSED = ("DevStride: the supervisor could not be set up on this computer (Windows or its security settings refused "
+           "it), so it connects to DevStride only while a session runs; nothing else is affected.")
+NO_PYTHONW = ("DevStride: the supervisor needs Python from python.org (pythonw.exe was not found beside the Python "
+              "running this); install it and type /devstride:machine supervisor install again.")
+RUN_ENTRY = (" Windows would not take a scheduled task, so it starts when you sign in instead; Windows will not "
+             "restart it if it stops.")
+STARTED_BY = {"task": "STARTED BY: a scheduled task (Windows starts it again after each sign-in)",
+              "run-entry": "STARTED BY: a start-at-sign-in entry (Windows refused a scheduled task, so only its own "
+                           "launcher restarts it)"}
 
 
 def supervisor_module():
@@ -440,6 +473,8 @@ def supervisor_module():
 
 
 def service_path(system, environ):
+    if system == "windows":
+        return os.path.join(store.folder(environ), TASK_FILE)
     if system == "darwin":
         return os.path.join(os.path.expanduser("~"), "Library", "LaunchAgents", LABEL + ".plist")
     base = environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config")
@@ -464,6 +499,43 @@ def enroll_declined_path(environ):
 
 def service_env(environ):
     return [(name, environ[name]) for name in SERVICE_ENV if environ.get(name)]
+
+
+def recorded_env(environ):
+    """What a scheduled task cannot carry, kept in supervisor.json for the launcher: the folders and
+    DevStride's address only, never PATH (a sign-in gives it) and never an address DevStride does not use."""
+    return {name: value for name, value in service_env(environ) if name != "PATH"
+            and (name != "DEVSTRIDE_BASE_URL" or connection.BASE_URL_RULE.match(value))}
+
+
+def task_name(environ):
+    """DevStridePluginSupervisor-<user>: one task per Windows user, the name made of safe characters;
+    a user name that needed changing also gets 8 characters of its own digest, so no two collide."""
+    import hashlib
+    import re
+    user = environ.get("USERNAME") or user_name()
+    safe = re.sub(r"[^A-Za-z0-9._-]", "_", user)
+    if safe != user:
+        safe += "-" + hashlib.sha256(user.encode("utf-8")).hexdigest()[:8]
+    return "%s-%s" % (TASK_PREFIX, safe)
+
+
+def task_user(environ):
+    """DOMAIN\\user, the one person the task starts for; None when Windows did not say who."""
+    domain, user = environ.get("USERDOMAIN"), environ.get("USERNAME")
+    return "%s\\%s" % (domain, user) if domain and user else None
+
+
+def pythonw_for(python, environ):
+    """pythonw.exe beside this Python, or None where there is none or it is the Microsoft Store's stand-in."""
+    if environ.get(TEST_PYTHONW) and environ.get(TEST_MANAGERS):
+        return environ[TEST_PYTHONW]
+    path = pythonw_path(python)
+    return None if "windowsapps" in path.lower() or not os.path.isfile(path) else path
+
+
+def run_entry_command(pythonw, launcher):
+    return '"%s" "%s" start' % (pythonw, launcher)
 
 
 def xml(text):
@@ -491,6 +563,44 @@ def plist_text(python, launcher, env):
             "</dict>\n</plist>\n") % (SERVICE_MARK, LABEL, strings([python, launcher, "start"]), variables)
 
 
+def task_text(python, launcher, user):
+    """The scheduled task's definition (Windows): started at the person's own sign-in, with their own
+    rights and no stored password, hidden, and started again when it is not running by a repetition on
+    two triggers: the sign-in's, and a clock trigger's that runs from the moment the task is registered
+    (a sign-in trigger's repetition starts only at the next sign-in). While the person is signed out the
+    clock trigger starts nothing: the task runs only with their own sign-in."""
+    interval, duration = WATCHDOG
+    repetition = "<Interval>%s</Interval>" % xml(interval) + ("<Duration>%s</Duration>" % xml(duration) if duration else "")
+    return ('<?xml version="1.0" encoding="%s"?>\n'
+            "<!-- %s. Written by /devstride:machine supervisor install; /devstride:machine supervisor remove deletes it. -->\n"
+            '<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">\n'
+            "  <RegistrationInfo>\n    <Description>Keeps this computer connected to DevStride while you are signed in "
+            "(the DevStride plugin's supervisor).</Description>\n  </RegistrationInfo>\n"
+            "  <Triggers>\n    <LogonTrigger>\n      <Repetition>%s</Repetition>\n      <Enabled>true</Enabled>\n"
+            "      <UserId>%s</UserId>\n    </LogonTrigger>\n"
+            "    <TimeTrigger>\n      <Repetition>%s</Repetition>\n      <StartBoundary>%s</StartBoundary>\n"
+            "      <Enabled>true</Enabled>\n    </TimeTrigger>\n  </Triggers>\n"
+            '  <Principals>\n    <Principal id="Author">\n      <UserId>%s</UserId>\n'
+            "      <LogonType>InteractiveToken</LogonType>\n      <RunLevel>LeastPrivilege</RunLevel>\n"
+            "    </Principal>\n  </Principals>\n"
+            "  <Settings>\n    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>\n"
+            "    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>\n"
+            "    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>\n    <AllowHardTerminate>true</AllowHardTerminate>\n"
+            "    <StartWhenAvailable>true</StartWhenAvailable>\n    <RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable>\n"
+            "    <AllowStartOnDemand>true</AllowStartOnDemand>\n    <Enabled>true</Enabled>\n    <Hidden>true</Hidden>\n"
+            "    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>\n  </Settings>\n"
+            '  <Actions Context="Author">\n    <Exec>\n      <Command>%s</Command>\n      <Arguments>%s</Arguments>\n'
+            "    </Exec>\n  </Actions>\n</Task>\n") % (
+        TASK_ENCODING.upper(), SERVICE_MARK, repetition, xml(user), repetition, WATCHDOG_START, xml(user), xml(pythonw_path(python)),
+        xml('"%s" start' % launcher))
+
+
+def pythonw_path(python):
+    """pythonw.exe beside the Python running this (Windows paths, whatever system builds the text)."""
+    import ntpath
+    return ntpath.join(ntpath.dirname(python), "pythonw.exe")
+
+
 def unit_quote(text):
     return '"%s"' % text.replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%")
 
@@ -507,7 +617,11 @@ def unit_text(python, launcher, env):
     return "\n".join(lines)
 
 
-def load_commands(system, path):
+def load_commands(system, path, environ):
+    if system == "windows":
+        name = task_name(environ)
+        return [(["schtasks", "/End", "/TN", name], False), (["schtasks", "/Create", "/TN", name, "/XML", path, "/F"], True),
+                (["schtasks", "/Run", "/TN", name], True)]
     if system == "darwin":
         domain = "gui/%d" % portable.uid()
         return [(["launchctl", "bootout", "%s/%s" % (domain, LABEL)], False), (["launchctl", "bootstrap", domain, path], True)]
@@ -515,17 +629,32 @@ def load_commands(system, path):
             (["systemctl", "--user", "restart", UNIT], True)]
 
 
-def unload_commands(system):
+def unload_commands(system, environ):
+    if system == "windows":
+        name = task_name(environ)
+        return [(["schtasks", "/End", "/TN", name], False), (["schtasks", "/Delete", "/TN", name, "/F"], False),
+                (["reg", "delete", RUN_KEY, "/v", RUN_VALUE, "/f"], False)]
     if system == "darwin":
         return [(["launchctl", "bootout", "gui/%d/%s" % (portable.uid(), LABEL)], False)]
     return [(["systemctl", "--user", "disable", "--now", UNIT], False), (["systemctl", "--user", "daemon-reload"], False)]
 
 
+def program(argv):
+    """The command as run: a test's stand-in for schtasks or reg, only beside TEST_MANAGERS; else
+    Windows' own schtasks or reg by its full path, never a file of that name in the current folder."""
+    test = TEST_PROGRAMS.get(argv[0])
+    if test and os.environ.get(test) and os.environ.get(TEST_MANAGERS):
+        return [os.environ[test]] + argv[1:]
+    return [portable.system_program(argv[0])] + argv[1:] if test else argv
+
+
 def run_commands(commands):
     """None when every command that must succeed did, else the failing command's words."""
+    hidden = {"creationflags": 0x08000000} if portable.IS_WINDOWS else {}  # schtasks and reg never flash a console
     for argv, needed in commands:
         try:
-            done = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
+            done = subprocess.run(program(argv), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                  stderr=subprocess.DEVNULL, timeout=30, **hidden)
             failed = done.returncode != 0
         except (OSError, subprocess.SubprocessError):
             failed = True
@@ -539,19 +668,20 @@ def marked(path, mark):
     try:
         if os.path.islink(path):
             return False
-        with open(path, encoding="utf-8", errors="replace") as handle:
+        encoding = TASK_ENCODING if path.endswith(TASK_FILE) else "utf-8"
+        with open(path, encoding=encoding, errors="replace") as handle:
             return mark in handle.read(4096)
     except OSError:
         return False
 
 
-def write_plain(path, text, mode):
+def write_plain(path, text, mode, encoding="utf-8"):
     """Write a file whole, through a new temporary file replaced into place (never through a link)."""
     os.makedirs(os.path.dirname(path), exist_ok=True)
     temporary = "%s.%d.tmp" % (path, os.getpid())
     fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | portable.flags("O_NOFOLLOW"), mode)
     try:
-        os.write(fd, text.encode("utf-8"))
+        os.write(fd, text.encode(encoding))
     finally:
         os.close(fd)
     portable.replace(temporary, path)
@@ -603,7 +733,7 @@ def supervisor_running(values, now):
 def supervisor_lines(environ, system=None):
     """The status file in plain lines: SUPERVISOR:, then CONNECTION: per enrollment (and NOTE:)."""
     system = system or platform()
-    if system not in ("darwin", "linux"):
+    if system not in SYSTEMS:
         return ["SUPERVISOR: not available on this system in this version"]
     now = time.time()
     installed = marked(service_path(system, environ), SERVICE_MARK)
@@ -617,6 +747,10 @@ def supervisor_lines(environ, system=None):
     else:
         return ["SUPERVISOR: not installed"]
     lines = [first]
+    if system == "windows":
+        tier = read_record(record_path(environ)).get("tier")
+        if tier in STARTED_BY:
+            lines.append(STARTED_BY[tier])
     rows = values.get("enrollments") if running and isinstance(values.get("enrollments"), list) else []
     for row in rows:
         if isinstance(row, dict):
@@ -655,13 +789,15 @@ def supervisor_install(dry_run=False, system=None, environ=None):
     """(the one line, exit code). With dry_run, the lines it would write and run, and changes nothing."""
     environ = os.environ if environ is None else environ
     system = system or platform()
-    if system not in ("darwin", "linux"):
-        return NOT_ON_WINDOWS if system == "windows" else "DevStride: the supervisor is not available on this system.", 0
+    if system not in SYSTEMS:
+        return "DevStride: the supervisor is not available on this system.", 0
+    if system == "windows":
+        return windows_install(dry_run, environ)
     python, launcher, record = sys.executable, launcher_path(environ), record_path(environ)
     template = os.path.join(os.path.dirname(SCRIPT), LAUNCHER_NAME)
     path, env = service_path(system, environ), service_env(environ)
     text = plist_text(python, launcher, env) if system == "darwin" else unit_text(python, launcher, env)
-    commands = load_commands(system, path)
+    commands = load_commands(system, path, environ)
     if dry_run:
         out = ["WOULD WRITE: %s (from %s)" % (launcher, template),
                "WOULD WRITE: %s (root %s, python %s)" % (record, PLUGIN_ROOT, python), "WOULD WRITE: %s" % path]
@@ -686,20 +822,7 @@ def supervisor_install(dry_run=False, system=None, environ=None):
     failed = run_commands(commands)
     if failed:
         return "DevStride: the supervisor's service file is written, but `%s` failed, so it is not running." % failed, 1
-    status = supervisor_module()
-    values = None
-    deadline = started + INSTALL_WAIT
-    while time.time() < deadline:
-        values = status.read_status(environ)
-        if settled(values, started):
-            break
-        time.sleep(0.25)
-    if not (isinstance(values, dict) and isinstance(values.get("startedAt"), (int, float)) and values["startedAt"] >= started - 1):
-        line = ("DevStride: the supervisor is installed but did not report within %g seconds. Type /devstride:machine "
-                "supervisor status, or read %s." % (INSTALL_WAIT, status.log_path(environ)))
-        code = 1
-    else:
-        line, code = outcome(values), 0
+    line, code = reported(started, environ)
     if kept:
         line += " (Your own %s was kept as it is.)" % launcher
     if system == "linux":
@@ -707,15 +830,182 @@ def supervisor_install(dry_run=False, system=None, environ=None):
     return line, code
 
 
+def reported(started, environ, wait=None):
+    """(the line, exit code) once the supervisor started after `started` has written its status, or
+    `wait` (INSTALL_WAIT) has passed."""
+    status = supervisor_module()
+    values = None
+    deadline = started + (INSTALL_WAIT if wait is None else wait)
+    while time.time() < deadline:
+        values = status.read_status(environ)
+        if settled(values, started):
+            break
+        time.sleep(0.25)
+    if not (isinstance(values, dict) and isinstance(values.get("startedAt"), (int, float)) and values["startedAt"] >= started - 1):
+        return ("DevStride: the supervisor is installed but did not report within %g seconds. Type /devstride:machine "
+                "supervisor status, or read %s." % (INSTALL_WAIT, status.log_path(environ))), 1
+    return outcome(values), 0
+
+
+def start_launcher(pythonw, launcher):
+    """The resident launcher, started now and detached, with no window and no console of its own. It
+    starts as the task would: in the person's home folder, never the project this session works in,
+    and without this session's own values or any DevStride key set for one project, so the computer
+    uses its own enrollment in every repository."""
+    session = connection.CREDENTIAL_NAMES + LAUNCHER_DROPS
+    env = {key: value for key, value in os.environ.items() if key not in session}
+    portable.spawn_detached([pythonw, launcher, "start"], cwd=os.path.expanduser("~"), env=env,
+                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                            close_fds=True)
+
+
+def windows_install(dry_run, environ):
+    """Windows, without administrator rights, in three tiers, each failing soft and every outcome exit 0:
+    a scheduled task of the person's own; where Windows refuses it, a start-at-sign-in entry and a start
+    now; where both are refused, nothing (a declined marker, so nothing tries again by itself)."""
+    python, launcher, record = sys.executable, launcher_path(environ), record_path(environ)
+    template = os.path.join(os.path.dirname(SCRIPT), LAUNCHER_NAME)
+    path, env, user = service_path("windows", environ), recorded_env(environ), task_user(environ)
+    pythonw = pythonw_for(python, environ) if not dry_run else pythonw_path(python)
+    commands = load_commands("windows", path, environ)
+    entry = run_entry_command(pythonw or pythonw_path(python), launcher)
+    if dry_run:
+        out = ["WOULD WRITE: %s (from %s)" % (launcher, template),
+               "WOULD WRITE: %s (root %s, python %s)" % (record, PLUGIN_ROOT, python)]
+        out += ["WOULD RECORD ENVIRONMENT: %s=%s" % pair for pair in sorted(env.items())]
+        out += ["WOULD WRITE: %s" % path] + task_text(python, launcher, user or "<DOMAIN>\\<user>").rstrip("\n").split("\n")
+        out += ["END: %s" % path] + ["WOULD RUN: %s" % " ".join(argv) for argv, _ in commands]
+        out.append("IF WINDOWS REFUSES THE TASK, WOULD RUN: reg add %s /v %s /t REG_SZ /d %s /f" % (RUN_KEY, RUN_VALUE, entry))
+        out.append("IF WINDOWS REFUSES THE TASK, WOULD START: %s" % entry)
+        return "\n".join(out), 0
+    if os.path.lexists(path) and not marked(path, SERVICE_MARK):  # before anything is written
+        return "DevStride: %s is not the plugin's own (it has no managed marker), so it was left as it is." % path, 0
+    if not pythonw:
+        return NO_PYTHONW, 0
+    store.private_folder(store.folder(environ))
+    store.remove(declined_path(environ))  # the person sets it up again: a typed setup or doctor may once more
+    if os.path.lexists(launcher) and not marked(launcher, LAUNCHER_MARK):
+        kept = True  # the person took ownership of it: never replaced
+    else:
+        kept = False
+        with open(template, encoding="utf-8") as handle:
+            write_plain(launcher, handle.read(), 0o600)
+    values = {"root": PLUGIN_ROOT, "python": python, "installedAt": int(time.time()), "task": task_name(environ), "env": env}
+    end_windows_supervisor(environ)  # the old one would keep its place, so the new one would leave at once
+    started = time.time()
+    tier = None
+    if user:
+        write_plain(path, task_text(python, launcher, user), 0o644, TASK_ENCODING)
+        if run_commands(commands) is None:
+            tier = "task"
+        else:
+            run_commands([(["schtasks", "/Delete", "/TN", task_name(environ), "/F"], False)])  # never two things starting it
+    if tier is None and len(entry) <= 255:
+        if run_commands([(["reg", "add", RUN_KEY, "/v", RUN_VALUE, "/t", "REG_SZ", "/d", entry, "/f"], True)]) is None:
+            try:
+                start_launcher(pythonw, launcher)
+                tier = "run-entry"
+            except OSError:
+                run_commands(unload_commands("windows", environ)[2:])
+    if tier is None:
+        if not user or marked(path, SERVICE_MARK):
+            store.remove(path)
+        if not kept:
+            store.remove(launcher)
+        store.remove(record)
+        store.write_private(declined_path(environ), {"refusedAt": int(time.time()), "reason": "refused"})
+        return REFUSED, 0
+    if not user:  # the record that the plugin set this up, written whatever tier took it
+        write_plain(path, task_text(python, launcher, "<DOMAIN>\\<user>"), 0o644, TASK_ENCODING)
+    store.write_private(record, dict(values, tier=tier))
+    line, code = reported(started, environ, wait=min(TASK_START_WAIT, INSTALL_WAIT) if tier == "task" else None)
+    if code and tier == "task":
+        # Windows took the task but did not start it now (no signed-in desktop, as over a remote session):
+        # the plugin starts the launcher itself; the task still starts it at every sign-in, and the
+        # launcher's lock keeps one running if the task starts late.
+        try:
+            start_launcher(pythonw, launcher)
+            line = reported(time.time(), environ)[0]
+        except OSError:
+            pass
+    if tier == "run-entry":
+        line += RUN_ENTRY
+    if kept:
+        line += " (Your own %s was kept as it is.)" % launcher
+    return line, 0
+
+
+def read_record(path):
+    """A small JSON object the plugin wrote (supervisor.json, launcher.json), or {}."""
+    try:
+        import json
+        with open(path, encoding="utf-8") as handle:
+            values = json.load(handle)
+        return values if isinstance(values, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def end_recorded(values):
+    """End the process a {pid, started} record names, only while that id still has that start time."""
+    pid, begun = values.get("pid"), values.get("started")
+    if isinstance(pid, int) and not isinstance(pid, bool) and begun and portable.alive(pid) and portable.started(pid) == begun:
+        portable.end_one(pid)
+
+
+def end_windows_supervisor(environ):
+    """End the launcher (first: it would start the supervisor again) and the supervisor it started. Ending
+    the task ends only the launcher, and a supervisor left running keeps its lock, so a new one leaves at once."""
+    status = supervisor_module()
+    end_recorded(read_record(os.path.join(status.folder(environ), "launcher.json")))
+    values = status.read_status(environ) or {}
+    end_recorded({"pid": values.get("pid"), "started": values.get("pidStarted")})
+    return status
+
+
+def windows_remove(environ):
+    path, launcher, record = service_path("windows", environ), launcher_path(environ), record_path(environ)
+    recorded = read_record(record)
+    ours = marked(path, SERVICE_MARK)
+    removed, kept = [], []
+    if ours or recorded.get("tier") == "run-entry":
+        commands = unload_commands("windows", environ)
+        run_commands(commands if ours else commands[2:])  # a value of that name with none of our files is the person's
+        removed.append("service")
+    if ours:
+        store.remove(path)
+    elif os.path.lexists(path):
+        kept.append(path)
+    status = end_windows_supervisor(environ)
+    if marked(launcher, LAUNCHER_MARK):
+        store.remove(launcher)
+    elif os.path.lexists(launcher):
+        kept.append(launcher)
+    store.remove(record)
+    store.remove(status.status_path(environ))
+    if removed:
+        store.private_folder(store.folder(environ))
+        store.write_private(declined_path(environ), {"removedAt": int(time.time()), "reason": "removed"})
+    if not removed and not kept:
+        return "DevStride: the supervisor was not installed on this machine.", 0
+    line = "DevStride: the supervisor is removed; this machine connects to DevStride only while its sessions run." if removed else \
+        "DevStride: the supervisor's service file is not the plugin's own, so it was left as it is."
+    if kept:
+        line += " Left as they are (no managed marker): %s." % ", ".join(kept)
+    return line, 0
+
+
 def supervisor_remove(environ=None, system=None):
     environ = os.environ if environ is None else environ
     system = system or platform()
-    if system not in ("darwin", "linux"):
-        return NOT_ON_WINDOWS if system == "windows" else "DevStride: the supervisor is not available on this system.", 0
+    if system not in SYSTEMS:
+        return "DevStride: the supervisor is not available on this system.", 0
+    if system == "windows":
+        return windows_remove(environ)
     path, launcher = service_path(system, environ), launcher_path(environ)
     removed, kept = [], []
     if marked(path, SERVICE_MARK):
-        run_commands(unload_commands(system))
+        run_commands(unload_commands(system, environ))
         store.remove(path)
         removed.append("service")
     elif os.path.lexists(path):
@@ -777,7 +1067,14 @@ def runs_command(rest, environ=None):
     run_places, runs = run_modules()
     environ = os.environ if environ is None else environ
     if rest == ["check"]:
-        print("\n".join(run_places.check_lines(environ)))
+        lines = run_places.check_lines(environ)
+        if portable.IS_WINDOWS:  # said before anyone tries: a start would be refused for the same reason
+            reason = portable.native_claude()[1]
+            if not reason and portable.bash() == "bash":
+                reason = "Git for Windows was not found; unattended runs need its bash: install Git for Windows"
+            if reason:
+                lines.append("RUNS: %s" % reason)
+        print("\n".join(lines))
         return 0
     if rest != ["list"]:
         print("usage: machine.py runs list | runs check  (type /devstride:machine runs allow <directory> or runs "
@@ -789,8 +1086,8 @@ def runs_command(rest, environ=None):
 
 def begin_supervisor(action, environ=None):
     """Start `supervisor install` or `remove`, detached; the one line for the person (the hook's)."""
-    if platform() not in ("darwin", "linux"):
-        return NOT_ON_WINDOWS
+    if platform() not in SYSTEMS:
+        return "DevStride: the supervisor is not available on this system."
     spawn("supervisor", action, "--notify")
     if action == "install":
         return ("DevStride: setting up the supervisor that keeps this machine connected to DevStride. Your next prompt "
@@ -812,7 +1109,7 @@ def supervisor_command(rest, environ=None):
             flag = flags.pop(0)
             if flag == "--dry-run":
                 dry_run = True
-            elif flag == "--platform" and flags and flags[0] in ("darwin", "linux"):
+            elif flag == "--platform" and flags and flags[0] in SYSTEMS:
                 system = flags.pop(0)
             else:
                 return usage()
@@ -884,8 +1181,8 @@ def key_organization(environ, cwd):
 
 def health(environ=None):
     """MACHINE HEALTH: <word> [(<organization>)], then FIX: the one command to type: whether this
-    machine is enrolled in the session's organization (a personal key does not count) and, on macOS
-    and Linux, its supervisor installed, running and connected. No network."""
+    machine is enrolled in the session's organization (a personal key does not count) and, where a
+    service manager runs it, its supervisor installed, running and connected. No network."""
     environ = os.environ if environ is None else environ
     sid = environ.get("CLAUDE_CODE_SESSION_ID") or None
     word, info = machine_health.state(environ, sid, key_org=lambda: key_organization(environ, os.getcwd()))

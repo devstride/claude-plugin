@@ -17,7 +17,7 @@ status` (no network, never a value) and report its lines: `MACHINE:`, then `ENRO
 - **This machine: enrolled, and kept connected.** Run `python3 "${CLAUDE_PLUGIN_ROOT}/skills/machine/scripts/machine.py"
   health` (no network; the rule behind the hook's reminder at every prompt) and `… supervisor status`.
   `MACHINE HEALTH: ok` → PASS, with each `CONNECTION:` state. Any other word → WARN, never PASS,
-  even beside a READY key: its `SAYS:` line, Fix: its `FIX:` line. Windows, and Linux with no systemd user manager, have no supervisor: its half is N/A. Any
+  even beside a READY key: its `SAYS:` line, Fix: its `FIX:` line. Linux with no systemd user manager has no supervisor, nor Windows that refused it (`ok` beside `SUPERVISOR: not installed`): its half is N/A. Any
   `PRESENCE: OFF (…)` but `no-key` → N/A: reporting is off. When this prompt's hook line says it started the supervisor's
   install, say "supervisor install started; the next prompt shows how it went"; when it started or
   found an enrollment, "enrollment started" (or "waiting"): "approve it in your browser", with its

@@ -30,8 +30,8 @@ session a presence report, whatever it is doing, through one of two reporters
     whatever asked for it.
 
   The machine reminder (remind_machine), at every UserPromptSubmit a person typed: while this machine
-    is not enrolled in the session's organization (a personal key does not count) or, on macOS and
-    Linux, its supervisor is not installed, not running or not connected
+    is not enrolled in the session's organization (a personal key does not count) or its supervisor
+    is not installed, not running or not connected
     (skills/build-item/scripts/machine_health.py: local files only, no network), one `systemMessage`
     line naming the one command to type, and `additionalContext` telling the model not to run it.
     Silent with reporting switched off, in a session nobody is at, at a prompt nobody typed (the
@@ -600,7 +600,7 @@ def enrolled_here(sid):
 def look_after_machine(event, payload, sid):
     """A person's typed /devstride:setup or /devstride:doctor: on a machine not enrolled in the session's
     organization it starts the enrollment, exactly as a typed /devstride:machine enroll would (or says
-    the one already waiting); on an enrolled macOS or Linux machine whose supervisor is missing, stopped or not checking in it starts the
+    the one already waiting); on an enrolled machine whose supervisor is missing, stopped or not checking in it starts the
     supervisor's install. Never in a session nobody is at, and never the prompt's own work: the skill
     runs as typed, and an approval left past its 10 minutes is started again only at the next typed one."""
     prompt = payload.get("prompt")
@@ -627,7 +627,7 @@ def look_after_machine(event, payload, sid):
             line = waiting_line(machine, pending)
             say(system=line, context=ENROLL_WAITING % line)
             return
-        if machine.platform() not in ("darwin", "linux"):
+        if machine.platform() not in ("darwin", "linux", "windows"):
             return
         word, info = machine.machine_health.state(os.environ, sid)  # the enrollment enrolled_here judged
         # Installed where there is none (unless the person removed it: that leaves a declined note), and
@@ -664,7 +664,7 @@ def key_organization(top, place):
 
 def remind_machine(event, payload, sid, top, place):
     """At every prompt a person types: while this machine is not enrolled in the session's organization
-    (a personal key does not count), or on macOS and Linux its supervisor is not installed, not running
+    (a personal key does not count), or its supervisor is not installed, not running
     or not connected, one line naming the one command to type (machine_health.py; its own files only,
     no network). Not silenced by the person's own unenroll or supervisor remove; silent with reporting
     off, in a session nobody is at, at a prompt nobody typed, and where another line of this hook

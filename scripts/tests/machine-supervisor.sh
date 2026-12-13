@@ -326,8 +326,15 @@ assert L.choose(env) == installed, "the copy recorded at install is followed tho
 os.chmod(sessions, 0o777)
 assert L.choose(env) == installed, "a sessions folder others may write to is not read"
 os.chmod(sessions, 0o700)
+spec = importlib.util.spec_from_file_location("sup_moved", os.path.join(root, "skills", "machine", "scripts", "supervisor.py"))
+S = importlib.util.module_from_spec(spec); spec.loader.exec_module(S)
+me = S.Supervisor.__new__(S.Supervisor); me.environ = env
+S.PLUGIN_ROOT = installed
+assert me.moved() is False, "the copy the launcher chooses is not a move"
+S.HERE = os.path.join(base, "removed", "skills", "machine", "scripts")
+assert me.moved() is True, "a supervisor whose own copy was removed leaves, so the launcher starts the copy it chooses"
 PY
-)"; then ok "(21) the launcher picks the newest trusted record's installed copy (or the one recorded at install), ignores a working copy, a link, a file others may write and a copy with no supervisor, falls back to the installed copy, and waits with a log line when there is none"
+)"; then ok "(21) the launcher picks the newest trusted record's installed copy (or the one recorded at install), ignores a working copy, a link, a file others may write and a copy with no supervisor, falls back to the installed copy, and waits with a log line when there is none; a supervisor whose own copy was removed leaves"
 else bad "(21) $OUT"; fi
 
 # (22) install --dry-run prints the LaunchAgent and the unit file exactly (the installer's search path
@@ -414,16 +421,80 @@ if command -v plutil >/dev/null 2>&1; then
   if plutil -lint "$WORK/s.plist" >/dev/null; then ok "(22b) the LaunchAgent is a valid property list"; else bad "(22b) $(plutil -lint "$WORK/s.plist")"; fi
 fi
 
-# (23) Windows: install says it is not available, exits 0; the hook's typed line and the remove guard
+# (22c) Windows: install --dry-run prints the task definition exactly, every command, the fallback
+# entry and its start, writes nothing, and the definition is well-formed XML
+PYW="$(dirname "$PY")\\pythonw.exe"
+TN="DevStridePluginSupervisor-pat_1-$(python3 -c 'import hashlib; print(hashlib.sha256(b"pat 1").hexdigest()[:8])')"
+EXPECT_WIN="WOULD WRITE: $L_PATH (from $SCRIPTS/supervisor-launcher.py)
+WOULD WRITE: $CONF/supervisor.json (root $ROOT, python $PY)
+WOULD RECORD ENVIRONMENT: CLAUDE_CONFIG_DIR=$CLAUDE_CONFIG_DIR
+WOULD RECORD ENVIRONMENT: XDG_CACHE_HOME=$XDG_CACHE_HOME
+WOULD RECORD ENVIRONMENT: XDG_CONFIG_HOME=$XDG_CONFIG_HOME
+WOULD WRITE: $CONF/devstride-plugin-supervisor.task.xml
+<?xml version=\"1.0\" encoding=\"UTF-16\"?>
+<!-- devstride-plugin supervisor: managed. Written by /devstride:machine supervisor install; /devstride:machine supervisor remove deletes it. -->
+<Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">
+  <RegistrationInfo>
+    <Description>Keeps this computer connected to DevStride while you are signed in (the DevStride plugin's supervisor).</Description>
+  </RegistrationInfo>
+  <Triggers>
+    <LogonTrigger>
+      <Repetition><Interval>PT5M</Interval></Repetition>
+      <Enabled>true</Enabled>
+      <UserId>HOST\\pat 1</UserId>
+    </LogonTrigger>
+    <TimeTrigger>
+      <Repetition><Interval>PT5M</Interval></Repetition>
+      <StartBoundary>2000-01-01T00:00:00</StartBoundary>
+      <Enabled>true</Enabled>
+    </TimeTrigger>
+  </Triggers>
+  <Principals>
+    <Principal id=\"Author\">
+      <UserId>HOST\\pat 1</UserId>
+      <LogonType>InteractiveToken</LogonType>
+      <RunLevel>LeastPrivilege</RunLevel>
+    </Principal>
+  </Principals>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <AllowHardTerminate>true</AllowHardTerminate>
+    <StartWhenAvailable>true</StartWhenAvailable>
+    <RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable>
+    <AllowStartOnDemand>true</AllowStartOnDemand>
+    <Enabled>true</Enabled>
+    <Hidden>true</Hidden>
+    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
+  </Settings>
+  <Actions Context=\"Author\">
+    <Exec>
+      <Command>$PYW</Command>
+      <Arguments>&quot;$L_PATH&quot; start</Arguments>
+    </Exec>
+  </Actions>
+</Task>
+END: $CONF/devstride-plugin-supervisor.task.xml
+WOULD RUN: schtasks /End /TN $TN
+WOULD RUN: schtasks /Create /TN $TN /XML $CONF/devstride-plugin-supervisor.task.xml /F
+WOULD RUN: schtasks /Run /TN $TN
+IF WINDOWS REFUSES THE TASK, WOULD RUN: reg add HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run /v DevStridePluginSupervisor /t REG_SZ /d \"$PYW\" \"$L_PATH\" start /f
+IF WINDOWS REFUSES THE TASK, WOULD START: \"$PYW\" \"$L_PATH\" start"
+D3="$(USERDOMAIN=HOST USERNAME='pat 1' python3 "$MACHINE" supervisor install --dry-run --platform windows 2>&1)"; R3=$?
+if [ "$R3" = 0 ] && [ "$D3" = "$EXPECT_WIN" ] && [ ! -e "$CONF/devstride-plugin-supervisor.task.xml" ] && [ ! -e "$L_PATH" ] \
+   && printf '%s\n' "$D3" | sed -n '/^<?xml/,/^<\/Task>/p' | sed 's/encoding="UTF-16"/encoding="UTF-8"/' | python3 -c 'import sys, xml.dom.minidom as m; m.parseString(sys.stdin.buffer.read())'; then
+  ok "(22c) on Windows install --dry-run prints the task definition exactly (well-formed), its three commands and the fallback, and writes nothing"
+else bad "(22c) rc=$R3"; diff <(printf '%s\n' "$EXPECT_WIN") <(printf '%s\n' "$D3") | head -12; fi
+
+# (23) Windows is a supported system: no "not available" line; the hook's typed line and the remove guard
 if OUT="$(python3 - "$MACHINE" "$ROOT/hooks/presence.py" "$WORK" <<'PY' 2>&1
 import importlib.util, os, sys
 def load(name, path):
     spec = importlib.util.spec_from_file_location(name, path); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); return m
 machine = load("machine_t", sys.argv[1])
-line, code = machine.supervisor_install(system="windows")
-assert code == 0 and line.startswith("DevStride: the supervisor is not available on Windows in this version"), line
-machine.platform = lambda: "windows"
-assert machine.begin_supervisor("install") == machine.NOT_ON_WINDOWS
+assert not hasattr(machine, "NOT_ON_WINDOWS") and "windows" in machine.SYSTEMS
+assert machine.supervisor_install(system="plan9") == ("DevStride: the supervisor is not available on this system.", 0)
 # remove touches nothing that lacks the managed marker
 os.environ["HOME"] = os.path.join(sys.argv[3], "rm-home")
 unit = machine.service_path("linux", os.environ)
@@ -441,7 +512,7 @@ for typed in ("/devstride:machine supervisor status", "please /devstride:machine
               "/devstride:machine supervisor"):
     assert not rule.match(typed), typed
 PY
-)"; then ok "(23) on Windows install says it is not available and exits 0; remove never deletes a file without the managed marker; the hook starts only a whole typed supervisor install or remove"
+)"; then ok "(23) Windows is supported and another system is told it is not; remove never deletes a file without the managed marker; the hook starts only a whole typed supervisor install or remove"
 else bad "(23) $OUT"; fi
 
 # (24) the hook, in a session nobody is at, starts nothing and says so

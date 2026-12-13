@@ -189,6 +189,7 @@ REASONS = {
 }
 # Claude Code's words when a session to resume does not exist on this machine.
 NOT_FOUND = re.compile(r"no conversation found", re.I)
+WAITING_IN_DEVSTRIDE = "Waiting for a person to answer in DevStride"
 NEVER_OPENED = "The session ended without its run reaching an end or a person"
 # The most of the session's last message handed back as its question: past the tracker's 1,000, so the
 # runner can tell a message it had to cut.
@@ -400,9 +401,9 @@ def builtin_definition(workflow_id):
 
 
 def find_claude():
-    program = helper("portable").which("claude")
+    program, reason = helper("portable").native_claude()
     if not program:
-        raise Refusal("no-claude", "Claude Code (claude) is not on the search path")
+        raise Refusal("no-claude", reason)
     try:
         out = subprocess.run([program, "--version"], capture_output=True, text=True, timeout=60)
         found = version_of(out.stdout)
@@ -920,6 +921,12 @@ def after_end(sid, item, reason, env, cwd, last_text="", asks=False):
         whole = runner("status", {"item": item, "session": sid}, env, cwd) or {}
         if whole.get("state") == "finished":
             return "finished", whole.get("runId"), None, None, None
+        if whole.get("state") == "waiting":
+            # A run DevStride holds for a person to answer an approval or do a step by hand: its result
+            # says a person acts next, read from this status (no saved state of it is on this machine).
+            seen = {"run": whole.get("runId"), "runState": "waiting", "stopKind": None, "openStep": None,
+                    "lastCompletedStep": None}
+            return "waiting", whole.get("runId"), None, WAITING_IN_DEVSTRIDE, seen
         return "failed", whole.get("runId"), None, reason or NEVER_OPENED, None
     run_id, step = mine["runId"], (mine.get("position") or {}).get("stepId")
     stopped = mine.get("stopped") or {}
@@ -929,10 +936,11 @@ def after_end(sid, item, reason, env, cwd, last_text="", asks=False):
             "openStep": {"id": step, "attempt": None} if step else None, "lastCompletedStep": None}
     if run_id in handed:
         return "waiting", run_id, step, handed[run_id], dict(seen, handedBack=True)
-    if mine.get("state") == "parked":
-        return "waiting", run_id, step, "Waiting at an approval gate", seen
     if mine.get("state") == "stopped" and stopped.get("kind") == "needs-person":
         return "waiting", run_id, step, stopped.get("reason") or reason, seen
+    if mine.get("state") == "waiting":
+        # DevStride waits for a person to answer an approval or do a step by hand.
+        return "waiting", run_id, step, WAITING_IN_DEVSTRIDE, seen
     return "failed", run_id, step, stopped.get("reason") or reason or NEVER_OPENED, seen
 
 
@@ -1292,7 +1300,9 @@ def read_controls(live, steer=None, controls=None):
                 # and neither ever holds up a permission answer, which the watcher takes from its queue.
                 threading.Thread(target=act, args=(control,), daemon=True).start()
         if live["session"]:
-            os.kill(os.getpid(), signal.SIGTERM)
+            # Raised, never sent: on Windows os.kill with SIGTERM ends this process at once, so no
+            # handler would run, no result be written and the session be left running.
+            signal.raise_signal(signal.SIGTERM)
     threading.Thread(target=read, daemon=True).start()
 
 

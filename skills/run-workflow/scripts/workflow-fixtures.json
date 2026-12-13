@@ -1,5 +1,5 @@
 {
- "_readme": "Canonical cases for skills/run-workflow/scripts/workflow.py, run by scripts/tests/workflow-runner.sh. definitions: the Build definition the tests drive, and a one-step variant. context and outputs: the start context and one passing answer per contract ({head}, {tree} and {patchId} are filled from the test's repository). catalogs: standIn is added to a copy of the real catalog (contracts are added, satisfiedBy is set); faults and sound are edited copies and the fault code each must, or must not, raise. validation: each case edits a definition (set a step's or a top-level field, drop a field, remove, move or add a step, repeat a list's first item until the list holds count items, each copy's id suffixed -2, -3 and so on, or replace it whole) and names the refusal code start must give, or ok (rehearsal true: the start says it is a rehearsal, which a gate or a checkpoint needs while it is not switched on); root says which plugin copy runs it (fixture: every step skill present; real: the plugin as released; standIn: the fixture copy with the standIn catalog); git says whether the working directory is a repository. verdicts: an answer, its contract and what its first line parses to (class null: no verdict). proofs: a proof (with the verdict value it came with, where that matters), the git answers given and whether it holds, is stale, is refused or cannot be read. repository: a remote address and the name reports carry for it. outcomes: starts are children-complete start cases (the definition's edits, the context added, and the refusal code start must give or ok); ends are Build runs answered to the end with the canned answers, a contract's verdict line replaced where answer names one, the tracker's runOutcomes (absent: the tracker named none), and the outcome finished gives, the one the step recorded and the one the last report closes the run with. unattended: each case is one `unattended` block and the path of its first fault, or ok; the launcher's check_block, check-workflows.py and the server's UnattendedBlockSchema each replay the list.",
+ "_readme": "Canonical cases for skills/run-workflow/scripts/workflow.py, run by scripts/tests/workflow-runner.sh. definitions: the Build definition the tests drive, and a one-step variant. context and outputs: the start context and one passing answer per contract ({head}, {tree} and {patchId} are filled from the test's repository). catalogs: standIn is added to a copy of the real catalog (contracts are added, satisfiedBy is set); faults and sound are edited copies and the fault code each must, or must not, raise. validation: each case edits a definition (set a step's or a top-level field, drop a field, remove, move or add a step, repeat a list's first item until the list holds count items, each copy's id suffixed -2, -3 and so on, or replace it whole) and names the refusal code start must give, or ok (rehearsal true: the start says it is a rehearsal, which runs a step skill that is not switched on yet and never a step only DevStride runs); root says which plugin copy runs it (fixture: every step skill present; real: the plugin as released; standIn: the fixture copy with the standIn catalog); git says whether the working directory is a repository. verdicts: an answer, its contract and what its first line parses to (class null: no verdict). proofs: a proof (with the verdict value it came with, where that matters), the git answers given and whether it holds, is stale, is refused or cannot be read. repository: a remote address and the name reports carry for it. outcomes: starts are children-complete start cases (the definition's edits, the context added, and the refusal code start must give or ok); ends are Build runs answered to the end with the canned answers, a contract's verdict line replaced where answer names one, the tracker's runOutcomes (absent: the tracker named none), and the outcome finished gives, the one the step recorded and the one the last report closes the run with. unattended: each case is one `unattended` block and the path of its first fault, or ok; the launcher's check_block, check-workflows.py and the server's UnattendedBlockSchema each replay the list.",
  "definitions": {
   "build": {
    "schema": 1,
@@ -1944,26 +1944,6 @@
    "expect": "bad-schema"
   },
   {
-   "name": "a when.condition outside the grammar",
-   "definition": "build",
-   "edits": [
-    {
-     "op": "set",
-     "step": "sync",
-     "path": [
-      "when"
-     ],
-     "value": {
-      "mode": "condition",
-      "condition": "branch:main"
-     }
-    }
-   ],
-   "root": "fixture",
-   "git": true,
-   "expect": "bad-condition"
-  },
-  {
    "name": "a when.mode not listed",
    "definition": "build",
    "edits": [
@@ -2607,7 +2587,7 @@
    ],
    "root": "fixture",
    "git": true,
-   "expect": "ok"
+   "expect": "engine-only"
   },
   {
    "name": "a step nothing requires may be switched off",
@@ -3133,8 +3113,7 @@
    ],
    "root": "fixture",
    "git": true,
-   "rehearsal": true,
-   "expect": "ok"
+   "expect": "engine-only"
   },
   {
    "name": "a gate that runs only when a condition holds",
@@ -3164,38 +3143,7 @@
    ],
    "root": "fixture",
    "git": true,
-   "rehearsal": true,
-   "expect": "ok"
-  },
-  {
-   "name": "an approval gate outside a rehearsal: not switched on",
-   "definition": "build",
-   "edits": [
-    {
-     "op": "add",
-     "after": "local-checks",
-     "value": {
-      "id": "approve",
-      "name": "Approve",
-      "summary": "A person approves.",
-      "contract": "approval@1",
-      "kind": "gate",
-      "run": {
-       "source": "builtin",
-       "ref": "gate",
-       "version": null
-      },
-      "when": {
-       "mode": "always",
-       "condition": null
-      },
-      "onFail": "stop"
-     }
-    }
-   ],
-   "root": "fixture",
-   "git": true,
-   "expect": "skill-dormant"
+   "expect": "engine-only"
   },
   {
    "name": "a gate done by hand",
@@ -3258,7 +3206,7 @@
    "expect": "unsupported-on-fail"
   },
   {
-   "name": "a blocking checkpoint",
+   "name": "a blocking checkpoint, even in a rehearsal",
    "definition": "build",
    "edits": [
     {
@@ -3286,10 +3234,10 @@
    "root": "fixture",
    "git": true,
    "rehearsal": true,
-   "expect": "ok"
+   "expect": "engine-only"
   },
   {
-   "name": "a non-blocking checkpoint with its answerers",
+   "name": "a non-blocking checkpoint with its answerers, even in a rehearsal",
    "definition": "build",
    "edits": [
     {
@@ -3322,10 +3270,10 @@
    "root": "fixture",
    "git": true,
    "rehearsal": true,
-   "expect": "ok"
+   "expect": "engine-only"
   },
   {
-   "name": "a blocking checkpoint outside a rehearsal: not switched on",
+   "name": "a blocking checkpoint outside a rehearsal",
    "definition": "build",
    "edits": [
     {
@@ -3352,10 +3300,10 @@
    ],
    "root": "fixture",
    "git": true,
-   "expect": "skill-dormant"
+   "expect": "engine-only"
   },
   {
-   "name": "a checkpoint the run does not wait for, outside a rehearsal: not switched on",
+   "name": "a checkpoint the run does not wait for, outside a rehearsal",
    "definition": "build",
    "edits": [
     {
@@ -3387,7 +3335,7 @@
    ],
    "root": "fixture",
    "git": true,
-   "expect": "skill-dormant"
+   "expect": "engine-only"
   },
   {
    "name": "a checkpoint that is not manual",
@@ -3480,7 +3428,7 @@
    "expect": "unsupported-gate"
   },
   {
-   "name": "answerers on a step that is neither a gate nor done by hand: an unknown key there, kept and never read",
+   "name": "answerers on a step that is neither a gate nor done by hand: refused",
    "definition": "build",
    "edits": [
     {
@@ -3498,7 +3446,24 @@
    ],
    "root": "fixture",
    "git": true,
-   "expect": "ok"
+   "expect": "unsupported-answerers"
+  },
+  {
+   "name": "changesGoTo on a step that is not a gate",
+   "definition": "build",
+   "edits": [
+    {
+     "op": "set",
+     "step": "sync",
+     "path": [
+      "changesGoTo"
+     ],
+     "value": "build"
+    }
+   ],
+   "root": "fixture",
+   "git": true,
+   "expect": "unsupported-answerers"
   },
   {
    "name": "a step nothing requires on a condition from the grammar",
@@ -3518,27 +3483,7 @@
    ],
    "root": "fixture",
    "git": true,
-   "expect": "ok"
-  },
-  {
-   "name": "a step on a condition with no condition",
-   "definition": "build",
-   "edits": [
-    {
-     "op": "set",
-     "step": "sync",
-     "path": [
-      "when"
-     ],
-     "value": {
-      "mode": "condition",
-      "condition": null
-     }
-    }
-   ],
-   "root": "fixture",
-   "git": true,
-   "expect": "bad-condition"
+   "expect": "engine-only"
   },
   {
    "name": "a condition on a step that always runs: kept and never read, as the tracker stores it",
@@ -3598,87 +3543,7 @@
    ],
    "root": "fixture",
    "git": true,
-   "expect": "ok"
-  },
-  {
-   "name": "a step-verdict naming a later step",
-   "definition": "build",
-   "edits": [
-    {
-     "op": "set",
-     "step": "capture",
-     "path": [
-      "when"
-     ],
-     "value": {
-      "mode": "condition",
-      "condition": "step-verdict:sync:CLEAN"
-     }
-    }
-   ],
-   "root": "fixture",
-   "git": true,
-   "expect": "bad-condition"
-  },
-  {
-   "name": "a step-verdict naming the step itself",
-   "definition": "build",
-   "edits": [
-    {
-     "op": "set",
-     "step": "sync",
-     "path": [
-      "when"
-     ],
-     "value": {
-      "mode": "condition",
-      "condition": "step-verdict:sync:CLEAN"
-     }
-    }
-   ],
-   "root": "fixture",
-   "git": true,
-   "expect": "bad-condition"
-  },
-  {
-   "name": "a step-verdict naming no step",
-   "definition": "build",
-   "edits": [
-    {
-     "op": "set",
-     "step": "sync",
-     "path": [
-      "when"
-     ],
-     "value": {
-      "mode": "condition",
-      "condition": "step-verdict:deploy:PASS"
-     }
-    }
-   ],
-   "root": "fixture",
-   "git": true,
-   "expect": "bad-condition"
-  },
-  {
-   "name": "a step-verdict naming a word its step never gives",
-   "definition": "build",
-   "edits": [
-    {
-     "op": "set",
-     "step": "sync",
-     "path": [
-      "when"
-     ],
-     "value": {
-      "mode": "condition",
-      "condition": "step-verdict:review:PASS"
-     }
-    }
-   ],
-   "root": "fixture",
-   "git": true,
-   "expect": "bad-condition"
+   "expect": "engine-only"
   },
   {
    "name": "the merge, which nothing later requires, switched off: allowed, as before the newer abilities",

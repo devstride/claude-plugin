@@ -138,7 +138,7 @@ repository that cannot safely use them — and `autoRelease` is the profile's, s
 - **A story is Done when its release unit reaches `releaseTarget`**, not when it merges onto the
   integration branch. Until then it is *landed*
   (`${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/next-unblocked.md`): it satisfies blockers
-  only inside its own release unit, and `build-item` step 8 marks it Done once the release pull
+  only inside its own release unit (anywhere once in a status that clears blockers), and `build-item` step 8 marks it Done once the release pull
   request merges — with `autoRelease` off, the next `/devstride:build-item <root>` run after the
   owner merges it does.
 - **`mergedStatusName`** is the status a landed story moves to, matched by NAME in each work type's

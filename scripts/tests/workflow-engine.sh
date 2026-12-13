@@ -41,6 +41,33 @@ class Engine:
     engine, down, calls, stale, ask_binding, open_run = "devstride", False, [], False, True, None
     catalog_wanted, ask_no_change, refuse_catalog = False, False, False
     position, token, runs = 0, "tok-1", 0
+    then = None  # what DevStride hands out after the next answered step, in place of the next step
+    waiting_elsewhere = False  # another person's run on the item waits for an approval
+    library = None  # a library step's pinned skill: start and next ask whether it is saved here
+    force_run = False  # hand the library step out without asking first
+    wrong_branch = False  # refuse the next step: the checkout is off the run's story branch
+    story_branch = None  # refuse resume and next unless the facts name this branch
+
+    @classmethod
+    def library_answer(cls, arguments):
+        """A library step: asked about, then fetch-skill on a miss, run with the pinned skill on a hit."""
+        seen = "hit" if cls.force_run else ((arguments.get("facts") or {}).get("library") or {}).get("notes")
+        if seen is None:
+            return {"outcome": "FACTS_WANTED", "runId": "f" * 32, "engine": "devstride", "action": None, "hold": None,
+                    "wanted": [{"fact": "observed.library.notes", "stepId": "notes", "skill": cls.library}]}
+        if seen == "miss":
+            return dict(cls.answer({"action": "fetch-skill", "runId": "f" * 32, "stepId": "notes", "tool": "get_agent_skill",
+                                    "arguments": {"name": cls.library["name"], "version": cls.library["version"]},
+                                    "expect": cls.library}), hold={"token": cls.token, "stepId": None, "attempt": None,
+                                                                    "expiresAt": "2099-01-01T00:00:00Z", "heartbeatSeconds": 60})
+        if seen == "hit":
+            return cls.answer({"action": "run", "runId": "f" * 32, "step": {"id": "notes", "name": "Notes", "phase": "Build",
+                               "contract": "build@1", "attempt": 1}, "skill": None, "payload": {}, "argument": "",
+                               "instructions": {"source": "library", "ref": cls.library["name"],
+                                                "version": cls.library["version"], "hash": cls.library["hash"]},
+                               "heartbeat": {"phase": None, "stage": None, "shipIntent": None}, "agent": "conversation"})
+        return {"outcome": "ok", "runId": "f" * 32, "engine": "devstride", "hold": None,
+                "action": {"action": "stopped", "runId": "f" * 32, "kind": "failed", "reason": "step notes failed", "stepId": "notes"}}
 
     @classmethod
     def action(cls):
@@ -65,12 +92,22 @@ class Engine:
             if cls.catalog_wanted:
                 return {"outcome": "CATALOG_REQUIRED", "message": "Upload this plugin's step-contract catalog first",
                         "runId": None, "engine": "devstride", "action": None, "hold": None}
+            if cls.waiting_elsewhere:
+                return {"outcome": "ok", "runId": None, "engine": "devstride", "hold": None,
+                        "action": {"action": "waiting-for-person", "runId": "e" * 32, "stepId": "approve",
+                                   "gateId": "g-2", "since": "2026-01-02T03:00:00.000Z", "who": ["edit-access"],
+                                   "itemNumber": "I123"}}
+            if cls.library:
+                return cls.library_answer(arguments)
             if cls.open_run:
                 return {"outcome": "RUN_OPEN", "message": "An open run of this workflow is already under way: resume it",
                         "openRunId": cls.open_run, "runId": None, "engine": "devstride", "action": None, "hold": None}
             cls.position = 0
             return cls.answer(cls.action())
         if tool == "complete_workflow_step":
+            if cls.story_branch and (arguments.get("facts") or {}).get("branch") != cls.story_branch:
+                return {"outcome": "WRONG_BRANCH", "runId": "f" * 32, "engine": "devstride", "action": None, "hold": None,
+                        "message": "this run is carried on only on its story branch %s" % cls.story_branch}
             if cls.stale or arguments.get("holdToken") != cls.token:
                 return {"outcome": "STALE_HOLD", "message": "another session picked the run up", "runId": "f" * 32,
                         "engine": "devstride", "action": None, "hold": None}
@@ -83,15 +120,34 @@ class Engine:
                         "wanted": [{"fact": "observed.noChange.%s" % arguments["stepId"], "stepId": arguments["stepId"],
                                     "base": "main"}]}
             cls.position += 1
+            if cls.then is not None:
+                then, cls.then = cls.then, None
+                if then.get("action") == "waiting-for-person":
+                    return {"outcome": "ok", "runId": "f" * 32, "engine": "devstride", "action": then, "hold": None}
+                return cls.answer(dict(cls.action(), **then))
             return cls.answer(cls.action())
+        if tool == "heartbeat_workflow_step":
+            return {"outcome": "ok"}
         if tool == "put_step_contract_catalog":
             if cls.refuse_catalog:
                 raise ValueError("the catalog is not one this DevStride takes")
             cls.catalog_wanted = False
             return {"outcome": "ok"}
+        if tool in ("next_workflow_step", "resume_workflow_run") and cls.story_branch \
+                and (arguments.get("facts") or {}).get("branch") != cls.story_branch:
+            return {"outcome": "WRONG_BRANCH", "runId": "f" * 32, "engine": "devstride", "action": None, "hold": None,
+                    "message": "this run is carried on only on its story branch %s" % cls.story_branch}
         if tool == "next_workflow_step":
+            if cls.wrong_branch:
+                return {"outcome": "WRONG_BRANCH", "runId": "f" * 32, "engine": "devstride", "action": None, "hold": None,
+                        "message": "this run is carried on only on its story branch u/I123-x, and the checkout is on no branch; "
+                                   "check out u/I123-x there, then send the same request again"}
+            if cls.library:
+                return cls.library_answer(arguments)
             return cls.answer(cls.action())
         if tool == "resume_workflow_run":
+            if cls.library:
+                return cls.library_answer(arguments)
             if arguments.get("close") is True:
                 cls.open_run = None
                 return {"outcome": "ok", "runId": arguments.get("runId"), "engine": "devstride",
@@ -172,9 +228,10 @@ rc, answer, err = cli("start", {"definition": BUILD, "context": CONTEXT}, cache)
 check("a switched start is DevStride's: the first step, the hold kept on the machine and never the position",
       rc == 0 and answer["engine"] == "devstride" and answer["step"]["id"] == "claim" and len(engine_files(cache)) == 1, (rc, err, answer))
 started = [args for tool, args in Engine.calls if tool == "start_workflow_run"][-1]
-check("the start sends the workflow, the item, the context without the checkout's path, HEAD and the config's state",
+check("the start sends the workflow, the item, the context without the checkout's path, HEAD, the branch and the config's state",
       started["workflowId"] == "build" and started["itemNumber"] == "I123" and "cwd" not in started["context"]
-      and len(started["facts"]["head"]) == 40 and started["facts"]["config"]["state"] in ("read", "unreadable"), started)
+      and len(started["facts"]["head"]) == 40 and started["facts"].get("branch") == "main"
+      and started["facts"]["config"]["state"] in ("read", "unreadable"), started)
 check("a Build start says this repository takes no plan slots (no devstride claims provider)",
       started["context"].get("planSlots") is False, started["context"])
 calls = 0
@@ -208,6 +265,38 @@ rc, refused, err = cli("done", {"item": "I123", "stepId": STEPS[4][0], "attempt"
 check("an answer from a machine that no longer holds the run is refused with one line",
       rc == 2 and "stale-hold" in err and "another session" in err, (rc, err))
 Engine.stale = False
+
+# Off the story branch: a detached checkout says so (branch null), and DevStride's refusal is the
+# runner's own wrong-branch stop, so the driver checks the branch out and sends the same request again.
+subprocess.run(["git", "-C", repo, "checkout", "-q", "--detach"], check=True)
+Engine.wrong_branch, before = True, len(Engine.calls)
+rc, refused, err = cli("next", {"item": "I123"}, cache)
+sent = [args for tool, args in Engine.calls[before:] if tool == "next_workflow_step"]
+check("a detached checkout sends branch null, and DevStride's WRONG_BRANCH refusal is the wrong-branch stop, naming the branch",
+      rc == 2 and "workflow: wrong-branch:" in err and "u/I123-x" in err and sent and "branch" in sent[-1]["facts"]
+      and sent[-1]["facts"]["branch"] is None, (rc, err, [s.get("facts") for s in sent]))
+Engine.wrong_branch = False
+subprocess.run(["git", "-C", repo, "checkout", "-q", "main"], check=True)
+
+# The session moves to another checkout and checks the story branch out there: the run goes on from
+# the checkout the command runs in, never the one the session used first, and is bound to it.
+second = os.path.join(WORK, "second")
+subprocess.run(["git", "-C", repo, "worktree", "add", "-q", "-b", "u/I123-x", second], check=True)
+Engine.story_branch, before = "u/I123-x", len(Engine.calls)
+rc, resumed, err = cli("resume", {"item": "I123", "workflow": "build", "cwd": second}, cache)
+rc2, carried, err2 = cli("next", {"item": "I123"}, cache)
+sent = [args["facts"].get("branch") for tool, args in Engine.calls[before:] if tool in ("resume_workflow_run", "next_workflow_step")]
+bound = json.load(open(os.path.join(cache, "devstride-plugin", "workflows", engine_files(cache)[0])))["cwd"]
+check("resumed from another checkout on the story branch, the branch is read there and the run is bound to it",
+      rc == 0 and rc2 == 0 and resumed["engine"] == "devstride" and carried["engine"] == "devstride"
+      and sent == ["u/I123-x", "u/I123-x"] and bound == os.path.realpath(second), (rc, err, rc2, err2, sent, bound))
+Engine.story_branch = None
+
+# Reading where a run stands binds it nowhere: status from the first checkout leaves the run where it is.
+rc, status, err = cli("status", {"item": "I123", "cwd": repo}, cache)
+bound = json.load(open(os.path.join(cache, "devstride-plugin", "workflows", engine_files(cache)[0])))["cwd"]
+check("status from another checkout reads the run and leaves it bound where it was",
+      rc == 0 and status["engine"] == "devstride" and bound == os.path.realpath(second), (rc, err, status, bound))
 
 # Picked up on a machine that holds nothing for the run: resume by its id.
 other = os.path.join(WORK, "cache-other")
@@ -285,6 +374,183 @@ check("asked whether the branch holds a change since its working base, the machi
       rc == 0 and len(sent) == 2 and "noChange" not in sent[0]["facts"] and sent[1]["facts"].get("noChange") == {"claim": "none"}
       and answer["step"]["id"] == STEPS[1][0], (rc, err, [s.get("facts") for s in sent]))
 Engine.ask_binding, Engine.ask_no_change = True, False
+
+# An approval step: DevStride says the run waits for a person, and the machine lets the story go.
+cache = os.path.join(WORK, "cache-waiting")
+Engine.calls, Engine.ask_binding = [], False
+rc, answer, err = cli("start", {"definition": BUILD, "context": CONTEXT}, cache)
+Engine.then = {"action": "waiting-for-person", "runId": "f" * 32, "stepId": "approve", "gateId": "g-1",
+               "since": "2026-01-02T03:00:00.000Z", "who": ["item-owner", 7], "itemNumber": "I123", "extra": "dropped"}
+rc, waiting, err = cli("done", {"item": "I123", "stepId": "claim", "attempt": 1, "output": OUTPUTS["claim@1"].replace("{head}", "a" * 40)}, cache)
+check("waiting-for-person: the run, the step, the request, since when, who may answer and the item, with one line to say",
+      rc == 0 and dict((k, waiting.get(k)) for k in ("action", "runId", "stepId", "gateId", "since", "who", "itemNumber", "engine"))
+      == {"action": "waiting-for-person", "runId": "f" * 32, "stepId": "approve", "gateId": "g-1", "since": "2026-01-02T03:00:00.000Z",
+          "who": ["item-owner"], "itemNumber": "I123", "engine": "devstride"}
+      and "extra" not in waiting and "I123" in waiting["say"] and "run the item again" in waiting["say"]
+      and "an approval, or a step done by hand" in waiting["say"] and "the approval on" not in waiting["say"], (rc, err, waiting))
+state = json.load(open(os.path.join(cache, "devstride-plugin", "workflows", engine_files(cache)[0])))
+check("... and the machine keeps the run id with no hold, so running the item again resumes it",
+      state["runId"] == "f" * 32 and state["hold"] is None and state["pending"] is None, state)
+rc, status, err = cli("status", {"item": "I123"}, cache)
+check("... and its status reads waiting, so a session that ends there is reported waiting for a person, not failed",
+      rc == 0 and status.get("state") == "waiting", (rc, err, status))
+rc, resumed, err = cli("resume", {"item": "I123", "workflow": "build"}, cache)
+check("... running the item again asks DevStride to carry the run on", rc == 0 and resumed["action"] == "run"
+      and [tool for tool, _ in Engine.calls][-1] == "resume_workflow_run", (rc, err, resumed))
+
+# Another person's run on the item waits for an approval: the start is told so, and nothing is kept here.
+elsewhere_cache = os.path.join(WORK, "cache-waiting-elsewhere")
+Engine.calls, Engine.waiting_elsewhere = [], True
+rc, elsewhere, err = cli("start", {"definition": BUILD, "context": CONTEXT}, elsewhere_cache)
+Engine.waiting_elsewhere = False
+check("another person's run waits for an approval: the start says so, names who may answer, and keeps no run here",
+      rc == 0 and elsewhere.get("action") == "waiting-for-person" and elsewhere.get("runId") == "e" * 32
+      and "anyone who can edit the item" in elsewhere.get("say", "") and engine_files(elsewhere_cache) == [], (rc, err, elsewhere))
+
+# A request for changes: the step the run goes back to carries the person's note, in its argument too.
+asked = {"note": "Name the export button Download", "at": "2026-01-02T04:00:00.000Z"}
+for label, argument, reads in (("a plain argument", "I123 export", lambda a: a == "I123 export changes requested: Name the export button Download"),
+                               ("a JSON argument", '{"item":"I123"}', lambda a: json.loads(a) == {"item": "I123", "changesRequested": asked}),
+                               ("an argument that already names it", "I123 changes requested: Name the export button Download",
+                                lambda a: a == "I123 changes requested: Name the export button Download")):
+    Engine.then = {"payload": {"changesRequested": asked}, "argument": argument}
+    rc, answer, err = cli("done", {"item": "I123", "stepId": resumed["step"]["id"], "attempt": 1,
+                                   "output": OUTPUTS[resumed["step"]["contract"]].replace("{head}", "a" * 40)}, cache)
+    check("changes requested, %s: the step names the request and its argument carries the note once" % label,
+          rc == 0 and answer["action"] == "run" and answer["changesRequested"] == asked and reads(answer["argument"]), (rc, err, answer))
+    resumed = answer
+Engine.ask_binding = True
+
+# need-facts: the facts the agent passes on next reach DevStride, a list it cannot know named under unknown.
+before = len(Engine.calls)
+rc, answer, err = cli("next", {"item": "I123", "facts": {"changedPaths": ["src/export.ts"], "itemTags": None, "other": 1}}, cache)
+sent = [args for tool, args in Engine.calls[before:] if tool == "next_workflow_step"]
+check("the condition facts a next carries reach DevStride, a list the agent cannot know named under unknown",
+      rc == 0 and sent and sent[-1]["facts"].get("conditionFacts") == {"changedPaths": ["src/export.ts"], "unknown": ["itemTags"]},
+      (rc, err, [s.get("facts") for s in sent]))
+before = len(Engine.calls)
+rc, answer, err = cli("next", {"item": "I123", "facts": {"changedPaths": ["f%d.ts" % i for i in range(201)]}}, cache)
+sent = [args for tool, args in Engine.calls[before:] if tool == "next_workflow_step"]
+check("a changed-files list longer than DevStride takes reaches it as unknown, so the step runs, never a refused call",
+      rc == 0 and sent and sent[-1]["facts"].get("conditionFacts") == {"unknown": ["changedPaths"]},
+      (rc, err, [s.get("facts") for s in sent]))
+rc, answer, err = cli("next", {"item": "I123", "facts": {"changedPaths": "src/export.ts"}}, cache)
+check("a malformed fact is refused with one line", rc == 2 and "bad-request" in err, (rc, err))
+
+# A library step: DevStride asks whether its pinned skill is saved here; a miss is fetched and saved,
+# then the step is handed out with the text of the verified copy.
+import hashlib, importlib.util
+_spec = importlib.util.spec_from_file_location("workflow_runner", RUNNER)
+WRAPPER = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(WRAPPER)
+WRAPPER = WRAPPER.LIBRARY_WRAPPER
+TEXT = b"Write the release notes for the change.\n"
+SKILL = {"name": "tidy-notes", "version": 1, "hash": hashlib.sha256(TEXT).hexdigest(), "implements": "build@1"}
+HELPER = os.path.join(ROOT, "skills/run-workflow/scripts/library_skill.py")
+cache = os.path.join(WORK, "cache-library")
+Engine.calls, Engine.library, Engine.open_run, Engine.ask_binding = [], SKILL, None, False
+rc, fetch, err = cli("start", {"definition": BUILD, "context": CONTEXT}, cache)
+sent = [args for tool, args in Engine.calls if tool == "start_workflow_run"]
+state = json.load(open(os.path.join(cache, "devstride-plugin", "workflows", engine_files(cache)[0]))) if engine_files(cache) else {}
+check("asked about a library step's skill with no copy saved here, the machine answers miss",
+      rc == 0 and len(sent) == 2 and "library" not in sent[0]["facts"] and sent[1]["facts"].get("library") == {"notes": "miss"},
+      (rc, err, [s.get("facts") for s in sent]))
+check("... and fetch-skill names the tool, the pinned version, the put command and its request, as the runner's own does",
+      rc == 0 and fetch["action"] == "fetch-skill" and fetch["stepId"] == "notes" and fetch["tool"] == "get_agent_skill"
+      and fetch["arguments"] == {"name": "tidy-notes", "version": 1} and fetch["put"]["command"].endswith("library_skill.py put")
+      and fetch["put"]["request"] == {"organizationId": "test-org", "expect": SKILL} and "get_agent_skill" in fetch["then"]
+      and fetch["attempt"] == 1 and state.get("libraryFetches") == {"notes": 1}, (rc, err, fetch))
+put = json.dumps(dict(fetch["put"]["request"], answer=SKILL)).encode() + b"\n" + TEXT
+saved = subprocess.run([sys.executable, "-B", HELPER, "put"], input=put, capture_output=True,
+                       env=dict(os.environ, XDG_CACHE_HOME=cache))
+before = len(Engine.calls)
+rc, run, err = cli("next", {"item": "I123"}, cache)
+sent = [args for tool, args in Engine.calls[before:] if tool == "next_workflow_step"]
+state = json.load(open(os.path.join(cache, "devstride-plugin", "workflows", engine_files(cache)[0])))
+check("once saved, the machine answers hit and the step is handed out with the verified text and the fixed frame",
+      saved.returncode == 0 and rc == 0 and sent[-1]["facts"].get("library") == {"notes": "hit"} and run["action"] == "run"
+      and run["skill"] is None and run["instructions"] == {"source": "library", "ref": "tidy-notes", "version": "1",
+                                                            "hash": SKILL["hash"], "text": TEXT.decode()}
+      and run["instruction"] == WRAPPER
+      and not state.get("libraryFetches"), (rc, err, saved.stderr, run))
+with open(os.path.join(cache, "devstride-plugin", "skill-library", "test-org", "tidy-notes", "1.md"), "ab") as out:
+    out.write(b"changed")
+rc, refused, err = cli("next", {"item": "I123"}, cache)
+check("a saved copy that no longer verifies is never handed out",
+      rc == 0 and refused["action"] == "fetch-skill", (rc, err, refused))
+subprocess.run([sys.executable, "-B", HELPER, "put"], input=put, capture_output=True, env=dict(os.environ, XDG_CACHE_HOME=cache))
+with open(os.path.join(cache, "devstride-plugin", "skill-library", "test-org", "tidy-notes", "1.md"), "ab") as out:
+    out.write(b"changed")
+Engine.force_run = True
+rc, refused, err = cli("next", {"item": "I123"}, cache)
+Engine.force_run = False
+check("a step DevStride hands out after its saved copy changed is refused skill-missing, its text never handed out",
+      rc == 2 and "skill-missing" in err and refused is None, (rc, err, refused))
+cache = os.path.join(WORK, "cache-library-tries")
+Engine.calls = []
+rc, first, err = cli("start", {"definition": BUILD, "context": CONTEXT}, cache)
+rc, second, err = cli("next", {"item": "I123"}, cache)
+before = len(Engine.calls)
+rc, third, err = cli("next", {"item": "I123"}, cache)
+sent = [args for tool, args in Engine.calls[before:] if tool == "next_workflow_step"]
+check("after two fetches that saved nothing the machine answers unusable, saying why, and the step fails as on its own runs",
+      first["attempt"] == 1 and second["attempt"] == 2 and rc == 0 and sent[-1]["facts"].get("library") == {"notes": "unusable"}
+      and sent[-1]["facts"].get("libraryUnusable") == {"notes": "text-unavailable"}
+      and third["action"] == "stopped", (rc, err, first, second, third))
+rc, again, err = cli("resume", {"item": "I123", "workflow": "build"}, cache)
+check("resumed after that, the step's skill is fetched afresh: fetch-skill attempt 1",
+      rc == 0 and again["action"] == "fetch-skill" and again["attempt"] == 1, (rc, err, again))
+Engine.library, Engine.ask_binding = None, True
+
+# A finished run DevStride hands out names the steps its conditions skipped and the failed steps it
+# carried on past; the runner passes both on, so the driver says each list that is not empty.
+cache = os.path.join(WORK, "cache-finished")
+Engine.calls, Engine.ask_binding = [], False
+rc, answer, err = cli("start", {"definition": BUILD, "context": CONTEXT}, cache)
+Engine.then = {"action": "finished", "outcome": "completed", "results": {}, "openCheckpoints": [],
+               "continuedPastFailures": [{"stepId": "docs", "verdict": "DOCS: FAILED"}], "skippedByCondition": ["notes"]}
+rc, finished, err = cli("done", {"item": "I123", "stepId": "claim", "attempt": 1, "output": OUTPUTS["claim@1"].replace("{head}", "a" * 40)}, cache)
+check("a finished run DevStride hands out passes on skippedByCondition and continuedPastFailures",
+      rc == 0 and finished["action"] == "finished" and finished["skippedByCondition"] == ["notes"]
+      and finished["continuedPastFailures"] == [{"stepId": "docs", "verdict": "DOCS: FAILED"}], (rc, err, finished))
+Engine.ask_binding = True
+
+# A run with an item, driven by its run id alone (a step agent's next, done and wait): the session's
+# file kept under the item is found by the run id it holds, never answered no-run.
+cache = os.path.join(WORK, "cache-run-id")
+Engine.calls, Engine.ask_binding, Engine.open_run = [], False, None
+rc, answer, err = cli("start", {"definition": BUILD, "context": CONTEXT}, cache)
+rc, carried, err = cli("done", {"runId": "f" * 32, "stepId": "claim", "attempt": 1,
+                                "output": OUTPUTS["claim@1"].replace("{head}", "a" * 40)}, cache)
+check("an item's run answered by its run id alone is the one DevStride hands out, kept under the item",
+      rc == 0 and carried["engine"] == "devstride" and carried["step"]["id"] == STEPS[1][0]
+      and engine_files(cache) == [".engine.s1.I123.json"], (rc, err, carried, engine_files(cache)))
+rc, waited, err = cli("wait", {"runId": "f" * 32, "stepId": STEPS[1][0], "attempt": 1, "reason": "Waiting for CI"}, cache)
+rc2, nexted, err2 = cli("next", {"runId": "f" * 32}, cache)
+check("... and so are its wait and next",
+      rc == 0 and waited["engine"] == "devstride" and rc2 == 0 and nexted["engine"] == "devstride", (rc, err, rc2, err2))
+rc, missing, err = cli("next", {"runId": "e" * 32}, cache)
+check("... while a run id this session holds no run for is still no run of DevStride's",
+      rc == 2 and "engine" not in err and "no-run" in err, (rc, err))
+
+# An answer kept while DevStride could not be reached survives a wrong-branch refusal, and is sent once
+# the story branch is checked out.
+Engine.down = True
+rc, waiting, err = cli("done", {"item": "I123", "stepId": nexted["step"]["id"], "attempt": 1,
+                                "output": OUTPUTS[nexted["step"]["contract"]].replace("{head}", "a" * 40)}, cache)
+Engine.down, Engine.story_branch = False, "u/I123-y"
+rc, refused, err = cli("next", {"item": "I123"}, cache)
+kept = json.load(open(os.path.join(cache, "devstride-plugin", "workflows", engine_files(cache)[0])))["pending"]
+check("a kept answer refused off the story branch is kept, never dropped",
+      waiting["action"] == "devstride-unreachable" and rc == 2 and "wrong-branch" in err
+      and kept and kept["stepId"] == nexted["step"]["id"], (rc, err, kept))
+Engine.story_branch, before = "main", len(Engine.calls)
+rc, sent, err = cli("next", {"item": "I123"}, cache)
+check("... and is sent first once the checkout is on the story branch",
+      rc == 0 and Engine.calls[before][0] == "complete_workflow_step" and Engine.calls[before][1]["stepId"] == nexted["step"]["id"]
+      and json.load(open(os.path.join(cache, "devstride-plugin", "workflows", engine_files(cache)[0])))["pending"] is None, (rc, err, sent))
+Engine.story_branch = None
+Engine.ask_binding = True
 
 server.shutdown()
 print("  ok   (all %d cases passed)" % count[0] if not failed[0] else "  FAIL (%d cases)" % count[0])

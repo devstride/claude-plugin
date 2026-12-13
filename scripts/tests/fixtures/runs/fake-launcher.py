@@ -86,7 +86,7 @@ def main(args):
         emit("ended", outcome=ended_by_stop(sid), run=None, step=None, reason="settled")
         return 0
     mode = os.environ.get("FAKE_LAUNCHER_MODE", "finish")
-    log({"argv": args, "pid": os.getpid(), "pgid": os.getpgid(0), "env": {
+    log({"argv": args, "pid": os.getpid(), "pgid": os.getpgid(0) if hasattr(os, "getpgid") else None, "env": {
         "DEVSTRIDE_COMMAND_ID": os.environ.get("DEVSTRIDE_COMMAND_ID"),
         "DEVSTRIDE_SUPERVISED_ORG_ID": os.environ.get("DEVSTRIDE_SUPERVISED_ORG_ID"),
         "ANTHROPIC_API_KEY": "ANTHROPIC_API_KEY" in os.environ,

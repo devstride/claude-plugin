@@ -24,7 +24,7 @@ the same answers every time, also after a restart or a cleared conversation. The
   start   {"definition" | "definitionFile", "context", "fetched"?, "session"?, "replace"?, "rehearsal"?, "beside"?}
           a context `trigger` other than the definition's startsWhen is refused; a children-complete
           start needs `context.rollup`, rollup.py ready's answer, with the verdict READY
-  next    {"runId"?, "item"?, "gateAnswer"?, "facts"?}  gateAnswer: what get_workflow_gate read at the gate the run is parked at
+  next    {"runId"?, "item"?, "facts"?}  facts: only in a run DevStride hands out, at its need-facts
   done    {"runId"?, "item"?, "stepId", "attempt", "output"}
   status  {"runId"?, "item"?, "evidence"?} | {"all": true, "others"?, "cwd"?, "unsent"?}
   resume  {"runId"?, "item"?, "workflow"?, "answer"?, "session"?, "beside"?}
@@ -38,9 +38,12 @@ the same answers every time, also after a restart or a cleared conversation. The
 Every request may carry `session` (else the agent's own session id, else `manual-<pid of the
 calling shell>`) and `now` (an ISO time, for tests). `start`, `next`, `done` and `resume` answer
 with the next action: `run` (the step to run, the skill, its payload and argument, the heartbeat
-to send), `finished` or `stopped`; at an approval gate or a checkpoint, `request-gate`, `parked` or
-`address-changes`; at a conditional step whose facts are not yet known, `need-facts`. `start`, `next`,
-`done` and `resume` may carry `facts` (references/conditions.md): what a condition is decided from.
+to send), `finished` or `stopped`; in a run DevStride hands out (workflow_engine.py), also
+`waiting-for-person` while a person answers a step there, and `need-facts` at a step whose condition
+DevStride decides from facts only the machine can give. A workflow with a step only DevStride runs
+(an approval step, a step done by hand, a step that runs only when its condition holds, a step that
+carries on past its failure other than the behaviors report) or that ends at review is refused here
+(`engine-only`).
 The runner keeps the run's history itself (skills/build-item/references/workflow-reports.md): one
 event for each change (a step handed out, answered, decided, waiting; the run stopped, resumed,
 rewound, taken over, finished), numbered from 1 and shaped as schemas/run-events.schema.json says.
@@ -99,7 +102,6 @@ OUTBOX_MAX_BYTES = 4 * 1048576
 EVENT_PAYLOAD_MAX_BYTES = 32 * 1024
 EVENT_SEQ_MAX = 1000000
 EVENT_LIST_MAX = 480          # step ids and per-step lines in one event
-EVENT_FACTS_MAX = 200         # condition facts of one kind in one event
 EVENT_ANSWER_MAX = 2000       # a person's reply, as an event carries it
 # The run's plain-language summary for people (a headline naming the outcome, then a few sentences),
 # taken from the answer of the step whose contract names both fields, and sent with the last event.
@@ -192,7 +194,8 @@ ENTRY_FIELDS = ("summary", "builtinSkill", "payload", "argument", "verdict", "re
 # answer is a verdict the step itself gives in that case.
 # since: the plugin release that first carried the contract (`unreleased` until a release stamps it).
 # neverOptional: a step with this contract, when a workflow runs it, always runs and stops the run
-# when it fails, whether or not a later step requires it: never on a condition, by hand or carried on past.
+# when it fails, whether or not a later step requires it: never on a condition, by hand or carried on
+# past, on DevStride's engine too.
 OPTIONAL_FIELDS = ("satisfiedBy", "requiresAfter", "maxAutoRedo", "delegates", "interactive", "judgement", "ownContext",
                    "configSkip", "since", "neverOptional")
 # The catalog's stepSettings: what a workflow may set on a step of a contract, each a name mapped to
@@ -215,14 +218,17 @@ SKIP_TESTS = ("absent", "empty", "not-true")
 SKIP_ANSWERS = ("continue", "skipped")
 # The catalog's features map: what a definition may use beyond its contracts, each with the release
 # that first ran it. DevStride takes a definition's lowest plugin version from these and the contracts.
-FEATURES = ("when-condition", "when-manual", "on-fail-continue")
-# confirm: the run stops for a person's yes or no in the conversation. park: the run is parked until
-# a person answers the step in the tracker (an approval gate or a checkpoint); nothing is running.
+# Today every one is run by DevStride's own engine, never by this runner (validate_definition:
+# engine-only), apart from carrying on past the behaviors report's failure (BUILTIN_CONTINUE).
+# engine-library-step dates the engine loop's library steps (workflow_engine.py), not a definition key.
+FEATURES = ("when-condition", "when-manual", "on-fail-continue", "approval-step", "review-ending",
+            "engine-library-step")
+# confirm: the run stops for a person's yes or no in the conversation. park: the class of a step a
+# person does by hand (checkpoint@1), which DevStride's engine runs and this runner refuses.
 # Neither is the `wait` command, which marks an issued step as waiting inside itself.
 CLASSES = ("continue", "skipped", "redo:self", "stop", "ask", "confirm", "park")
-PARK_CLASS = "park"
-# What ships but is not switched on yet (the catalog's `dormantSkills`: a built-in step skill, or
-# the reserved built-in reference `gate` or `checkpoint`, and one line on what it waits for). A
+# What ships but is not switched on yet (the catalog's `dormantSkills`: a built-in step skill and one
+# line on what it waits for). A
 # definition that runs one, whatever handed it to `start`, is refused (`skill-dormant`) unless the
 # start says it is a rehearsal. load_catalog fills it.
 DORMANT_SKILLS = {}
@@ -259,7 +265,8 @@ DETAIL_NAME = re.compile(r"^[a-z][a-z-]{0,31}$")
 # The definition's vocabulary and limits (schemas/workflow.schema.json).
 WORKFLOW_ID = re.compile(r"^[a-z][a-z0-9-]{0,99}$")
 STARTS_WHEN = ("item-picked-up", "children-complete", "on-demand")
-ENDS_BY = ("ship", "hand-up", None)
+ENDS_BY = ("ship", "hand-up", "review", None)
+REVIEW_STATUS_MAX = 150
 APPLIES_TO = ("workTypes", "tags", "repositories")
 KINDS = ("step", "gate")
 RUN_SOURCES = ("builtin", "library", "repo", "off", "command", "agent")
@@ -272,11 +279,17 @@ WHEN_MODES = ("always", "condition", "manual")
 ON_FAIL = ("stop", "continue")
 NAME_MAX, SUMMARY_MAX = 200, 500
 # An approval gate: a step of kind gate, contract approval@1, run by the reserved built-in reference
-# gate, which names no skill file. Who may answer it (answerers) is the tracker's to check.
+# gate, which names no skill file. DevStride's own engine asks and carries it on; this runner checks
+# its shape and refuses to run it (engine-only). Who may answer it (answerers) is DevStride's to check.
 GATE_CONTRACT, GATE_REF = "approval@1", "gate"
-# A checkpoint: a step a person does by hand (when.mode manual), contract checkpoint@1, run by the
-# reserved built-in reference checkpoint. onFail stop: the run waits for the person; continue: it does not.
+# A step a person does by hand (when.mode manual, contract checkpoint@1, run by the reserved built-in
+# reference checkpoint): DevStride's own engine asks and carries it on; this runner checks its shape
+# and refuses to run it (engine-only).
 CHECKPOINT_CONTRACT, CHECKPOINT_REF = "checkpoint@1", "checkpoint"
+# The one step a built-in workflow carries on past when it fails (onFail continue): the behaviors
+# report, which says what no test names and never stops the build. scripts/check-workflows.py holds
+# the same list; any other step that carries on is DevStride's to run (engine-only).
+BUILTIN_CONTINUE = ("behaviors-covered@1",)
 ANSWERER_FIELDS = {"edit-access": (), "item-owner": (), "role": ("roleId",), "person": ("username",)}
 ANSWERERS_MAX = 20
 MAX_PHASES, MAX_PHASE_STEPS, MAX_STEPS = 12, 40, 250
@@ -1005,8 +1018,8 @@ def check_catalog(catalog):
     if not isinstance(dormant, dict) or not all(
             isinstance(skill, str) and SLUG.match(skill) and isinstance(why, str) and why.strip() and not CONTROL.search(why)
             for skill, why in dormant.items()):
-        return ["shape: dormantSkills: each entry is a step skill's name, or gate or checkpoint, and one line on what it waits for"]
-    served = set(entry.get("builtinSkill") for entry in contracts.values() if isinstance(entry, dict)) | set((GATE_REF, CHECKPOINT_REF))
+        return ["shape: dormantSkills: each entry is a step skill's name and one line on what it waits for"]
+    served = set(entry.get("builtinSkill") for entry in contracts.values() if isinstance(entry, dict))
     for skill in sorted(set(dormant) - served):
         fault("dormant-skill", skill, "no contract names it as its built-in skill")
     for name, entry in contracts.items():
@@ -1152,143 +1165,6 @@ def provider(steps, contracts, index, need):
     return None
 
 
-# --- a step's condition (references/conditions.md) ------------------------------------------------
-
-# One predicate, optionally negated: the grammar DevStride parses too. schemas/when-condition-fixtures.json
-# is the one list of accepted and refused strings both read, so the two cannot drift.
-CONDITION_MAX, CONDITION_NAME_MAX, CONDITION_GLOB_MAX = 200, 100, 150
-PREDICATES = ("review-path", "item-tag", "item-work-type", "touches", "has-repository", "step-verdict")
-REVIEW_PATHS = {"fast": "fast-local", "pull-request": "pull-request"}  # the condition's word: the review proof's path
-CONDITION_STEP = re.compile(r"[a-z0-9][a-z0-9-]*")
-CONDITION_WORD = re.compile(r"[A-Z][A-Z0-9 -]*")
-BRANCH_DATE_TOKEN = re.compile(r"<[A-Z]{2}-[A-Z]{2}-[A-Z]{2}>")
-WHITE = re.compile(r"\s")
-# The fact each predicate is decided from, when the agent supplies it (has-repository, review-path and
-# step-verdict are decided from the run itself).
-CONDITION_FACTS = {"item-tag": "itemTags", "item-work-type": "workType", "touches": "changedPaths"}
-FACT_LISTS, FACT_TEXTS = ("changedPaths", "itemTags"), ("workType",)
-FACT_LIST_MAX, FACT_TEXT_MAX = 10000, 1024
-
-
-class BadCondition(ValueError):
-    """A condition the grammar refuses; the message is the plain reason."""
-
-
-def parse_condition(text):
-    """(negated, predicate, argument) for a condition the grammar accepts; argument is None for
-    has-repository. Anything else raises BadCondition with the reason. Never evaluates the text."""
-    if not isinstance(text, str) or not text:
-        raise BadCondition("a condition is one predicate, such as has-repository")
-    if len(text) > CONDITION_MAX:
-        raise BadCondition("a condition is at most %d characters" % CONDITION_MAX)
-    negated = text.startswith("!")
-    body = text[1:] if negated else text
-    name, colon, argument = body.partition(":")
-    if name == "has-repository":
-        if colon:
-            raise BadCondition("has-repository takes no argument")
-        return negated, name, None
-    if name not in PREDICATES:
-        raise BadCondition("a condition is one of %s, optionally after one !; there is no and, or or free text"
-                           % ", ".join(PREDICATES))
-    if not colon:
-        raise BadCondition("%s needs its argument after a colon" % name)
-    if name == "review-path":
-        if argument not in REVIEW_PATHS:
-            raise BadCondition("review-path is fast or pull-request")
-    elif name in ("item-tag", "item-work-type"):
-        if not argument or len(argument) > CONDITION_NAME_MAX or CONTROL.search(argument) or argument != argument.strip():
-            raise BadCondition("%s names 1 to %d characters, with no control character and no space at either end"
-                               % (name, CONDITION_NAME_MAX))
-    elif name == "touches":
-        if (not argument or len(argument) > CONDITION_GLOB_MAX or WHITE.search(argument) or CONTROL.search(argument)
-                or BRANCH_DATE_TOKEN.search(argument) or argument.endswith("[-n]")):
-            raise BadCondition("touches is a glob of 1 to %d characters with no white space, no date token and no "
-                               "trailing [-n]" % CONDITION_GLOB_MAX)
-    else:
-        step, colon, word = argument.partition(":")
-        if not (colon and CONDITION_STEP.fullmatch(step) and CONDITION_WORD.fullmatch(word)):
-            raise BadCondition("step-verdict is step-verdict:<step id>:<VERDICT WORD>, a lower-case step id and an "
-                               "upper-case verdict word")
-    return negated, name, argument
-
-
-def verdict_value(entry, verdict):
-    """The verdict value a recorded verdict line names, or None (no verdict, or not the contract's)."""
-    parsed = parse_verdict(entry, verdict) if isinstance(verdict, str) else None
-    return parsed[0]["value"] if parsed else None
-
-
-ROUTING = None  # skills/build-item/scripts/routing.py, loaded only when a touches condition is decided
-
-
-def glob_matcher(glob):
-    """routing.py's one anchored glob matcher (first_match), never a copy: `**` crosses directories
-    and needs a character, `*` is one path segment, anything else is literal."""
-    global ROUTING
-    if ROUTING is None:
-        path = os.path.join(os.path.dirname(os.path.dirname(HERE)), "build-item/scripts/routing.py")
-        spec = importlib.util.spec_from_file_location("routing", path)
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-
-        def refuse(message):
-            raise BadCondition("touches: %s" % message)
-        module.fail = refuse
-        ROUTING = module
-    return lambda name: ROUTING.first_match(name, [glob]) is not None
-
-
-def facts_of(request):
-    """The facts a request carries for deciding conditions (references/conditions.md). A fact may be
-    null: the agent cannot know it, and a condition that needs it runs its step. Unknown keys are kept out."""
-    facts = request.get("facts", {})
-    if not isinstance(facts, dict):
-        raise Refuse("bad-request", "facts is an object")
-    out = {}
-    for key in FACT_LISTS + FACT_TEXTS:
-        if key not in facts:
-            continue
-        value = facts[key]
-        if value is None:
-            out[key] = None
-        elif key in FACT_TEXTS:
-            if not (isinstance(value, str) and len(value) <= FACT_TEXT_MAX):
-                raise Refuse("bad-request", "facts.%s is text of at most %d characters, or null" % (key, FACT_TEXT_MAX))
-            out[key] = value
-        else:
-            if not (isinstance(value, list) and len(value) <= FACT_LIST_MAX
-                    and all(isinstance(entry, str) and len(entry) <= FACT_TEXT_MAX for entry in value)):
-                raise Refuse("bad-request", "facts.%s is a list of at most %d texts, or null" % (key, FACT_LIST_MAX))
-            out[key] = value
-    return out
-
-
-def condition_fault(steps, contracts, index):
-    """Why a step's when does not hold together (the bad-condition refusal), or None."""
-    step = steps[index]
-    mode, text = step["when"]["mode"], step["when"]["condition"]
-    if mode == "condition" and text is None:
-        return "step %s runs only when a condition holds, and names none" % step["id"]
-    if mode != "condition" or text is None:
-        # A condition on a step of any other mode is kept and never read, as it always was: the
-        # tracker stores one beside `always`, and that step simply runs.
-        return None
-    try:
-        _, name, argument = parse_condition(text)
-    except BadCondition as error:
-        return "step %s: %s" % (step["id"], error)
-    if name == "step-verdict":
-        named, _, word = argument.partition(":")
-        earlier = [at for at in range(index) if steps[at]["id"] == named]
-        if not earlier:
-            return "step %s: step-verdict names %s, which is not an earlier step" % (step["id"], named)
-        entry = contracts[steps[earlier[0]]["contract"]]
-        if word not in [value["value"] for value in entry["verdict"]["values"]]:
-            return "step %s: step %s never answers %s" % (step["id"], named, word)
-    return None
-
-
 def never_optional(contracts):
     """The contracts a step must always run and stop on: those the catalog marks neverOptional, and
     the contracts that stand in for them (satisfiedBy)."""
@@ -1331,9 +1207,14 @@ def _shape_fault(definition):
     if definition.get("startsWhen") not in STARTS_WHEN:
         return "startsWhen must be one of %s" % ", ".join(STARTS_WHEN)
     if "endsBy" not in definition or definition["endsBy"] not in ENDS_BY:
-        return "endsBy must be ship, hand-up or null"
-    if (definition["startsWhen"] == "children-complete") != (definition["endsBy"] is not None):
-        return "a children-complete workflow ends by ship or hand-up, and any other ends by null"
+        return "endsBy must be ship, hand-up, review or null"
+    if (definition["startsWhen"] == "children-complete") != (definition["endsBy"] in ("ship", "hand-up")):
+        return "a children-complete workflow ends by ship or hand-up, and any other ends by null or review"
+    if definition["endsBy"] == "review":
+        if not _text(definition.get("reviewStatus"), REVIEW_STATUS_MAX):
+            return "a workflow ending by review names its reviewStatus, text of 1 to %d characters" % REVIEW_STATUS_MAX
+    elif definition.get("reviewStatus") is not None:
+        return "only a workflow ending by review names a reviewStatus"
     applies = definition.get("appliesTo")
     if not isinstance(applies, dict) or any(not isinstance(applies.get(key), list) or not all(isinstance(v, str) for v in applies[key])
                                             for key in APPLIES_TO):
@@ -1394,16 +1275,19 @@ def _shape_fault(definition):
                     for name, value in settings.items()):
                 return "%s.settings must map at most %d setting names to their values" % (at, SETTINGS_MAX)
             if "answerers" in step and (step["kind"] == "gate" or when["mode"] == "manual"):
-                # Read only where it means something: on any other step it is an unknown key, kept
-                # and never read, as it was before gates.
+                # Its shape is checked where it may stand; on any other step it is refused
+                # (unsupported-answerers) whatever it holds.
                 problem = _answerers_fault(step["answerers"])
                 if problem:
                     return "%s.answerers %s" % (at, problem)
+            if "changesGoTo" in step and step["kind"] == "gate" and not (
+                    isinstance(step["changesGoTo"], str) and SLUG.match(step["changesGoTo"])):
+                return "%s.changesGoTo must name a step by its id" % at
     return None
 
 
 def _answerers_fault(answerers):
-    """Why a gate's answerers list is not the schema's shape, or None."""
+    """Why the answerers list of an approval step or a step done by hand is not the schema's shape, or None."""
     if not isinstance(answerers, list) or len(answerers) > ANSWERERS_MAX:
         return "must be a list of at most %d entries" % ANSWERERS_MAX
     for entry in answerers:
@@ -1433,11 +1317,9 @@ def _credential_at(value, path="$"):
     return None
 
 
-def validate_definition(definition, contracts, plugin_version, in_work_tree, root=PLUGIN_ROOT, rehearsal=False, has_item=True,
-                        runners=None):
+def validate_definition(definition, contracts, plugin_version, in_work_tree, root=PLUGIN_ROOT, rehearsal=False, runners=None):
     """Refuse a definition this plugin cannot run whole. The codes are part of the contract.
-    `rehearsal`: the start asked to rehearse, so a dormant step skill is run. `has_item`: the run
-    names an item, which a step answered by a person in the tracker needs."""
+    `rehearsal`: the start asked to rehearse, so a dormant step skill is run."""
     problem = _shape_fault(definition)
     if problem:
         raise Refuse("bad-schema", problem)
@@ -1458,16 +1340,16 @@ def validate_definition(definition, contracts, plugin_version, in_work_tree, roo
     if not plugin_version or _version(definition["minPluginVersion"]) > _version(plugin_version):
         raise Refuse("plugin-too-old", "the workflow needs plugin %s; this is %s" % (
             definition["minPluginVersion"], plugin_version or "an unreadable version"))
+    if definition["endsBy"] == "review":
+        # Handing the item to review when the run ends is done by DevStride's own engine, never on the machine.
+        raise Refuse("engine-only", "the workflow hands its item to review when it ends: DevStride runs this workflow; "
+                     "start the run through DevStride")
     names = set(CONTRACT.match(name).group(1) for name in contracts)
     for step in steps:
         if step["contract"] not in contracts:
             if CONTRACT.match(step["contract"]).group(1) in names:
                 raise Refuse("unknown-contract-major", "step %s: this plugin does not know %s" % (step["id"], step["contract"]))
             raise Refuse("unknown-contract", "step %s: no contract is called %s" % (step["id"], step["contract"]))
-    for index in range(len(steps)):
-        problem = condition_fault(steps, contracts, index)
-        if problem:
-            raise Refuse("bad-condition", problem)
     for index, step in enumerate(steps):
         if step["run"]["source"] == "off":
             continue
@@ -1515,7 +1397,7 @@ def validate_definition(definition, contracts, plugin_version, in_work_tree, roo
             continue
         # Never conditional, by hand or carried on past, whether or not a later step relies on it.
         # Switching one off stays under the rule above (`required-off`, when a later step requires
-        # it), exactly as before these features: a tracker that publishes none of them sees no change.
+        # it). These faults are named before any engine-only refusal: such a step runs nowhere.
         if step["run"]["source"] == "off":
             continue
         if step["when"]["mode"] != "always":
@@ -1525,26 +1407,48 @@ def validate_definition(definition, contracts, plugin_version, in_work_tree, roo
                 step["id"], step["contract"]))
     for step in steps:
         gate, manual = step["kind"] == "gate", step["when"]["mode"] == "manual"
+        if "answerers" in step and not (gate or manual):
+            raise Refuse("unsupported-answerers", "step %s names who answers it, and only an approval step or a step a person "
+                         "does by hand is answered by a person" % step["id"])
+        if "changesGoTo" in step and not gate:
+            raise Refuse("unsupported-answerers", "step %s names where a request for changes goes back to, and only an approval "
+                         "step is asked for changes" % step["id"])
         if gate != (step["contract"] == GATE_CONTRACT):
             raise Refuse("unsupported-gate", "step %s: a gate is a step of kind gate with contract %s, and only a gate has it" % (
                 step["id"], GATE_CONTRACT))
         if gate and (step["run"]["source"], step["run"]["ref"]) != ("builtin", GATE_REF):
             raise Refuse("unsupported-gate", "step %s is a gate, which runs only the reserved built-in reference %s" % (step["id"], GATE_REF))
         if gate and manual:
-            raise Refuse("unsupported-when", "step %s is a gate, which runs always or on a condition, never by hand" % step["id"])
+            raise Refuse("unsupported-when", "step %s is a gate, which a person answers in DevStride: never a step done by hand"
+                         % step["id"])
         if gate and step["onFail"] != "stop":
             raise Refuse("unsupported-on-fail", "step %s is a gate, which always stops the run when it is not approved" % step["id"])
+        if gate:
+            # An approval step is asked, answered and carried on by DevStride's own engine, never on the machine.
+            raise Refuse("engine-only", "step %s is an approval step: DevStride runs this step; start the run through "
+                         "DevStride" % step["id"])
         if manual != (step["contract"] == CHECKPOINT_CONTRACT) or (manual and (
                 step["kind"], step["run"]["source"], step["run"]["ref"]) != ("step", "builtin", CHECKPOINT_REF)):
             raise Refuse("unsupported-checkpoint", "step %s: a step a person does by hand runs manual, with contract %s and the "
                          "reserved built-in reference %s, and only such a step has that contract" % (step["id"], CHECKPOINT_CONTRACT, CHECKPOINT_REF))
-        if (gate or manual) and not has_item and step["run"]["source"] != "off":
-            # The tracker files a person's answer under the run's item, and a parked run is found again by it.
-            raise Refuse("gate-needs-item", "step %s is answered by a person in the tracker, which needs an item; this run names none" % step["id"])
+    for step in steps:
+        # What DevStride's own engine decides and carries on, never this runner: a step a person does
+        # by hand, a step that runs only when its condition holds, and a step whose failure the run
+        # carries on past (but the built-in behaviors report's, BUILTIN_CONTINUE).
+        if step["when"]["mode"] == "manual":
+            raise Refuse("engine-only", "step %s is a step a person does by hand: DevStride runs this step; start the run "
+                         "through DevStride" % step["id"])
+        if step["when"]["mode"] == "condition":
+            raise Refuse("engine-only", "step %s runs only when its condition holds: DevStride decides this step; start the "
+                         "run through DevStride" % step["id"])
+        if step["onFail"] == "continue" and step["contract"] not in BUILTIN_CONTINUE:
+            raise Refuse("engine-only", "step %s carries on when it fails: DevStride runs this step; start the run through "
+                         "DevStride" % step["id"])
+    for step in steps:
         source = step["run"]["source"]
         if source == "library" and not (_whole(step["run"]["version"]) and step["run"]["version"] >= 1):
             raise Refuse("library-version", "step %s runs a library skill, which must name a pinned version" % step["id"])
-        if source == "builtin" and contracts[step["contract"]]["builtinSkill"] is None and not (gate or manual):
+        if source == "builtin" and contracts[step["contract"]]["builtinSkill"] is None:
             raise Refuse("unsupported-source", "step %s: this plugin runs no %s skill for %s" % (step["id"], source, step["contract"]))
         if source in RUNNER_SOURCES and step["contract"] != RUNNER_CONTRACT:
             raise Refuse("unsupported-source", "step %s: only a team's own step (%s) is run by an approved %s" % (
@@ -1562,16 +1466,13 @@ def validate_definition(definition, contracts, plugin_version, in_work_tree, roo
         if step["run"]["source"] != "builtin":
             continue
         ref = step["run"]["ref"]
-        gate, manual = step["kind"] == "gate", step["when"]["mode"] == "manual"
-        # The reserved built-in references gate and checkpoint need no skill file; every other names one.
-        if not (gate or manual) and (not SLUG.match(ref) or not os.path.isfile(os.path.join(root, "skills", ref, "SKILL.md"))):
+        if not SLUG.match(ref) or not os.path.isfile(os.path.join(root, "skills", ref, "SKILL.md")):
             raise Refuse("skill-missing", "step %s names the skill %s, which this plugin does not have" % (step["id"], ref))
         if ref in DORMANT_SKILLS and not rehearsal:
             # Whatever handed the definition over (a file, the request itself, the tracker's answer):
-            # nothing asks a person through a tool the tracker may not have, and no dormant skill runs.
-            what = "is an approval gate" if gate else "is a checkpoint" if manual else "runs the skill %s" % ref
-            raise Refuse("skill-dormant", "step %s %s, which this plugin has not switched on yet (%s)" % (
-                step["id"], what, DORMANT_SKILLS[ref]))
+            # no dormant skill runs.
+            raise Refuse("skill-dormant", "step %s runs the skill %s, which this plugin has not switched on yet (%s)" % (
+                step["id"], ref, DORMANT_SKILLS[ref]))
     for step in steps:
         declared = STEP_SETTINGS.get(step["contract"], {})
         for name, value in sorted(step.get("settings", {}).items()):
@@ -1603,7 +1504,7 @@ NOTICES = {
     "organization": "Using your organization's workflow {name} (version {n}).",
 }
 # Why the runner hands a step out again, as an event names it (None: the plain order, or a person's resume).
-EVENT_CAUSES = (None, "stale", "mismatch", "rewind", "redo", "changes", "reclaim")
+EVENT_CAUSES = (None, "stale", "mismatch", "rewind", "redo", "changes")
 SOURCE_LABELS = {
     None: "your organization's", "not-fetched": "built-in", "no-match": "built-in",
     "ABSENT": "built-in (DevStride unavailable)", "FORBIDDEN": "built-in (DevStride unavailable)",
@@ -1627,10 +1528,11 @@ def _one_line(text):
     return re.sub(r"\s+", " ", CONTROL.sub(" ", str(text))).strip()
 
 
-def choose_definition(builtin, fetched, trigger, contracts, version, in_work_tree, context, rehearsal=False, has_item=True):
+def choose_definition(builtin, fetched, trigger, contracts, version, in_work_tree, context, rehearsal=False):
     """Which definition a run pins: the organization's when the tracker's answer is whole, sound
-    and runnable here, else the built-in one. Every fault is a fallback but one: a step naming a runner
-    this repository does not approve refuses (unknown-runner), never running the built-in without it."""
+    and runnable here, else the built-in one. Every fault is a fallback but two: a step naming a runner
+    this repository does not approve refuses (unknown-runner), never running the built-in without it;
+    and a workflow only DevStride runs refuses (engine-only), never running the built-in in its place."""
     def fallback(code, **fields):
         notice = NOTICES[code]
         return {"definition": builtin, "source": "builtin", "reason": code, "skills": [], "organizationId": None,
@@ -1662,12 +1564,12 @@ def choose_definition(builtin, fetched, trigger, contracts, version, in_work_tre
                 not version or _version(required) > _version(version)):
             return fallback("plugin-too-old", required=required, running=version or "unknown")
     try:
-        steps = validate_definition(definition, contracts, version, in_work_tree, rehearsal=rehearsal, has_item=has_item,
+        steps = validate_definition(definition, contracts, version, in_work_tree, rehearsal=rehearsal,
                                     runners=approved_runners(definition, context.get("cwd") or os.getcwd()))
         check_context(steps, contracts, context)
     except Refuse as refusal:
-        if refusal.code == "unknown-runner":
-            raise  # the team's own step cannot run here: stop, never the built-in without it
+        if refusal.code in ("unknown-runner", "engine-only"):
+            raise  # the team's own step, or a step only DevStride runs, cannot run here: stop, never the built-in without it
         return fallback("unrunnable", reason=_one_line(shown(str(refusal))).rstrip("."))
     name = match.get("name") if isinstance(match.get("name"), str) and match["name"] else definition["name"]
     number = match.get("version") if _whole(match.get("version")) else definition["version"]
@@ -2411,8 +2313,7 @@ BATCH_MAX_BYTES = 384 * 1024  # one batch's events, well under what DevStride ta
 LEFT_BEHIND_TRIES = 3         # how often an ended run's history is tried before it is left for a person
 # What a payload over its limit loses, in order, and what stands in its place.
 EVENT_SPARE = (("proof", None), ("result", None), ("evidence", []), ("skillManifest", []), ("observed", None),
-               ("context", {}), ("answer", None), ("continuedPastFailures", []), ("openCheckpoints", []),
-               ("skippedByCondition", []), ("resetStepIds", []))
+               ("context", {}), ("answer", None), ("continuedPastFailures", []), ("resetStepIds", []))
 
 
 def epoch_of(text):
@@ -2583,13 +2484,6 @@ def fit_event(event):
     if payload.get("result") is not None and event_bytes(payload["result"]) > RESULT_MAX_BYTES:
         payload["result"] = None
         left.append("result")
-    facts = (payload.get("observed") or {}).get("conditionFacts")
-    if isinstance(facts, dict) and over():
-        # The facts a condition was decided from are the largest thing a command reads: the lists go first.
-        for key in sorted(facts):
-            if isinstance(facts[key], list):
-                facts[key] = []
-                left.append("observed.conditionFacts.%s" % key)
     for key, empty in EVENT_SPARE:
         if not over():
             break
@@ -3863,78 +3757,6 @@ def end_conversation(world, folder, state):
         pass
 
 
-# --- an approval gate ------------------------------------------------------------------------------
-
-GATE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$")
-GATE_NOTE_MAX = 1000
-# The two answers an agent may give a gate itself; every other one is a person's, read from the tracker.
-GATE_AGENT_VALUES = ("REQUESTED", "UNAVAILABLE")
-# get_workflow_gate answers { status: pending | answered | withdrawn, answer: approve | changes | reject, ... }:
-# a gate still pending or withdrawn says so in its status; an answered one names the decision in its answer.
-GATE_OPEN = {"pending": "pending", "requested": "pending", "waiting": "pending", "withdrawn": "withdrawn"}
-GATE_ANSWERS = {"approve": "approved", "approved": "approved", "changes": "changes", "changes-requested": "changes",
-                "changes_requested": "changes", "reject": "rejected", "rejected": "rejected"}
-# A checkpoint is answered done or skipped, and only a checkpoint is: an approval's words keep it waiting, and the other way round.
-CHECKPOINT_ANSWERS = {"done": "done", "skipped": "skipped", "skip": "skipped"}
-GATE_SUMMARY = ("Write the summary yourself, in at most 1,000 characters: what was done, what you ask the person to "
-                "approve, and what you will do if they approve, ask for changes or reject. No secrets, tokens or personal data.")
-GATE_THEN = ("Call request_workflow_gate on the DevStride connection with these arguments plus your summary, then call done "
-             "with the first line APPROVAL: REQUESTED and the tool's answer as the fenced json result block. If the tool is "
-             "absent, refuses or cannot be reached, call done with APPROVAL: UNAVAILABLE <reason>: the run stops at the gate "
-             "and never goes on unapproved.")
-CHECKPOINT_SUMMARY = ("Write what the person should do and what result you need, in at most 1,000 characters, from the "
-                      "step's instruction. No secrets, tokens or personal data.")
-CHECKPOINT_THEN = ("Call request_workflow_gate on the DevStride connection with these arguments plus your text as the summary, then "
-                   "call done with the first line CHECKPOINT: REQUESTED and the tool's answer as the fenced json result block. If "
-                   "the tool is absent, refuses or cannot be reached, call done with CHECKPOINT: UNAVAILABLE <reason>.")
-GATE_WAIT = "Ask your person to answer it in DevStride; ask your agent to continue when they have. Do not poll."
-FACTS_THEN = ("Collect the facts named in needs as skills/run-workflow/references/conditions.md says, then call next with "
-              "{\"facts\": {...}}; pass a fact you cannot know as null, and the step runs.")
-GATE_CHECK = ("When asked to continue, call get_workflow_gate once with these arguments and pass its answer to next as "
-              "{\"gateAnswer\": <the answer>}; if the read fails, pass {\"gateAnswer\": {\"unavailable\": true}}.")
-GATE_WITHDRAWN = ("The gate at step %s was withdrawn: the run ended in DevStride before anyone answered it, so this run "
-                  "has ended too. Start the workflow again to ask for approval anew.")
-GATE_CHANGES = ("Make the changes the note asks for, then call next: an earlier step whose proof the changes made stale "
-                "runs again before the gate is requested again.")
-
-
-def gate_object(value):
-    """The gate in a tool's answer: the answer itself, or the data or gate object it wraps it in."""
-    for _ in range(3):
-        if not isinstance(value, dict) or "id" in value or "gateId" in value:
-            break
-        inner = next((value[key] for key in ("data", "gate") if isinstance(value.get(key), dict)), None)
-        if inner is None:
-            break
-        value = inner
-    return value if isinstance(value, dict) else None
-
-
-def gate_decision(gate, answers=GATE_ANSWERS):
-    """pending, withdrawn, or the decision `answers` names (approved, changes or rejected for a gate;
-    done or skipped for a checkpoint). The status decides first (pending or withdrawn); then the
-    decision word, from answer, decision or status. Anything else is pending: never approved."""
-    words = dict((key, gate[key].strip().lower()) for key in ("status", "answer", "decision") if isinstance(gate.get(key), str))
-    if words.get("status") in GATE_OPEN:
-        return GATE_OPEN[words["status"]]
-    return next((answers[words[key]] for key in ("answer", "decision", "status") if words.get(key) in answers), "pending")
-
-
-def gate_id_of(gate):
-    for key in ("id", "gateId"):
-        value = (gate or {}).get(key)
-        if isinstance(value, str) and GATE_ID.match(value):
-            return value
-    return None
-
-
-def gate_note(gate):
-    """A person's note on their answer, as one line of at most 1,000 characters; never a credential."""
-    note = next((gate[key] for key in ("note", "comment", "answerNote", "reason") if isinstance(gate.get(key), str)), "")
-    note = _one_line(note)[:GATE_NOTE_MAX]
-    return WITHHELD if note and has_secret(note) else note
-
-
 # --- one run -----------------------------------------------------------------------------------
 
 def ended_well(record):
@@ -3963,7 +3785,6 @@ class Run:
         self.keeping = None     # whether the run keeps a history: decided once, at the first event
         self.stop_event = None  # the run-stopped event of this command, which its call site may add to
         self.commit = None      # the commit HEAD is on, read once per command
-        self.facts = {}         # what this command was told for deciding conditions (facts_of)
         self.decided = []       # steps this command answered from the repository's config (config_skip)
         self.config = MISSING   # .claude/ds-config.json of the run's checkout, read once per command
 
@@ -4060,7 +3881,7 @@ class Run:
         if result and isinstance(result.get("answer"), str):
             result = dict(result, answer=event_answer(result["answer"]))  # a person's reply, cut and withheld as run-resumed carries it
         payload = {"verdictLine": event_line(record["verdict"], "No verdict"), "value": None, "class": event_text(record["class"], 100),
-                   "status": status if status in ("done", "failed", "skipped", "waiting", "parked", "open") else "failed",
+                   "status": status if status in ("done", "failed", "skipped", "waiting") else "failed",
                    "continued": bool(record.get("continued")), "evidence": REPORT.clean_evidence(record["evidence"]),
                    "links": REPORT.clean_links(record["links"]),
                    "result": result,
@@ -4151,8 +3972,7 @@ class Run:
         """A built-in step the repository's config answers by itself (config_skip): recorded done
         as if its skill had answered, with no model turn. True when it was."""
         step, entry = self.steps[index], self.entry(index)
-        if ("configSkip" not in entry or step["run"]["source"] != "builtin" or step["run"].get("ref") != entry["builtinSkill"]
-                or self.asks_person(index)):
+        if "configSkip" not in entry or step["run"]["source"] != "builtin" or step["run"].get("ref") != entry["builtinSkill"]:
             return False
         try:
             payload = self.payload(index)
@@ -4370,7 +4190,7 @@ class Run:
             if value is MISSING and not optional:
                 raise KeyError(key)
             out[key] = None if value is MISSING else value
-        if "answer" not in out and not self.is_gate(index) and isinstance(record.get("answer"), str):
+        if "answer" not in out and isinstance(record.get("answer"), str):
             # A person's answer to what this step asked reaches it whatever its contract maps: a step
             # handed back as a question is resumed with their words, and only the payload carries them.
             out["answer"] = record["answer"]
@@ -4389,166 +4209,11 @@ class Run:
                    "target": context.get("workingBase"), "stage": stage}
         return request if stage and all(isinstance(value, str) and value for value in request.values()) else None
 
-    def is_gate(self, index):
-        return self.steps[index]["kind"] == "gate"
-
-    def is_checkpoint(self, index):
-        return self.steps[index]["when"]["mode"] == "manual"
-
-    def asks_person(self, index):
-        """A gate or a checkpoint: requested in the tracker, answered there by a person, never by an agent."""
-        return self.is_gate(index) or self.is_checkpoint(index)
-
-    def blocks(self, index):
-        """True when the run waits for the person's answer: every gate, and a checkpoint that stops on failure."""
-        return self.is_gate(index) or self.steps[index]["onFail"] == "stop"
-
     def continues(self, index):
-        """A non-blocking step: its failure is recorded and the run goes on. Never a gate or a required step."""
+        """A non-blocking step (start lets only the behaviors report be one): its failure is recorded
+        and the run goes on. Never a required step."""
         step = self.steps[index]
-        return step["onFail"] == "continue" and not self.is_gate(index) and step["contract"] not in never_optional(self.contracts)
-
-    def step_line(self, index):
-        step = self.steps[index]
-        return {"id": step["id"], "name": step["name"], "phase": step["phase"], "contract": step["contract"],
-                "attempt": self.record(index)["attempt"]}
-
-    def handout(self, index):
-        return self.gate_request(index) if self.asks_person(index) else self.run_answer(index)
-
-    def gate_request(self, index):
-        """request-gate: the agent writes the summary and asks the tracker; a gate or a checkpoint never runs a skill."""
-        step, record = self.steps[index], self.record(index)
-        checkpoint = self.is_checkpoint(index)
-        verdicts = [{"stepId": earlier["id"], "name": earlier["name"], "verdict": self.record(at)["verdict"]}
-                    for at, earlier in enumerate(self.steps[:index]) if self.record(at)["verdict"]]
-        answer = {"action": "request-gate", "runId": self.state["runId"], "step": self.step_line(index),
-                  "kind": "checkpoint" if checkpoint else "approval", "blocking": self.blocks(index),
-                  "attempt": record["attempt"], "contract": step["contract"], "item": self.state["item"],
-                  "payload": self.payload(index), "verdicts": verdicts, "tool": "request_workflow_gate",
-                  "arguments": {"runId": self.state["runId"], "stepId": step["id"], "attempt": record["attempt"]},
-                  "summaryGuidance": CHECKPOINT_SUMMARY if checkpoint else GATE_SUMMARY,
-                  "then": CHECKPOINT_THEN if checkpoint else GATE_THEN,
-                  "heartbeat": {"phase": self.entry(index)["claimPhase"], "stage": None, "shipIntent": None}}
-        if checkpoint:
-            answer["instruction"] = step["summary"]  # what the person is asked to do, as the workflow says it
-        return answer
-
-    def gate_parked(self, index, note=None):
-        """parked: the run is parked at the gate until a person answers it in the tracker."""
-        gate = self.record(index)["gate"]
-        answer = {"action": "parked", "runId": self.state["runId"], "step": self.step_line(index),
-                  "gate": {"id": gate["id"], "since": gate["since"]}, "check": "get_workflow_gate",
-                  "arguments": {"gateId": gate["id"]}, "advice": GATE_WAIT, "then": GATE_CHECK}
-        if note:
-            answer["note"] = note
-        return answer
-
-    def parked_gate(self):
-        """The gate or blocking checkpoint the run is parked at, or None."""
-        for index in range(len(self.steps)):
-            if self.parked_at(index):
-                return index
-        return None
-
-    def parked_at(self, index):
-        record = self.record(index)
-        return self.asks_person(index) and record["status"] == "parked" and bool(record.get("gate"))
-
-    def left_open(self, index):
-        """A non-blocking checkpoint asked and not yet answered: the run went on without it."""
-        record = self.record(index)
-        return self.is_checkpoint(index) and record["status"] == "open" and bool(record.get("gate"))
-
-    def requested_gate(self, text):
-        """(gate id, since) from the request tool's answer in a REQUESTED step's result block."""
-        try:
-            block = json.loads(text) if text and len(text.encode("utf-8")) <= RESULT_MAX_BYTES else None
-        except (ValueError, RecursionError):
-            block = None
-        gate = gate_object(block)
-        since = next((gate[key] for key in ("requestedAt", "createdAt") if isinstance(gate.get(key), str)), None) if gate else None
-        return gate_id_of(gate), since if isinstance(since, str) and REPORT.ISO.match(since) else self.world.now()
-
-    def answer_gate(self, answer):
-        """Map the person's answer, as get_workflow_gate read it, to the run's next action. Anything that
-        is not a readable approval of this gate keeps the run waiting: a gate is never read as approved."""
-        state = self.state
-        index = self.parked_gate()
-        if index is None or state["outcome"] or state["stopped"] or state["current"]:
-            raise Refuse("not-parked", "the run is not parked at a gate, so there is no answer to read")
-        if not isinstance(answer, dict):
-            raise Refuse("bad-request", "gateAnswer is the get_workflow_gate answer as one JSON object")
-        step, record, entry = self.steps[index], self.record(index), self.entry(index)
-        if answer.get("unavailable") is True:
-            return self.gate_parked(index, "The gate could not be read, so the run is still parked; it is never read as approved.")
-        gate = gate_object(answer)
-        named = gate_id_of(gate)
-        if named is None:
-            # No gate id, or one that is no id: nothing says the answer is this gate's, so it moves nothing.
-            return self.gate_parked(index, "That answer names no gate, so it cannot be read as this gate's; the run is still parked.")
-        if named != record["gate"]["id"]:
-            return self.gate_parked(index, "That answer is not for this gate, so the run is still parked.")
-        checkpoint = self.is_checkpoint(index)
-        status = gate_decision(gate, CHECKPOINT_ANSWERS if checkpoint else GATE_ANSWERS)
-        if status == "pending":
-            return self.gate_parked(index)
-        if status == "withdrawn":
-            # DevStride withdraws a run's open gates when the run ends there, so nobody can answer this one now
-            # and the run cannot go on: it ends interrupted, as a run whose item was finished elsewhere does.
-            record.update(status="failed", endedAt=self.world.now(), redo=None, result={"gateId": record["gate"]["id"], "status": status})
-            record["class"] = "stop"
-            self.answered(index, "person", gate=self.gate_of(index, status))
-            return dict(self.finish("interrupted"), note=GATE_WITHDRAWN % step["id"])
-        # A person's answer is one event of the run's history, as the runner read it: who gave it is DevStride's to fill in.
-        if checkpoint:
-            value = next(v for v in entry["verdict"]["values"] if v["value"] == {"done": "DONE", "skipped": "SKIPPED"}[status])
-            record.update(verdict="%s: %s" % (entry["verdict"]["label"], value["value"]), endedAt=self.world.now(), redo=None,
-                          result={"gateId": record["gate"]["id"], "status": status})
-            record["class"] = value["class"]
-            record["status"] = "done" if status == "done" else "skipped"
-            if status == "done":
-                record.update(doneSeq=state["seq"] + 1, autoRedo=0, refresh=False)
-            self.answered(index, "person", value=value["value"], gate=self.gate_of(index, status))
-            return self.advance()
-        value = next(v for v in entry["verdict"]["values"] if v["value"] == {"approved": "APPROVED", "changes": "CHANGES",
-                                                                              "rejected": "REJECTED"}[status])
-        note = gate_note(gate) if value["detail"] != "none" else ""
-        verdict = REPORT.clean_verdict("%s: %s %s" % (entry["verdict"]["label"], value["value"], note))
-        record.update(verdict=verdict, endedAt=self.world.now(), redo=None, result={"gateId": record["gate"]["id"], "status": status})
-        record["class"] = value["class"]
-        exhausted = status == "changes" and record["autoRedo"] + 1 >= entry.get("maxAutoRedo", AUTO_REDO_LIMIT)
-        if status == "approved":
-            record.update(status="done", doneSeq=state["seq"] + 1, autoRedo=0, refresh=False)
-        elif status == "rejected" or exhausted:
-            record["status"] = "failed"
-        else:
-            record.update(status="done", redo="changes")
-        self.answered(index, "person", value=value["value"], gate=self.gate_of(index, status))
-        if status == "approved":
-            return self.advance()
-        if status == "rejected":
-            return self.stop("failed", verdict, index)
-        if exhausted:
-            return self.stop("attempts-exhausted", "step %s was sent back for changes on %d attempts; a person decides how "
-                             "to go on" % (step["id"], record["attempt"]), index)
-        return {"action": "address-changes", "runId": state["runId"], "step": self.step_line(index), "note": note,
-                "attempt": record["attempt"] + 1, "then": GATE_CHANGES}
-
-    def gate_of(self, index, status=None):
-        """The gate a step asked a person through, as an event names it; with the person's answer once it is read."""
-        gate = self.record(index).get("gate") or {}
-        named = {"id": event_text(gate.get("id"), 100) or "unknown", "since": event_text(gate.get("since"), 40)}
-        if status:
-            named["status"] = status
-        return named
-
-    def claim_step(self):
-        """The first finished story claim step, which an adopted parked run asks again first, or None."""
-        for index, step in enumerate(self.steps):
-            if step["contract"] == "claim@1" and ended_well(self.record(index)):
-                return step["id"]
-        return None
+        return step["onFail"] == "continue" and step["contract"] not in never_optional(self.contracts)
 
     def run_answer(self, index):
         step, record, entry = self.steps[index], self.record(index), self.entry(index)
@@ -4638,9 +4303,7 @@ class Run:
         payload = {
             "outcome": event_line(outcome, "ended")[:64], "trackerOutcome": tracker_outcome(self.state, outcome),
             "recordedOutcome": self.state.get("recordedOutcome"),
-            "continuedPastFailures": answer["continuedPastFailures"][:EVENT_LIST_MAX],
-            "openCheckpoints": answer["openCheckpoints"][:EVENT_LIST_MAX],
-            "skippedByCondition": answer["skippedByCondition"][:EVENT_LIST_MAX]}
+            "continuedPastFailures": answer["continuedPastFailures"][:EVENT_LIST_MAX]}
         payload.update(self.summary())
         self.emit("run-finished", payload)
         return answer
@@ -4673,14 +4336,9 @@ class Run:
                 results[step["contract"]] = self.record(index)["result"]
         return {"action": "finished", "runId": self.state["runId"], "outcome": self.state["outcome"],
                 "recordedOutcome": self.state.get("recordedOutcome"), "results": results,
-                # What did not stop the run, never hidden: failures it went on past, checkpoints still
-                # waiting for a person, and the steps whose condition was false.
+                # What did not stop the run, never hidden: the failures it went on past.
                 "continuedPastFailures": [{"stepId": step["id"], "verdict": self.record(index)["verdict"]}
-                                          for index, step in enumerate(self.steps) if self.record(index).get("continued")],
-                "openCheckpoints": [{"stepId": step["id"], "gateId": self.record(index)["gate"]["id"]}
-                                    for index, step in enumerate(self.steps) if self.left_open(index)],
-                "skippedByCondition": [step["id"] for index, step in enumerate(self.steps)
-                                       if self.record(index).get("skippedByCondition")]}
+                                          for index, step in enumerate(self.steps) if self.record(index).get("continued")]}
 
     def fail_or_stop(self, index, kind, reason):
         """A step that failed: a non-blocking one is marked so and the run goes on; any other stops it."""
@@ -4700,57 +4358,6 @@ class Run:
                 return "step %s needs the proof of step %s, which ended %s and gave none" % (
                     self.steps[index]["id"], self.steps[given]["id"], self.record(given)["status"])
         return None
-
-    def condition_decision(self, index):
-        """(decision, needs, note) for a conditional step: decision True, False or None (undecided:
-        the step runs, the note says why); needs, the facts to ask for first."""
-        text = self.steps[index]["when"]["condition"]
-        negated, name, argument = parse_condition(text)
-        unknown = None
-        if name == "has-repository":
-            value = isinstance(self.state["context"].get("repository"), str)
-        elif name == "review-path":
-            at = self.provider(index, "review@1")
-            path = (self.record(at)["proof"] or {}).get("path") if at is not None and self.record(at)["status"] == "done" else None
-            value, unknown = (None, "the review path") if path is None else (path == REVIEW_PATHS[argument], None)
-        elif name == "step-verdict":
-            named, _, word = argument.partition(":")
-            at = self.index_of(named)
-            value = verdict_value(self.entry(at), self.record(at)["verdict"]) == word
-        else:
-            fact = CONDITION_FACTS[name]
-            if fact not in self.facts:
-                return None, [fact], None
-            known = self.facts[fact]
-            seen = self.observed.setdefault("conditionFacts", {})
-            if known is None and fact in FACT_LISTS:
-                seen["unknown"] = sorted(set(seen.get("unknown", []) + [fact]))  # a list the agent could not know
-            else:
-                seen[fact] = known[:EVENT_FACTS_MAX] if isinstance(known, list) else known
-            if known is None:
-                value, unknown = None, fact
-            elif name == "item-tag":
-                value = any(tag.strip().casefold() == argument.casefold() for tag in known)
-            elif name == "item-work-type":
-                value = known.strip().casefold() == argument.casefold()
-            else:
-                matches = glob_matcher(argument)
-                value = any(matches(path) for path in known)
-        if value is None:
-            return None, [], "condition could not be decided: %s unknown" % unknown
-        return value != negated, [], None
-
-    def need_facts(self, index, needs):
-        return {"action": "need-facts", "runId": self.state["runId"], "step": self.step_line(index),
-                "condition": self.steps[index]["when"]["condition"], "needs": needs, "then": FACTS_THEN}
-
-    def skip_by_condition(self, index):
-        """A step whose condition was false: shown skipped, with the condition as its reason."""
-        record, moment = self.record(index), self.world.now()
-        record.update(status="skipped", verdict=REPORT.clean_verdict("SKIPPED: %s was false" % self.steps[index]["when"]["condition"]),
-                      evidence=[], links={}, startedAt=moment, endedAt=moment, skippedByCondition=True)
-        record["class"] = "skipped"
-        self.decided_event(index, "skipped-by-condition")
 
     def no_change_before(self, index):
         """True when an earlier step finished with a no-change verdict the runner accepted."""
@@ -4783,12 +4390,12 @@ class Run:
             except GitFailed as error:
                 return self.stop("proof", "the commit step %s would merge cannot be read: %s" % (step["id"], error), index)
         # The one counting rule (references/workflow-runner.md, "Counting a step's re-issues"). Counted:
-        # the runner's own re-issues (a stale or mismatched proof, the step a rewind goes back to) and a
-        # person's changes at a gate, each against the contract's maxAutoRedo or the default; a step's own
-        # redo:self only where its contract sets maxAutoRedo. Never counted: the plain order, a person's
-        # resume, and the story claim asked again for an adopted parked run (reclaim).
+        # the runner's own re-issues (a stale or mismatched proof, the step a rewind goes back to),
+        # each against the contract's maxAutoRedo or the default; a step's own
+        # redo:self only where its contract sets maxAutoRedo. Never counted: the plain order and a person's
+        # resume.
         entry = self.contracts[step["contract"]]
-        if cause and cause != "reclaim" and (cause != "redo" or "maxAutoRedo" in entry):
+        if cause and (cause != "redo" or "maxAutoRedo" in entry):
             record["autoRedo"] += 1
             limit = entry.get("maxAutoRedo", AUTO_REDO_LIMIT)
             if record["autoRedo"] >= limit:
@@ -4839,8 +4446,6 @@ class Run:
             ran = {"source": source, "ref": ref}
             if spec is not None and spec["kind"] == source:
                 ran["hash"] = runner_module().spec_hash(spec)
-        elif self.asks_person(index):
-            ran = {"source": "builtin", "ref": GATE_REF if self.is_gate(index) else CHECKPOINT_REF, "version": self.state["pluginVersion"]}
         else:
             try:
                 with open(os.path.join(PLUGIN_ROOT, "skills", ref, "SKILL.md"), "rb") as handle:
@@ -4850,7 +4455,7 @@ class Run:
             ran = {"source": "builtin", "ref": ref, "version": self.state["pluginVersion"], "hash": digest}
         # A step re-issued only to refresh its own stale proof does not void the steps that rely
         # on it: they hold their own proofs (a rebase that leaves the patch alone keeps the review).
-        refresh = cause in ("stale", "reclaim") or (cause == "mismatch" and record.get("refresh", False))
+        refresh = cause == "stale" or (cause == "mismatch" and record.get("refresh", False))
         record.update(attempt=record["attempt"] + 1, status="issued", verdict=None, evidence=[], links={},
                       startedAt=self.world.now(), endedAt=None, refresh=refresh, redo=None, issuedHead=self.commit, ran=ran,
                       waiting=None)
@@ -4859,18 +4464,17 @@ class Run:
         if step["run"]["source"] == "library":
             record["libraryFile"], record["libraryFetches"] = resolved["file"], 0
         record["class"] = None
-        record.pop("gate", None)
         self.state["current"] = {"stepId": step["id"], "attempt": record["attempt"]}
-        issued = {"action": "request-gate" if self.asks_person(index) else "run",
+        issued = {"action": "run",
                   "cause": cause if cause in EVENT_CAUSES else "stale", "autoRedo": record["autoRedo"],
-                  "agent": None if self.asks_person(index) else step_agent(entry, step["run"]["source"]),
+                  "agent": step_agent(entry, step["run"]["source"]),
                   "ran": self.step_ran(index), "issuedHead": self.commit, "refresh": refresh, "phase": event_text(step["phase"], 200)}
         if cause == "superseded":
             issued["superseded"] = True  # an earlier step it relies on ran again after it; told as stale, and said here
         self.emit("step-issued", issued, index)
         if self.decide_from_config(index):
             return self.advance()
-        return self.handout(index)
+        return self.run_answer(index)
 
     def manifest_line(self, index):
         step = self.steps[index]
@@ -4942,10 +4546,7 @@ class Run:
                     return self.issue(index, None)
                 record["libraryFile"] = found["path"]
             self.branch_fault(index, handed_back=True)
-            return self.handout(index)  # nothing changed, so the history gains nothing
-        if state.get("reclaim"):
-            # An adopted run parked at a gate: the story claim is asked again first, so this session holds it.
-            return self.issue(self.index_of(state["reclaim"]), "reclaim")
+            return self.run_answer(index)  # nothing changed, so the history gains nothing
         for index, step in enumerate(self.steps):
             record = self.record(index)
             if step["run"]["source"] == "off":
@@ -4955,10 +4556,8 @@ class Run:
                     record["class"] = "skipped"
                     self.decided_event(index, "off")
                 continue
-            if self.parked_at(index):
-                return self.gate_parked(index)
-            if record.get("continued") or self.left_open(index):
-                continue  # a non-blocking step that failed, or a checkpoint left for the person: shown, never re-run
+            if record.get("continued"):
+                continue  # a non-blocking step that failed: shown, never re-run
             if step["contract"] in NO_CHANGE_SKIPS and not record.get("noChangeSkip") and self.no_change_before(index):
                 changed = self.no_change_fault(index)  # read again: a later step may have committed a change
                 if changed:
@@ -4967,15 +4566,6 @@ class Run:
                                      "through every step" % changed, index)
                 self.skip_for_no_change(index)
                 continue
-            if step["when"]["mode"] == "condition" and record["status"] == "pending" and (record["attempt"] == 0 or record.get("redecide")):
-                decided, needs, note = self.condition_decision(index)
-                if needs:
-                    return self.need_facts(index, needs)
-                record.pop("redecide", None)
-                if decided is False:
-                    self.skip_by_condition(index)
-                    continue
-                record["conditionNote"] = note  # undecided: the step runs, and its evidence says why
             cause = record.get("redo")
             if ended_well(record):
                 # A step a rewind passed over (recheck) is checked like one a later step relies on.
@@ -4989,7 +4579,7 @@ class Run:
                     record.pop("recheck", None)
                     continue
             elif record["status"] == "done":
-                cause = record.get("redo") or "redo"  # its own verdict, or a person's changes, asked for another go
+                cause = record.get("redo") or "redo"  # its own verdict asked for another go
             return self.issue(index, cause)
         return self.finish("completed")
 
@@ -5000,8 +4590,6 @@ class Run:
         `repaired`: the step a stopped run stopped on, reported by hand."""
         state, step, record, entry = self.state, self.steps[index], self.record(index), self.entry(index)
         state["current"], state["stopped"] = None, None
-        if state.get("reclaim") == step["id"]:
-            del state["reclaim"]
         kept = record.get("answer")  # a step that asks to run again keeps the person's reply (below)
         record.update(endedAt=self.world.now(), answer=None, evidence=[], links={}, redo=None, waiting=None)
         record.pop("recheck", None)
@@ -5025,8 +4613,6 @@ class Run:
         line = REPORT.clean_verdict("%s: %s %s" % (entry["verdict"]["label"], value["value"], detail))
         lines, text = split_output(output)
         result, proof, links, problem = read_result(entry, text)
-        if record.get("conditionNote"):
-            lines = [record["conditionNote"]] + lines  # a condition that could not be decided ran the step: say so
         record.update(verdict=line, evidence=REPORT.clean_evidence([l for l in lines if not has_secret(l)]),
                       result=result, proof=proof, links=links)
         kind = record["class"] = value["class"]
@@ -5077,16 +4663,6 @@ class Run:
             record["status"] = "waiting"
             after = ("needs-person", detail if kind == "ask" else line)
             more["question"] = self.question(detail or line, CONFIRM_CHOICES if kind == "confirm" else (), kind != "confirm")
-        elif kind == PARK_CLASS:
-            gate, since = self.requested_gate(text)
-            if not self.asks_person(index) or gate is None:
-                record["status"] = "failed"
-                fault = "the request's answer names no gate" if self.asks_person(index) else "only a gate or a checkpoint parks a run"
-                after = ("failed", "step %s: %s, so nothing is waited on and nothing goes on unapproved" % (step["id"], fault))
-            else:
-                # A blocking one parks the run; a non-blocking checkpoint is left open and the run goes on.
-                record.update(status="parked" if self.blocks(index) else "open", gate={"id": gate, "since": since})
-                more["gate"] = self.gate_of(index)
         else:  # redo:self, rewind:<contract> or end:<outcome>
             record["status"] = "done"
             if REWIND_CLASS.match(kind):
@@ -5127,24 +4703,18 @@ class Run:
             step, record = self.steps[at], self.record(at)
             if step["run"]["source"] == "off":
                 continue
-            if self.is_checkpoint(at) and not self.blocks(at):
-                continue  # a checkpoint the run never waited for: open or answered, it stays as it is
             if (at != target and ended_well(record) and record["class"] == "continue"
-                    and self.entry(at)["proof"]["binding"] != "none" and not self.is_gate(at)
-                    and not self.is_checkpoint(at) and step["when"]["mode"] != "condition"):
+                    and self.entry(at)["proof"]["binding"] != "none"):
                 # A step whose answer is bound to a proof keeps it while that proof holds: it is
                 # checked again in its turn, and runs again only when it is stale or superseded.
                 record["recheck"] = True
                 continue
-            # Everything else runs again: a failure the run went on past is tried again, a gate or a
-            # blocking checkpoint is asked again as a new attempt, a condition is decided again, and
-            # a step bound to no proof (every release step) runs again, as nothing proves it current.
+            # Everything else runs again: a failure the run went on past is tried again, and a step
+            # bound to no proof (every release step) runs again, as nothing proves it current.
             record.update(status="pending", redo="rewind" if at == target else None, recordsOutcome=None, noChange=False)
             record["class"] = None
-            for key in ("continued", "skippedByCondition", "conditionNote", "gate", "noChangeSkip"):
+            for key in ("continued", "noChangeSkip"):
                 record.pop(key, None)
-            if step["when"]["mode"] == "condition":
-                record["redecide"] = True
             again.append(step["id"])
         self.emit("run-rewound", {"fromStepId": self.steps[index]["id"], "toStepId": self.steps[target]["id"],
                                   "contract": event_text(contract, 100), "resetStepIds": again[:EVENT_LIST_MAX]})
@@ -5278,7 +4848,6 @@ def command_start(world, request, contracts):
         raise Refuse("bad-request", "context.cwd must be a directory")
     cwd = os.path.realpath(cwd)
     session = session_of(request, world)
-    facts = facts_of(request)
     version = CLAIMS.plugin_version(PLUGIN_ROOT)
     in_work_tree = world.in_work_tree(cwd)
     rehearsal, beside = request.get("rehearsal", False), request.get("beside", False)
@@ -5286,7 +4855,7 @@ def command_start(world, request, contracts):
         raise Refuse("bad-request", "rehearsal is true or false")
     if not isinstance(beside, bool) or (beside and (item is not None or request.get("replace") is True)):
         raise Refuse("bad-request", "beside is true or false, only for a run with no item, and never with replace")
-    steps = validate_definition(definition, contracts, version, in_work_tree, rehearsal=rehearsal, has_item=item is not None,
+    steps = validate_definition(definition, contracts, version, in_work_tree, rehearsal=rehearsal,
                                 runners=approved_runners(definition, cwd))
     check_context(steps, contracts, context)
     refusal = rollup_fault(definition, context, item)
@@ -5317,7 +4886,6 @@ def command_start(world, request, contracts):
         if request.get("replace") is not True and "fetched" in request:
             # A run under way keeps the definition it pinned: the answer is where it is, and no notice again.
             run = Run(old, contracts, world, "start")
-            run.facts = facts_of(request)
             answer = run.advance()
             answer.update(definitionHash=old["definitionHash"], definitionSource=old.get("definitionSource", "builtin"),
                           workflow=pinned_workflow(old), notice=None)
@@ -5328,7 +4896,7 @@ def command_start(world, request, contracts):
             raise Refuse("run-open", "this session already has an open run for %s; resume it, or start with replace" % (item or "no item"))
         ended = old
     chosen = choose_definition(definition, request.get("fetched", MISSING), trigger, contracts, version, in_work_tree, context,
-                               rehearsal=rehearsal, has_item=item is not None)
+                               rehearsal=rehearsal)
     required_check(world, folder, request.get("fetched", MISSING), chosen, REPORT.read_repository(cwd))
     layer_check(request.get("fetched", MISSING))
     builtin_id, definition = definition.get("id"), chosen["definition"]
@@ -5356,7 +4924,6 @@ def command_start(world, request, contracts):
     if rehearsal:
         state["rehearsal"] = True  # the start asked to run step skills this plugin has not switched on yet
     run = Run(state, contracts, world, "start")
-    run.facts = facts
     started = run.emit("run-started", run.started_payload())
     if ended is not None:
         started["payload"]["replacedRunId"] = ended["runId"]
@@ -5387,9 +4954,7 @@ def workflow_line(state):
 def command_next(world, request, contracts):
     folder, state = find_run(world, request, session_of(request, world))
     run = Run(state, contracts, world, "next")
-    run.facts = facts_of(request)
-    # gateAnswer: the person's answer to the gate the run is parked at, as get_workflow_gate read it.
-    answer = run.answer_gate(request["gateAnswer"]) if "gateAnswer" in request else run.advance()
+    answer = run.advance()
     run.tell_decided(answer)
     commit(world, folder, run, answer)
     return answer
@@ -5409,16 +4974,6 @@ def command_done(world, request, contracts):
     if not (issued or repaired):
         raise Refuse("not-current-step", "the run is not waiting for attempt %s of step %s" % (attempt, step_id))
     index = run.index_of(step_id)
-    if run.asks_person(index) and isinstance(request.get("output"), str):
-        parsed = parse_verdict(run.entry(index), request["output"])
-        if parsed is not None and parsed[0]["value"] not in GATE_AGENT_VALUES:
-            # An agent never answers a gate or a checkpoint: a person does, in the tracker, and next reads it.
-            label = run.entry(index)["verdict"]["label"]
-            raise Refuse("gate-answered-by-agent", "step %s is %s, answered only by a person in DevStride; "
-                         "report %s: REQUESTED or %s: UNAVAILABLE, then read the answer with get_workflow_gate "
-                         "and pass it to next as gateAnswer" % (step_id, "a checkpoint" if run.is_checkpoint(index) else "an approval gate",
-                                                               label, label))
-    run.facts = facts_of(request)
     run.note_model(index, request)
     # A step repaired by hand keeps its attempt number here; its event says it was repaired, and the
     # tracker, which never changes an attempt it holds as finished, shows the repair as the next one.
@@ -5445,10 +5000,6 @@ def command_wait(world, request, contracts):
     if state["current"] != {"stepId": step_id, "attempt": attempt}:
         raise Refuse("not-current-step", "the run has not issued attempt %s of step %s" % (attempt, step_id))
     index = run.index_of(step_id)
-    if run.asks_person(index):
-        # A gate or a checkpoint runs nothing that could wait: once requested, the run is parked.
-        raise Refuse("wait-not-a-step", "step %s is answered by a person in the tracker, so it parks the run once requested; "
-                     "wait is for a step that waits inside itself" % step_id)
     reason = WITHHELD if has_secret(reason) else REPORT.clean_verdict(reason)
     run.record(index)["waiting"] = reason
     run.emit("step-waiting", {"reason": reason}, index)
@@ -5476,17 +5027,12 @@ def command_hand_back(world, request, contracts):
     if state["current"] != {"stepId": step_id, "attempt": attempt}:
         raise Refuse("not-current-step", "the run has not issued attempt %s of step %s" % (attempt, step_id))
     index = run.index_of(step_id)
-    if run.asks_person(index):
-        raise Refuse("wait-not-a-step", "step %s is answered by a person in the tracker, so it parks the run once requested; "
-                     "hand-back is for a step a session was running" % step_id)
     reason = WITHHELD if has_secret(reason) else REPORT.clean_verdict(reason)
     record = run.record(index)
     record.update(endedAt=world.now(), answer=None, evidence=[], links={}, redo=None, waiting=None,
                   verdict=reason, result=None, proof=None, status="waiting")
     record["class"] = "ask"
     state["current"] = None
-    if state.get("reclaim") == step_id:
-        del state["reclaim"]  # handed back is answered, as complete() treats it, and as the tracker replays it
     if request.get("question") is True:
         # The launcher's word that the session ended its turn asking its person something: the
         # tracker files it as a question. A session that failed, hit a limit or was stopped is not one.
@@ -5503,33 +5049,18 @@ def command_hand_back(world, request, contracts):
     return answer
 
 
-def parked_step(state):
-    """The id of the step an unfinished run is parked at (a gate, or a checkpoint the run waits for), or None."""
-    if state["outcome"]:
-        return None
-    return next((step["id"] for step in flat_steps(state["definition"])
-                 if state["steps"][step["id"]]["status"] == "parked" and state["steps"][step["id"]].get("gate")), None)
-
-
-def parked_at(state):
-    """{stepId, id, since} for the gate a run is parked at, or None."""
-    at = parked_step(state)
-    return dict(state["steps"][at]["gate"], stepId=at) if at else None
-
-
 def run_state(state):
-    """finished, stopped (a person must act in the conversation), parked (a person must answer in
-    the tracker; no step is issued) or running."""
+    """finished, stopped (a person must act in the conversation) or running."""
     if state["outcome"]:
         return "finished"
     if state["stopped"]:
         return "stopped"
-    return "parked" if not state["current"] and parked_step(state) else "running"
+    return "running"
 
 
 def position_of(state):
-    """Where an unfinished run is: {stepId, index, of}, or None. A parked run is at its gate."""
-    at = (state["current"] or state["stopped"] or {}).get("stepId") or parked_step(state)
+    """Where an unfinished run is: {stepId, index, of}, or None."""
+    at = (state["current"] or state["stopped"] or {}).get("stepId")
     ids = [step["id"] for step in flat_steps(state["definition"])]
     return {"stepId": at, "index": ids.index(at) + 1, "of": len(ids)} if at in ids and not state["outcome"] else None
 
@@ -5556,7 +5087,7 @@ def command_status_all(world, request):
         row = {"runId": state["runId"], "item": state["item"], "workflowId": pinned_workflow(state)["id"],
                "workflow": workflow_line(state), "startedAt": state["startedAt"],
                "state": run_state(state), "position": position_of(state),
-               "stopped": state["stopped"], "waiting": waiting, "parkedAt": parked_at(state),
+               "stopped": state["stopped"], "waiting": waiting,
                "cwd": state["context"].get("cwd")}
         if state["sessionId"] == session:
             runs.append(row)
@@ -5610,7 +5141,6 @@ def command_status(world, request, contracts):
     waiting = len(box["events"]) if box and box["runId"] == state["runId"] else 0
     return {"runId": state["runId"], "state": run_state(state),
             "position": position, "rows": rows, "table": "\n".join(table), "workflow": workflow_line(state),
-            "parkedAt": parked_at(state),
             "definitionSource": source,
             "source": SOURCE_LABELS.get(None if source == "organization" else state.get("fallbackReason") or "not-fetched", "built-in"),
             # The run's history: how many events were journaled, how many DevStride does not hold yet,
@@ -5856,7 +5386,6 @@ def command_resume(world, request, contracts):
         folder, state, adopted_from, old_path = adopt(world, request, session, cwd)
     prune(folder, world)
     run = Run(state, contracts, world, "resume")
-    run.facts = facts_of(request)
     if adopted_from:
         # The run changes hands: from here on its history is this session's to keep and send.
         run.emit("run-adopted", {"fromSessionId": event_text(adopted_from["sessionId"], 200), "toSessionId": session,
@@ -5907,9 +5436,6 @@ def command_resume(world, request, contracts):
         if answer_text is not None:
             record["answer"] = answer_text
     state["stopped"] = None
-    if adopted_from and not state["current"] and run.parked_gate() is not None and run.claim_step():
-        # A parked run taken over by this session: its story claim is asked again before anything else.
-        state["reclaim"] = run.claim_step()
     answer = run.advance()
     if adopted_from:
         answer["adoptedFrom"] = adopted_from
@@ -5930,7 +5456,7 @@ def results():
 
 def describe_run(state):
     """A run as its result names it: the last step it finished with its verdict, and the step it is
-    at (issued, stopped at, or parked at) with that step's attempt."""
+    at (issued or stopped at) with that step's attempt."""
     order = [step["id"] for step in flat_steps(state["definition"])]
     done = [(str(state["steps"][at].get("endedAt") or ""), index, at) for index, at in enumerate(order)
             if state["steps"][at]["status"] == "done"]

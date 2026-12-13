@@ -16,28 +16,32 @@ import re
 import sys
 
 STARTS_WHEN = ["item-picked-up", "children-complete", "on-demand"]
-ENDS_BY = ["ship", "hand-up", None]
-# The pairing: children-complete ends by ship or hand-up; any other trigger ends by null.
+ENDS_BY = ["ship", "hand-up", "review", None]
+# The pairing: children-complete ends by ship or hand-up; any other trigger ends by null or review.
 PAIRING = ({"properties": {"startsWhen": {"const": "children-complete"}}, "required": ["startsWhen"]},
            {"properties": {"endsBy": {"enum": ["ship", "hand-up"]}}},
-           {"properties": {"endsBy": {"const": None}}})
+           {"properties": {"endsBy": {"enum": [None, "review"]}}})
 KINDS = ["step", "gate"]
 RUN_SOURCES = ["builtin", "library", "repo", "off", "command", "agent"]
 WHEN_MODES = ["always", "condition", "manual"]
-# A built-in workflow's conditions: the closed list. An organization's workflow may use the whole
-# grammar (skills/run-workflow/references/conditions.md), which the schema's pattern documents and
-# the runner checks; a built-in one never needs more than the review path, never a manual step and
-# never a step that carries on after a failure.
-CONDITIONS = ["review-path:fast", "review-path:pull-request"]
+# A built-in workflow runs on the plugin's own runner as well as on DevStride, so it holds nothing only
+# DevStride runs: no approval step, no step a person does by hand, no step that runs only when a
+# condition holds, and no step that carries on after a failure but the named exception below. An
+# organization's workflow may use the whole condition grammar (schemas/when-condition-fixtures.json),
+# which the schema's pattern documents and DevStride decides.
 CONDITION_MAX = 200
 ON_FAIL = ["stop", "continue"]
 # The one named exception: the contracts a built-in step may carry on past when it fails. A report
 # that only says which behaviors no test names must never stop a build (the runner still refuses
-# continue on a gate or a step another requires).
+# continue on a gate or a step another requires, and holds the same list as BUILTIN_CONTINUE).
 BUILTIN_CONTINUE = ["behaviors-covered@1"]
 # An approval gate: kind gate, contract approval@1 (and only a gate's), run by the reserved built-in
-# reference gate. answerers, only on a gate: at most 20, each one of these kinds.
+# reference gate, and only ever on DevStride's own engine, so never in a built-in workflow; nor is
+# checkpoint@1, a step a person does by hand. answerers, only on a gate or a manual step:
+# at most 20, each one of these kinds. changesGoTo, only on a gate: the id of an earlier step that is
+# no gate and is not switched off, where the run goes back when the person asks for changes.
 GATE_CONTRACT, GATE_RUN = "approval@1", ("builtin", "gate")
+CHECKPOINT_CONTRACT = "checkpoint@1"
 ANSWERER_KINDS = ["edit-access", "item-owner", "role", "person"]
 ANSWERER_FIELDS = {"role": "roleId", "person": "username"}
 MAX_ANSWERERS = 20
@@ -106,9 +110,14 @@ def check_definition(name, document, plugin_version, helper, block_rule=None):
     if document.get("startsWhen") not in STARTS_WHEN:
         fault("startsWhen", "must be one of %s" % ", ".join(STARTS_WHEN))
     if "endsBy" not in document or document["endsBy"] not in ENDS_BY:
-        fault("endsBy", "must be ship, hand-up or null")
-    elif document.get("startsWhen") in STARTS_WHEN and (document["startsWhen"] == "children-complete") != (document["endsBy"] is not None):
-        fault("endsBy", "a children-complete workflow ends by ship or hand-up, and any other ends by null")
+        fault("endsBy", "must be ship, hand-up, review or null")
+    elif document.get("startsWhen") in STARTS_WHEN and (document["startsWhen"] == "children-complete") != (document["endsBy"] in ("ship", "hand-up")):
+        fault("endsBy", "a children-complete workflow ends by ship or hand-up, and any other ends by null or review")
+    elif document["endsBy"] == "review":
+        # The schema allows a review ending for an organization's own workflow; DevStride runs it, so no built-in has one.
+        fault("endsBy", "a built-in workflow never ends by review: DevStride runs such a workflow")
+    if document.get("reviewStatus") is not None:
+        fault("reviewStatus", "a built-in workflow names no review status")
     applies = document.get("appliesTo")
     if not isinstance(applies, dict) or any(
             not isinstance(applies.get(key), list) or any(not isinstance(v, str) for v in applies[key])
@@ -127,7 +136,7 @@ def check_definition(name, document, plugin_version, helper, block_rule=None):
         return faults, 0
     if len(phases) > MAX_PHASES:
         fault("phases", "at most %d phases" % MAX_PHASES)
-    seen, total = {}, 0
+    seen, earlier, total = {}, {}, 0
     for p, phase in enumerate(phases):
         where = "phases[%d]" % p
         if not isinstance(phase, dict):
@@ -182,28 +191,40 @@ def check_definition(name, document, plugin_version, helper, block_rule=None):
             elif "condition" not in when:
                 fault(at + ".when.condition", "must be present (null unless the mode is condition)")
             elif when["mode"] == "condition":
-                if when.get("condition") not in CONDITIONS:
-                    fault(at + ".when.condition", "must be one of %s when the mode is condition" % ", ".join(CONDITIONS))
+                fault(at + ".when.mode", "a built-in workflow has no step that runs only when a condition holds")
             elif when.get("condition") is not None:
-                fault(at + ".when.condition", "must be null unless the mode is condition")
+                fault(at + ".when.condition", "must be null")
             elif when["mode"] == "manual":
                 fault(at + ".when.mode", "a built-in workflow has no step a person does by hand")
             if step.get("onFail") not in ON_FAIL:
                 fault(at + ".onFail", "must be one of %s" % ", ".join(ON_FAIL))
             elif step["onFail"] != "stop" and step.get("contract") not in BUILTIN_CONTINUE:
                 fault(at + ".onFail", "a built-in workflow's steps stop the run when they fail")
-            for where, reason in gate_faults(step):
+            if step.get("kind") == "gate":
+                fault(at + ".kind", "a built-in workflow has no approval step")
+            if step.get("contract") == CHECKPOINT_CONTRACT:
+                fault(at + ".contract", "a built-in workflow has no step a person does by hand")
+            for where, reason in gate_faults(step, earlier):
                 fault(at + where, reason)
+            if isinstance(ident, str):
+                earlier[ident] = step
     if total > MAX_STEPS:
         fault("phases", "at most %d steps in all" % MAX_STEPS)
     return faults, total
 
 
-def gate_faults(step):
+def gate_faults(step, earlier=None):
     """What breaks the gate rules: a gate is an approval@1 step run by the built-in gate, an approval@1
-    step is a gate, and only a gate (or a manual step) names its answerers, a list of at most 20 known kinds."""
+    step is a gate, only a gate (or a manual step) names its answerers, a list of at most 20 known kinds,
+    and only a gate names where changes go back to: an earlier step, no gate and not switched off."""
     faults = []
     gate = step.get("kind") == "gate"
+    if "changesGoTo" in step:
+        target = (earlier or {}).get(step["changesGoTo"]) if isinstance(step["changesGoTo"], str) else None
+        if not gate:
+            faults.append((".changesGoTo", "only a gate names where a request for changes goes back to"))
+        elif not isinstance(target, dict) or target.get("kind") == "gate" or (target.get("run") or {}).get("source") == "off":
+            faults.append((".changesGoTo", "must name an earlier step that is no gate and is not switched off"))
     if gate and step.get("contract") != GATE_CONTRACT:
         faults.append((".contract", "a gate's contract is %s" % GATE_CONTRACT))
     if not gate and step.get("contract") == GATE_CONTRACT:
@@ -262,7 +283,7 @@ def check_schema(root, block_rule=None):
     pattern = re.compile(step["when"]["properties"]["condition"]["pattern"])
     with open(os.path.join(root, "schemas", "when-condition-fixtures.json"), encoding="utf-8") as handle:
         valid = [case["text"] for case in json.load(handle)["cases"] if case["valid"]]
-    missed = [text for text in CONDITIONS + valid if not pattern.search(text)]
+    missed = [text for text in valid if not pattern.search(text)]
     if missed:
         faults.append(("when.condition.pattern", "the schema's pattern refuses conditions the grammar accepts: %s" % json.dumps(missed[:3])))
     pairing = (schema.get("if"), schema.get("then"), schema.get("else"))

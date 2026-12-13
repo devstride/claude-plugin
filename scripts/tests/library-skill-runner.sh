@@ -253,15 +253,15 @@ rc, again, err = nxt(sid)
 check("... and next keeps answering the stop, with no fetch for the later step", rc == 0 and again["action"] == "stopped"
       and again["stepId"] == "check" and state_of(sid)["steps"]["after"]["status"] == state["steps"]["after"]["status"], (rc, err, again))
 
-# 9. onFail continue: a failed library step is recorded failed and the run goes on to the next step
+# 9. onFail continue: a library step the run carries on past when it fails is DevStride's to run, so
+# the organization's workflow is refused here (engine-only), never replaced by the built-in one
 loose = custom_definition([step_of("check", "custom@1", "library", "tidy-check", 1, on_fail="continue"),
                            step_of("after", "custom@1", "library", "tidy-after", 1)])
 sid = session()
 rc, answer, err = start(sid, fetched(skills=[line(implements="review@1"), line(stepId="after", name="tidy-after")], defn=loose))
-state = state_of(sid)
-check("a failed library step with onFail continue is recorded failed, and the run goes on to the step after it", rc == 0
-      and state["definitionSource"] != "builtin" and state["steps"]["check"]["status"] == "failed"
-      and answer["action"] != "stopped" and state["steps"]["after"]["status"] in ("issued", "pending"), (rc, err, answer, state["steps"]))
+check("a library step with onFail continue is refused as DevStride's to run, and no run is kept", rc == 2
+      and "engine-only" in err and not os.path.exists(os.path.join(WORK, "cache/devstride-plugin/workflows", "%s.%s.json" % (sid, ITEM))),
+      (rc, err, answer))
 
 # 10. a required step run from a library skill: its contract's proof is still owed
 SIGN = b"# Our sign-off\n\nRecord the sign-off and answer with its fixed first line.\n"

@@ -4356,22 +4356,31 @@
       "since": "4.10.0"
     }
   },
-  "dormantSkills": {
-    "gate": "an approval gate runs only in a rehearsal until DevStride offers approval gates",
-    "checkpoint": "a checkpoint, a step a person does by hand, runs only in a rehearsal until DevStride offers checkpoints"
-  },
+  "dormantSkills": {},
   "features": {
     "when-condition": {
-      "summary": "A step runs only when its condition holds, and otherwise is skipped with the reason (when.mode condition).",
-      "since": "4.10.0"
+      "summary": "A step runs only when its condition holds, and otherwise is skipped with the reason (when.mode condition); DevStride decides it, so a workflow with one runs on DevStride.",
+      "since": "7.17.0"
     },
     "when-manual": {
-      "summary": "A person does the step by hand (when.mode manual, contract checkpoint@1).",
-      "since": "4.10.0"
+      "summary": "A person does the step by hand (when.mode manual, contract checkpoint@1); DevStride asks and records it, so a workflow with one runs on DevStride.",
+      "since": "7.17.0"
     },
     "on-fail-continue": {
-      "summary": "A step's failure is shown and the workflow carries on (onFail continue).",
-      "since": "4.10.0"
+      "summary": "A step's failure is shown and the workflow carries on (onFail continue); outside the behaviors report, a workflow with one runs on DevStride.",
+      "since": "7.17.0"
+    },
+    "approval-step": {
+      "summary": "A person approves, asks for changes or rejects in DevStride before the run goes on (kind gate, contract approval@1); DevStride runs the step.",
+      "since": "7.17.0"
+    },
+    "review-ending": {
+      "summary": "When the run finishes, DevStride hands the item to a review status the workflow names (endsBy review, reviewStatus) and never marks it Done; DevStride runs such a workflow.",
+      "since": "7.17.0"
+    },
+    "engine-library-step": {
+      "summary": "A step from the organization's skill library (run.source library) in a workflow DevStride runs: DevStride asks whether the pinned skill is saved on the machine, the agent fetches it when it is not, and the step is handed out with its text.",
+      "since": "7.17.0"
     }
   },
   "stepSettings": {

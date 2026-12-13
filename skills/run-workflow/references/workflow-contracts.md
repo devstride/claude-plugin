@@ -13,7 +13,7 @@ each step's answer to, for whoever writes or changes a definition
 
 `bad-schema` (a field the definition schema requires is missing, of the wrong type or past its
 limit: at most 12 phases, 40 steps in a phase, 250 in all; `children-complete` ends by `ship` or
-`hand-up`, any other `startsWhen` by `null`; `answerers` on a gate or a manual step (on any other step it is an unknown key, kept and never read): at most 20 entries, each
+`hand-up`, any other `startsWhen` by `null`; `answerers` on a gate or a manual step: at most 20 entries, each
 `edit-access`, `item-owner`, a `role` with its `roleId` or a `person` with their `username`), `credential-in-definition` (a string
 that looks like a credential, anywhere in it, named by where it is, never echoed),
 `duplicate-step-id`, `plugin-too-old` (the definition needs a newer plugin), `unknown-contract`,
@@ -22,28 +22,28 @@ is absent, or only later, or a second step providing it comes after a step that 
 changes then nothing would check), `requires-not-after` (a requirement the contract's
 `requiresAfter` orders after another contract is met only by a step before that contract's nearest
 earlier step: the merge confirmations and the production merge need a go-ahead given after the
-tower claim), `bad-condition` (a `condition` step names no condition, its condition is outside the
-grammar of `${CLAUDE_PLUGIN_ROOT}/skills/run-workflow/references/conditions.md`, or a
-`step-verdict` names no earlier step or a word that step's contract never gives; a condition on a
-step of any other mode is kept and never read), `required-not-always`, `required-not-stop`
+tower claim), `required-not-always`, `required-not-stop`
 and `required-off` (the step that provides a required contract must always run, must stop the run
 when it fails and cannot be switched off; a step whose contract the catalog marks `neverOptional`
 (the risk check, local checks, review and merge, and any contract that stands in for one) must
 always run and stop the run when it fails wherever a workflow runs it, required or not),
-`unsupported-gate` (a gate is a step of kind `gate` with the contract `approval@1`, only a gate has
-that contract, and it runs the reserved built-in reference `gate`, which needs no skill file),
-`unsupported-when` (a gate runs always or on a condition, never by hand), `unsupported-on-fail` (a
-gate never carries on), `unsupported-checkpoint` (a `manual` step is of kind `step` with the
-contract `checkpoint@1` and the reserved built-in reference `checkpoint`, and only a manual step
-has that contract), `gate-needs-item` (a gate or a checkpoint in a run that names no item: the
-tracker files a person's answer under the item), `unsupported-source` (a built-in source for a
+`unsupported-gate` (an approval step is of kind `gate`, contract `approval@1`, only a gate's, and
+runs the reserved reference `gate`), `unsupported-when` (a gate is never done by hand) and
+`unsupported-on-fail` (a gate never carries on), `unsupported-answerers` (`answerers` off a gate or
+a step done by hand; `changesGoTo` off a gate), `unsupported-checkpoint` (a `manual` step is of kind
+`step` with the contract `checkpoint@1` and the reserved built-in reference `checkpoint`, and only a
+manual step has that contract), `engine-only` (a workflow DevStride runs, never this runner: one
+that ends by `review`, or holds an approval step, a step done by hand, a step whose `when` mode is
+`condition`, or a step that carries on after a failure, `onFail` `continue`, other than the
+behaviors report; DevStride never lets a condition remove a proof another step requires),
+`unsupported-source` (a built-in source for a
 contract with no built-in skill),
 `library-version` (a library skill step must pin a version), `rewind-missing` (a step that can
 answer `rewind:<contract>`, which names another catalog contract, has no such step before it),
 `rewind-not-always` (the step it would go back to is conditional or carries on after a failure),
-`skill-dormant` (a step runs what the catalog lists under `dormantSkills`, a built-in skill or the
-reserved reference `gate` or `checkpoint`: it ships but is not switched on, and only a `start` with
-`rehearsal` true runs it, whoever handed the definition over), `skill-missing` (a step names
+`skill-dormant` (a step runs a built-in skill the catalog lists under `dormantSkills`: it ships but
+is not switched on, and only a `start` with `rehearsal` true runs it, whoever handed the definition
+over), `skill-missing` (a step names
 a skill this plugin does not have), `unknown-setting` and `bad-setting` (a step's `settings` names a
 setting its contract does not declare, or a value that setting does not list: Step settings, below),
 `unknown-runner` (a `command` or `agent` step names a runner the repository's `workflowRunners`
@@ -54,10 +54,12 @@ story, outside a git work tree). Required steps come only from each contract's `
 the catalog, plus the `neverOptional` marks, so a renamed or re-sourced step is covered whatever
 skill runs it: a workflow can replace a required step, never drop, weaken or move it. A step that is
 not required may be conditional (the `when` mode `condition`), done by a person (`manual`), or carry on
-after a failure (`onFail` `continue`). DevStride takes a definition's lowest plugin version from the
-`since` of each contract it uses and of each entry of the catalog's `features` map
-(`when-condition`, `when-manual`, `on-fail-continue`) it uses, so an older plugin refuses a
-definition with these rather than ignoring them.
+after a failure (`onFail` `continue`), and DevStride runs such a workflow: this runner refuses it
+(`engine-only`), whoever handed it over, and never runs the built-in workflow in its place. A
+condition on a step that always runs is kept and never read. DevStride takes a definition's lowest
+plugin version from the `since` of each contract it uses and of each entry of the catalog's
+`features` map (`when-condition`, `when-manual`, `on-fail-continue`, `approval-step`,
+`review-ending`, `engine-library-step`) it uses, so an older plugin refuses these, never ignores them.
 
 A definition may also carry a top-level `unattended` block, which `start` neither reads nor checks
 and which raises no plugin version: the tools a session with nobody at the terminal may use

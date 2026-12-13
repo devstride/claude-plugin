@@ -184,7 +184,7 @@ if d.get("session_id"):
         break
 emit("SL_PLUGIN", plugin_state)
 
-# This machine: enrolled in the organization of the session, and on macOS and Linux its supervisor
+# This machine: enrolled in the organization of the session, and its supervisor
 # installed, running and connected (skills/build-item/scripts/machine_health.py, the rule the hook
 # uses: the files of this machine only, no network). "word|fix" while something needs doing, nothing when it is
 # healthy, hidden, or reporting is switched off here (skills/build-item/scripts/presence_settings.py, the
@@ -338,7 +338,7 @@ fi
 # --- machine: this computer's enrollment and supervisor ------------------------
 # Shown only while something needs doing, in yellow, with the command that fixes it: not enrolled
 # in the session's organization, enrolled there for another member, an enrollment waiting for approval, no supervisor, a supervisor not
-# running, or one not connected (macOS and Linux only). A healthy machine shows nothing.
+# running, or one not connected (not on Linux without systemd). A healthy machine shows nothing.
 if [ -n "$SL_MACHINE" ]; then
   IFS='|' read -r mword mfix <<<"$SL_MACHINE"
   case "$mword" in

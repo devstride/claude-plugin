@@ -10,7 +10,8 @@ restates it.
 ## The rule
 
 The next-unblocked item is: the highest-priority leaf item (a `hierarchyRoles.leaf` type — this
-org's Story/Defect) that is neither Done nor LANDED (below), with every `blocked_by` target
+org's Story/Defect) that is neither Done nor LANDED (below), nor in a status that clears blockers
+(below: it counts as finished, so it is never picked again, yet stays remaining until Done), with every `blocked_by` target
 satisfied, in the earliest-dated open container (this org: Capability/Epic) on the critical
 path. Priority breaks ties; earlier `startDate` breaks remaining ties. Exclude anything the gating
 check catches (`build-item` step 0's GATING CHECK — items that depend on a human/infra decision
@@ -20,16 +21,27 @@ for a release hold (its built branch waits, the item still in progress) is passe
 `release-holds.py decide` still answers held for it and its ancestors (`release-holds.md`), and
 selected again only once the hold lifts — never rebuilt while it waits. **A start-held candidate is
 blocked**: the same decision with `"scope": "start"` over it and its ancestors answering held
-(each of its readings said once in the ready-set report).
+(each of its readings said once in the ready-set report). **A candidate whose open run waits for a
+person** (an approval step, or a step done by hand, in DevStride: its run answered `waiting-for-person` earlier in this loop)
+is not selectable: report it "waiting for <who>". Only resuming its run shows the wait, so a new
+loop may select it once more and pass over it then; running it after they answer resumes the run.
+**A candidate awaiting review** is not selectable either: its latest run (`list_item_workflow_runs`,
+its `outcome`) ended `in-review`, it is not Done and its status clears nothing; it still counts as
+remaining and is reported as "N awaiting your review" (a dry chain's exit names it; a task in a
+status that clears blockers but not Done: "N approved, not yet Done").
 
-**A `blocked_by` target is satisfied** when it is Done, OR when it is in the git-confirmed landed
+**A `blocked_by` target is satisfied** when it is Done, OR when its status clears blockers
+(`clearsBlockers` true in `get_workspace_context`'s statuses; a status whose `clearsBlockers` is
+absent clears nothing): an administrator's explicit choice, off by default, that counts like Done
+everywhere this rule applies, across release units too. OR when it is in the git-confirmed landed
 set (below) AND has the SAME nearest release-unit ancestor as the dependent leaf, so the same
-integration branch. The merged status alone never satisfies one — a column of that name often
-holds an open code review; only a caller without git (below) stands in with it. A target landed
-under a different release unit is satisfied only when Done, so the next release unit waits until
+integration branch. The merged status alone never satisfies one unless it clears blockers — a column of that name often
+holds an open code review; only a git-less reader of a repository's plan ("Landed leaves", below) stands in with it. A target landed
+under a different release unit is satisfied only when Done or its status clears blockers, so the next release unit waits until
 the previous one reaches its release target — except in plan scope, where a target in the plan's
 landed set satisfies a dependent under the same plan root
-(`${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/plan-scope.md`).
+(`${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/plan-scope.md`). A target awaiting review
+(above) satisfies nothing until it is Done or reaches a status that clears blockers.
 
 **A release-unit cycle is never plain "blocked"**: a leaf of unit A waits on a leaf of unit B
 while a leaf of B waits on a not-yet-Done leaf of A, so neither unit can release. Report it as a
@@ -43,6 +55,16 @@ title `defects.deferredContainerTitle` or a `defects.deferredContainerLegacyTitl
 membership by its script, never by eye). Those items are tracked, not queued: they are never auto-selected, they never count
 toward a remaining-leaf total, and the container is never a release unit. An item there that the
 USER names explicitly by number is still built, as a one-off.
+
+## Callers with no repository
+
+A caller with no repository (`research`) lands nothing, unlike the git-less readers below: a
+`blocked_by` target is satisfied only by Done or a status that clears blockers, never by the merged
+status or a landed comment, so a task In Review holds up the next. Awaiting review (a run ended
+`completed` too: it never marks Done) and waiting for a person are passed over and counted;
+deferred items and those another agent's live story claim holds are skipped; priority, the earlier
+`startDate`, then the `[N]` title number order the rest (`research-pick.py`). It applies no start
+hold, gating check or earliest-dated container tier: a person reviews every task before the next.
 
 ## Landed leaves — merged onto an integration branch, not yet Done
 
@@ -148,7 +170,7 @@ its own candidate, up to the plan's stored limit
 (`${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/parallel-building.md`). **Free**: selectable
 by every rule above AND not held by another holder's live story claim; In Progress with no live
 claim is free, because claims are the only arbiter. **Unblocked** is unchanged, so a blocker another
-agent is still building satisfies nothing until its merge is on the integration branch on origin,
+agent is still building satisfies nothing until its merge is on the integration branch on origin (or it reaches Done or a status that clears blockers),
 read from `git fetch` at every pickup, never from another session's report. Each agent works in its
 own leased checkout: where the repository's tooling gives each checkout its own test containers,
 their suites run at once; where checkouts share one test database or container pair, two runs
@@ -171,3 +193,4 @@ agents choosing the same item, and a person fans the waves out by hand.
 - `plan` SKILL.md (the execution-order walk)
 - `build-item/references/plan-scope.md` (the landed-subject parsing, for the plan's landed set)
 - `build-item/references/parallel-building.md` (which story a second agent takes)
+- `research` SKILL.md and `research/references/research-loop.md` (Callers with no repository)

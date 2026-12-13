@@ -436,9 +436,9 @@ check("(8n) a definition whose step skill exists and is switched on can run", pl
 catalog_edit(root, lambda c: c.__setitem__("dormantSkills", {"hotfix-steps": "it waits for its rehearsal"}))
 check("(8o) ... and cannot once the catalog lists that skill under dormantSkills", plugin.runnable(hotfix, plugin.catalog()) is False)
 shipped = wr.Plugin(ROOT)
-check("(8p) every shipped built-in workflow can run, the Release ones included; only gates and checkpoints, which no built-in has, stay dormant",
+check("(8p) every shipped built-in workflow can run, the Release ones included, and nothing stays dormant",
       sorted(wid for wid, d in shipped.definitions().items() if not shipped.runnable(d, shipped.catalog())) == []
-      and shipped.dormant_skills() == {"gate", "checkpoint"}, shipped.dormant_skills())
+      and shipped.dormant_skills() == set(), shipped.dormant_skills())
 
 # (9) the page generator against its golden fixture.
 root = os.path.join(WORK, "golden")

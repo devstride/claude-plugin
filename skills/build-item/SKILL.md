@@ -217,8 +217,8 @@ command, and again after a compaction**: the commands, the answers, the stops an
    (`I<number>-` plus `routing.py slug` of the title), `mode` (`select`, `named` or `resume`), `trigger` `item-picked-up`.
 2. **`resume` with the item first** (after step 0's claim check): it finds this session's open
    run, or adopts the newest unfinished one another session left for the item in this repository,
-   re-bound here (`adoptedFrom` names where it came from: say it), and hands back its current step. Any command refused `wrong-branch` (a `resume`,
-   `next` or `done` of an adopted run off its story branch, named) → check it out as
+   re-bound here (say its `adoptedFrom`), and hands back its current step. Any command refused `wrong-branch` (a `resume`,
+   `next` or `done` of any run off its story branch, named) → check it out as
    run-workflow's `workflow-runner.md` says (or STOP), then the same request again.
    Refused `no-run` or `run-other-repository` → **`start`** with `definitionFile`
    `${CLAUDE_PLUGIN_ROOT}/workflows/build.json`, that context and `fetched` (run-workflow's `references/fetching-the-workflow.md`).
@@ -233,23 +233,23 @@ command, and again after a compaction**: the commands, the answers, the stops an
    payload carries a person's `answer` and the argument does not, ` answer: <it>` after it; then
    `done` with `stepId`, `attempt` and the skill's WHOLE answer as `output`. Its answer is the next
    action. A step that already acted (a merge that landed) is reported with `done`, never run again.
-4. **History.** The runner sends it itself: forward nothing; say an answer's `say` once
+4. **History.** The runner sends it: forward nothing; say an answer's `say` once
    (`references/workflow-reports.md`). History never gates, delays or stops a step.
-5. **`stopped`**: say the reason plainly and what can be done about it. A question
+5. **`stopped`**: say the reason plainly and what can be done. A question
    (`needs-person`), attended → ask it, then `resume` with the reply as `answer`; unattended with `needsYou.label` set → `references/needs-you.md`. A red local
-   check (`LOCAL CHECKS: FAIL`) is the build's to fix: fix it on the story branch as the build
-   would, commit, then `resume` (the runner checks it again).
+   check (`LOCAL CHECKS: FAIL`) is the build's to fix: fix it on the story branch, commit, then
+   `resume`, which checks it again.
    **Any other stop, and every answer carrying `mayHaveLanded`: read
    `${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/run-stops.md` in full before acting on it**:
    a merge stop (landed or not), a train one-off moved off the train, and every other stop, which
    waits for this session, lease kept. `devstride-unreachable`: say `say`, end the turn.
+   `waiting-for-person`: push the branch, release the story claim, say `say`; then as a held story (6).
    `issued-unanswered`: check that step's work (a merge: the landing test), then `resume`.
 6. **`finished`, outcome `held`**: a claim held by another agent or a release hold. A story the
    loop SELECTED → the next candidate (step 0), lease kept: selection passes over a release-held
    one until the hold lifts (`next-unblocked.md`). A named or resumed story, or a one-off, has no
    next candidate: a terminal exit, through step 7's terminal exit (its check, then
-   **`return-checkout`**). A claim held → name the holder (nothing was built: the claim comes
-   first). A release hold → the item stays in progress; push the story branch (`git push origin
+   **`return-checkout`**). A claim held → name the holder (nothing was built). A release hold → the item stays in progress; push the story branch (`git push origin
    <branch>`), then report "held: <reason>" and what lifts it (`release-holds.md`).
 7. **`finished`, outcome `completed`** → its `after` (`launcher` set); then its `capture@1`
    `oneOffs`, each built next by number (step 0); then step 7.

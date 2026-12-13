@@ -229,17 +229,30 @@ def spawn_detached(argv, **kwargs):
         return subprocess.Popen(argv, creationflags=_NO_WINDOW | _NEW_GROUP, **kwargs)
 
 
-def group():
+def group(breakaway=False):
     """Popen arguments that put a bounded child in a group of its own, so kill_tree can stop it
-    and everything it started."""
-    return {"creationflags": _NEW_GROUP | _NO_WINDOW} if IS_WINDOWS else {"start_new_session": True}
+    and everything it started. `breakaway` (Windows) also takes it out of the job this process runs
+    in, so it outlives that job; a job that refuses it makes Popen raise OSError, and the caller
+    starts it again without."""
+    if not IS_WINDOWS:
+        return {"start_new_session": True}
+    return {"creationflags": _NEW_GROUP | _NO_WINDOW | (_BREAKAWAY if breakaway else 0)}
+
+
+def system_program(name):
+    """Windows' own program `name` (taskkill, schtasks, reg) by its full path in the system folder, so
+    a file of that name in the current folder, which Windows searches before the system folder, is
+    never the one run; the bare name elsewhere, or when the system folder is not known."""
+    root = (os.environ.get("SystemRoot") or os.environ.get("SYSTEMROOT")) if IS_WINDOWS else None
+    path = os.path.join(root, "System32", name + ".exe") if root else ""
+    return path if path and os.path.isfile(path) else name
 
 
 def kill_tree(process):
     """Stop a child started with group() or spawn_detached() and everything it started."""
     try:
         if IS_WINDOWS:
-            subprocess.run(["taskkill", "/T", "/F", "/PID", str(process.pid)], stdout=subprocess.DEVNULL,
+            subprocess.run([system_program("taskkill"), "/T", "/F", "/PID", str(process.pid)], stdout=subprocess.DEVNULL,
                            stderr=subprocess.DEVNULL, timeout=5, creationflags=_NO_WINDOW)
         else:
             import signal
@@ -261,7 +274,7 @@ def terminate(pid):
         return False
     try:
         if IS_WINDOWS:
-            done = subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], stdout=subprocess.DEVNULL,
+            done = subprocess.run([system_program("taskkill"), "/T", "/F", "/PID", str(pid)], stdout=subprocess.DEVNULL,
                                   stderr=subprocess.DEVNULL, timeout=5, creationflags=_NO_WINDOW)
             return done.returncode == 0
         import signal
@@ -269,6 +282,44 @@ def terminate(pid):
         return True
     except Exception:
         return False
+
+
+def end_one(pid):
+    """End one process by its id and nothing it started: SIGTERM on macOS and Linux, taskkill /F
+    without /T on Windows. True when the request was made. The caller has already proved the id
+    still belongs to the process it means (`started`)."""
+    if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 1:
+        return False
+    try:
+        if IS_WINDOWS:
+            done = subprocess.run([system_program("taskkill"), "/F", "/PID", str(pid)], stdout=subprocess.DEVNULL,
+                                  stderr=subprocess.DEVNULL, timeout=5, creationflags=_NO_WINDOW)
+            return done.returncode == 0
+        import signal
+        os.kill(pid, signal.SIGTERM)
+        return True
+    except Exception:
+        return False
+
+
+NPM_CLAUDE = ("Claude Code on this computer was installed with npm, whose claude.cmd cannot carry an unattended "
+              "run's long arguments; install Claude Code with Anthropic's own installer (claude.exe) and try again")
+NO_CLAUDE = "Claude Code (claude) is not on the search path"
+
+
+def native_claude():
+    """(the program, None) for the Claude Code an unattended run can start, or (None, the plain reason).
+    On Windows npm's claude.cmd is never accepted: a command line through cmd.exe is cut at 8191
+    characters. Anthropic's installer puts claude.exe in %USERPROFILE%\\.local\\bin."""
+    found = which("claude")
+    if not IS_WINDOWS:
+        return (found, None) if found else (None, NO_CLAUDE)
+    if found and not found.lower().endswith((".cmd", ".bat")):
+        return found, None
+    installed = os.path.join(os.environ.get("USERPROFILE") or os.path.expanduser("~"), ".local", "bin", "claude.exe")
+    if os.path.isfile(installed):
+        return installed, None
+    return None, NPM_CLAUDE if found else NO_CLAUDE
 
 
 def arguments(pid):

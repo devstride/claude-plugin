@@ -61,9 +61,33 @@ write(os.path.join(cache, "session-org", "s1.json"), {"organizationId": "o-1", "
 
 real = mh.system
 mh.system = lambda: "windows"
-check("Windows: enrollment only", word(sid="s1")[0], "ok")
+task = mh.service_path("windows", env)
+declined = os.path.join(conf, "supervisor.declined.json")
+check("Windows: no task definition", word(sid="s1"), ("no-supervisor", {"organization": "acme", "fix": mh.INSTALL}))
+write(declined, {"refusedAt": now, "reason": "refused"})
+check("Windows refused it: no reminder", word(sid="s1")[0], "ok")
+write(declined, {"removedAt": now, "reason": "removed"})
+check("Windows: the person removed it: reminded, as on macOS and Linux", word(sid="s1")[0], "no-supervisor")
+os.remove(declined)
+with open(task, "w", encoding="utf-16") as handle:
+    handle.write('<?xml version="1.0" encoding="UTF-16"?>\n<!-- devstride-plugin supervisor: managed. -->\n<Task/>\n')
+os.utime(task, (now - 3600, now - 3600))
+check("a task definition in the one encoding is the plugin's own", mh.managed(task), True)
+check("Windows: the plugin's task, its supervisor dead", word(sid="s1")[0], "supervisor-stopped")
+with open(task, "w", encoding="utf-16") as handle:
+    handle.write("<Task>my own</Task>\n")
+os.utime(task, (now - 3600, now - 3600))
+check("Windows: the person's own task is never judged stopped", word(sid="s1")[0], "ok")
+os.remove(task)
+def no_kill(*args):
+    raise AssertionError("os.kill on Windows")
+real_kill, os.kill = os.kill, no_kill
+asked = []
+real_windows_alive, mh.windows_alive = mh.windows_alive, lambda pid: asked.append(pid) or False
+check("Windows liveness asks the system, never os.kill", (mh.alive(4242), asked), (False, [4242]))
+os.kill, mh.windows_alive = real_kill, real_windows_alive
 mh.system = lambda: "linux"
-check("macOS always has a service manager, Windows none", (mh.supervised("darwin", env), mh.supervised("windows", env)), (True, False))
+check("macOS and Windows always have a service manager", (mh.supervised("darwin", env), mh.supervised("windows", env)), (True, True))
 check("Linux with stand-in service managers", mh.supervised("linux", dict(env, DEVSTRIDE_TEST_SERVICE_MANAGERS="1")), True)
 check("Linux whose account has no user manager", mh.supervised("linux", dict(env, XDG_RUNTIME_DIR=os.path.join(work, "no-runtime"))), False)
 real_supervised = mh.supervised

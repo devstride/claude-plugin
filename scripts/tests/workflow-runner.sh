@@ -29,7 +29,8 @@ PENDING = ["claim-story", "story-lifecycle", "risk-check", "local-checks", "revi
 CODES = ["bad-schema", "duplicate-step-id", "unknown-contract", "unknown-contract-major", "requires-missing",
          "requires-not-earlier", "required-not-always", "required-not-stop", "required-off", "skill-missing",
          "plugin-too-old", "repository-required", "unsupported-gate", "unsupported-when", "unsupported-source", "library-version",
-         "unsupported-on-fail", "credential-in-definition", "bad-condition", "unsupported-checkpoint", "skill-dormant"]
+         "unsupported-on-fail", "credential-in-definition", "unsupported-checkpoint", "engine-only", "unsupported-answerers"]
+# skill-dormant needs a catalog that lists a dormant step skill: workflow-combined.sh (6) refuses one.
 OFF = {"source": "off", "ref": None, "version": None}
 counter, made = [0], [0]
 
@@ -466,7 +467,7 @@ def section_validation():
         def start(edits):
             request = {"definition": edit(FIX["definitions"][case["definition"]], edits), "context": dict(FIX["context"], cwd=cwd)}
             if case.get("rehearsal"):
-                request["rehearsal"] = True  # a gate or a checkpoint: not switched on, so accepted only in a rehearsal
+                request["rehearsal"] = True  # a rehearsal never runs a step only DevStride runs
             return cli(root, "start", request, cache, cwd=cwd)
 
         result = start(case["edits"])
@@ -2545,15 +2546,15 @@ def section_static():
     check("the runner imports no network module", not set(imported) & {"socket", "http", "urllib", "ssl", "ftplib", "smtplib", "xmlrpc", "asyncio", "requests"}
           and not re.search(r"\b(socket|urllib|http\.client|ssl|requests)\b", source))
     helpers = re.findall(r'for name in \(([^)]*)\):\n\s+spec = importlib\.util\.spec_from_file_location', source)
-    check("the three helpers, the library skill cache, the branch matcher, the DevStride connection, the conversation reader, "
+    check("the three helpers, the library skill cache, the DevStride connection, the conversation reader, "
           "the approved runners' reader, the step engine's client and the unattended result are loaded by file path, and nothing else is",
-          helpers == ['"workflow_report", "claim_record", "session_stop"'] and source.count("spec_from_file_location") == 8
+          helpers == ['"workflow_report", "claim_record", "session_stop"'] and source.count("spec_from_file_location") == 7
           and 'spec_from_file_location("devstride_run_result", os.path.join(HERE, "run_result.py"))' in source
           and 'spec_from_file_location("library_skill", LIBRARY_PATH)' in source
           and 'spec_from_file_location("step_runner", os.path.join(HERE, "step_runner.py"))' in source
           and 'spec_from_file_location("run_conversation", os.path.join(HERE, "run_conversation.py"))' in source
           and 'spec_from_file_location("workflow_engine", os.path.join(HERE, "workflow_engine.py"))' in source
-          and 'spec_from_file_location("routing", path)' in source and "__import__" not in source
+          and "__import__" not in source
           and len(re.findall(r'spec_from_file_location\("devstride_connection", ', source)) == 1, helpers)
     sends = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "call_tool"]
     check("one place calls DevStride, through the connection helper, once and inside a time limit",
@@ -3298,7 +3299,7 @@ section() {
   else ok "($1: all $n cases passed)"; fi
 }
 section catalog 49
-section validation 150
+section validation 140
 section verdicts 76
 section proof-fixtures 25
 section lifecycle 59

@@ -86,6 +86,13 @@ if [ $RC -eq 0 ] && [ -z "$OUT" ] && marker "$R" s7 | grep -q '"skill": "run-wor
    && [ $RC2 -eq 2 ] && printf '%s' "$OUT2" | grep -q 'already ran /devstride:run-workflow, an execution job' \
    && [ $RC3 -eq 2 ] && printf '%s' "$OUT3" | grep -q '/devstride:run-workflow is an execution job'; then
   ok "(13) run-workflow is an execution job, both ways round"; else bad "(13) rc=$RC/$RC2/$RC3 $OUT|$OUT2|$OUT3"; fi
+# (13b) research walks a plan's tasks: an execution job, blocked after an authoring job and blocking one
+run "$R" s30 '/devstride:plan I1' >/dev/null; OUT="$(run "$R" s30 '/devstride:research I1')"; RC=$?
+OUT2="$(run "$R" s31 '/devstride:research I1 --limit 2')"; RC2=$?
+OUT3="$(run "$R" s31 '/devstride:plan I1')"; RC3=$?
+if [ $RC -eq 2 ] && printf '%s' "$OUT" | grep -q '/devstride:research is an execution job' && [ $RC2 -eq 0 ] && [ -z "$OUT2" ] && marker "$R" s31 | grep -q '"skill": "research", "class": "execution"' \
+   && [ $RC3 -eq 2 ] && printf '%s' "$OUT3" | grep -q 'already ran /devstride:research, an execution job'; then
+  ok "(13b) research is an execution job, both ways round"; else bad "(13b) rc=$RC/$RC2/$RC3 $OUT|$OUT2|$OUT3"; fi
 # (14) run-workflow is classified by its workflow: a hotfix is neutral (never blocked), a release is execution
 run "$R" s9 '/devstride:plan I1' >/dev/null; OUT="$(run "$R" s9 '/devstride:run-workflow hotfix fix-login')"; RC=$?
 run "$R" s10 '/devstride:plan I1' >/dev/null; OUT2="$(run "$R" s10 '/devstride:run-workflow release')"; RC2=$?

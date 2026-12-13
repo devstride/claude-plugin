@@ -581,7 +581,7 @@ def run_scenario(runner, scenario, shared, outputs, tracker, folder, number):
             # is handed out (not answered) or, for "finished", until the run hands out no more steps.
             for _ in range(200):
                 step = (answer or {}).get("step") or {}
-                if answer.get("action") not in ("run", "request-gate") or step.get("id") == entry["until"]:
+                if answer.get("action") != "run" or step.get("id") == entry["until"]:
                     break
                 answer = call("done", {"runId": run_id, "stepId": step["id"], "attempt": step["attempt"],
                                        "output": answer_step({}, step, facts)}, entry.get("session"))
@@ -595,7 +595,7 @@ def run_scenario(runner, scenario, shared, outputs, tracker, folder, number):
             request = {"item": scenario["context"]["item"], "cwd": repo} if entry.get("byItem") else {"runId": run_id}
             if command == "done":
                 step = (answer or {}).get("step") or {}
-                if answer.get("action") not in ("run", "request-gate") or step.get("id") != entry["step"]:
+                if answer.get("action") != "run" or step.get("id") != entry["step"]:
                     raise RuntimeError("%s: the run is at %s, not at %s" % (scenario["name"], json.dumps(answer)[:200], entry["step"]))
                 request.update(entry.get("request", {}), stepId=step["id"], attempt=step["attempt"], output=answer_step(entry, step, facts))
             else:

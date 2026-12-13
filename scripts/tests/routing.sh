@@ -1,6 +1,7 @@
 #!/bin/bash
 # Tests for skills/build-item/scripts/routing.py — every case in
-# skills/build-item/scripts/routing-fixtures.json through the helper's own command line, plus
+# skills/build-item/scripts/routing-fixtures.json and every glob in schemas/touches-glob-fixtures.json
+# through the helper's own command line, plus
 # its refusal contract (exit 2, one `routing:` line, never a traceback). No git, no network.
 set -u
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -32,6 +33,12 @@ def check(label, command, request, expect, error=False):
     print(("ok   " if good else "FAIL ") + label + ("" if good else " -> rc=%s %r, expected %r" % (rc, out, expect)))
 
 config = fixtures["config"]
+# The touches-condition globs the DevStride matcher reads too (schemas/touches-glob-fixtures.json): this
+# matcher must give the same answer for each, so the two cannot drift.
+touches = json.load(open(helper.rsplit("/skills/", 1)[0] + "/schemas/touches-glob-fixtures.json"))["cases"]
+for c in touches:
+    check("touches %s ~ %s" % (c["path"], c["glob"]), "match", {"name": c["path"], "patterns": [c["glob"]]},
+          {"matches": c["matches"], "pattern": c["glob"] if c["matches"] else None})
 for c in fixtures["match"]:
     check("match %s ~ %s" % (c["name"], c["patterns"]), "match", {"name": c["name"], "patterns": c["patterns"]},
           {"matches": c["pattern"] is not None, "pattern": c["pattern"]})
@@ -63,7 +70,7 @@ PY
 printf '%s\n' "$OUT" | sed 's/^/  /'
 if [ $RC -ne 0 ] || printf '%s\n' "$OUT" | grep -q '^FAIL'; then FAIL=1; fi
 N="$(printf '%s\n' "$OUT" | grep -c '^ok')"
-WANT="$(python3 -c 'import json,sys; f=json.load(open(sys.argv[1])); print(sum(len(f[k]) for k in ("match","prefix","slug","branchName","excluded","target","releaseTarget","epicBase")))' "$FIX")"
+WANT="$(python3 -c 'import json,sys; f=json.load(open(sys.argv[1])); print(sum(len(f[k]) for k in ("match","prefix","slug","branchName","excluded","target","releaseTarget","epicBase")) + len(json.load(open(sys.argv[2]))["cases"]))' "$FIX" "$ROOT/schemas/touches-glob-fixtures.json")"
 [ "$N" = "$WANT" ] && [ "$N" -ge 50 ] && ok "(all $N fixture cases passed)" || bad "$N of $WANT fixture cases passed"
 
 # a missing train beside one other train branch: the reason names the cutover and its commands

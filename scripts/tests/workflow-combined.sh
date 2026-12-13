@@ -1,26 +1,24 @@
 #!/bin/bash
-# scripts/tests/workflow-combined.sh — where the step runner's two sets of abilities meet.
+# scripts/tests/workflow-combined.sh — where the step runner's abilities meet.
 #
-# One set came with the Release workflow (the yes-or-no stop, the `wait` command, runs with no
-# item kept by run id, going back to an earlier step, counted redos); the other with composable
-# workflows (approval gates and checkpoints that park a run, conditions, carrying on after a
-# failure, recorded run endings). Each has its own suite. This one drives the real runner through
-# the places they touch, as skills/run-workflow/references/workflow-runner.md states them:
+# The Release workflow brought the yes-or-no stop, the `wait` command, runs with no item kept by run
+# id, going back to an earlier step and counted redos; composable workflows brought carrying on
+# after a failure (only the behaviors report, on this runner) and recorded run endings. Steps that
+# run on a condition, steps done by hand and approval steps are DevStride's to run
+# (scripts/tests/workflow-gates.sh proves the refusal). This suite drives the real runner through
+# the places the rest touch, as skills/run-workflow/references/workflow-runner.md states them:
 #
-#   1. Waiting and parked are two things: `wait` marks an issued step, a requested gate parks the
-#      run, and `status`, `status` with `all` and the position name each correctly.
-#   2. Going back (rewind) over a conditional step, a failure the run carried on past, a gate, a
-#      blocking checkpoint and a checkpoint left open.
-#   3. One counting rule for re-issues: an adoption's claim is never counted, a person's changes
-#      at a gate are, and a gate asked again by a rewind is not.
-#   4. Run-keyed state beside adoption by item: a session holds a run with no item and a parked
-#      run for an item; another session adopts the parked one by its item only; a run with no
-#      item never has a gate; a state file an earlier plugin wrote is carried on.
+#   1. Waiting: `wait` marks an issued step, and `status`, `status` with `all` and the position name
+#      it correctly.
+#   2. Going back (rewind) over a failure the run carried on past and a step bound to its proof.
+#   3. One counting rule for re-issues.
+#   4. Run-keyed state beside adoption by item: a session holds a run with no item and a run for an
+#      item; another session adopts the one with an item by its item only; a state file an earlier
+#      plugin wrote is carried on.
 #   5. Run endings: a no at a yes-or-no stop is told to the tracker as interrupted, never as the
 #      landing an earlier step recorded.
-#   6. A step skill that is not switched on is refused, and run only in a rehearsal.
-# Gates and checkpoints are themselves not switched on (scripts/tests/workflow-gates.sh says how
-# they are, and proves the refusal), so every walk here through one starts as a rehearsal.
+#   6. A step skill that is not switched on is refused, and run only in a rehearsal; an approval
+#      step is DevStride's to run, and refused here (engine-only), in a rehearsal too.
 # Everything happens in a throwaway directory. No network.
 set -u
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -58,8 +56,7 @@ RUNNER = "skills/run-workflow/scripts/workflow.py"
 FIX = json.load(open(os.path.join(ROOT, "skills/run-workflow/scripts/workflow-fixtures.json"), encoding="utf-8"))
 CATALOG = json.load(open(os.path.join(ROOT, "schemas/step-contracts.json"), encoding="utf-8"))
 SKILLS = ["claim-story", "story-lifecycle", "branch-feature", "ultracode-build", "risk-check", "local-checks", "review-story",
-          "merge-story", "capture-findings", "sync-base"]
-SINCE = "2026-11-21T16:00:00.000Z"
+          "merge-story", "capture-findings", "sync-base", "behaviors-covered"]
 made = [0]
 
 
@@ -160,7 +157,8 @@ def canned(contract, repo):
 
 
 def step(step_id, contract="start@1", mode="always", condition=None, on_fail="stop", **extra):
-    ref = {"start@1": "story-lifecycle", "checkpoint@1": "checkpoint", "approval@1": "gate", "confirm-check@1": "sync-base"}[contract]
+    ref = {"start@1": "story-lifecycle", "approval@1": "gate", "confirm-check@1": "sync-base",
+           "behaviors-covered@1": "behaviors-covered"}[contract]
     out = {"id": step_id, "name": step_id.replace("-", " ").capitalize(), "summary": extra.pop("summary", ""), "contract": contract,
            "kind": "gate" if contract == "approval@1" else "step", "run": {"source": "builtin", "ref": ref, "version": None},
            "when": {"mode": mode, "condition": condition}, "onFail": on_fail}
@@ -179,13 +177,7 @@ def build_with(after, *extra):
     raise KeyError(after)
 
 
-GATE = step("approve", "approval@1")
-EVERYTHING = build_with("review",
-                        step("maybe", mode="condition", condition="item-tag:needs-extra"),
-                        step("may-fail", on_fail="continue"),
-                        GATE,
-                        step("by-hand", "checkpoint@1", mode="manual", summary="Check the staging page by hand."),
-                        step("fyi", "checkpoint@1", mode="manual", on_fail="continue", summary="Tell the support desk."))
+EVERYTHING = build_with("review", step("again"), step("may-fail", "behaviors-covered@1", on_fail="continue"))
 
 
 class Driver:
@@ -193,9 +185,6 @@ class Driver:
         self.root, self.cache, self.repo = root, cache or fresh("cache"), repo or new_repo()
         self.session = session
         context = dict(FIX["context"], cwd=self.repo, **(context or {}))
-        if "rehearsal" not in more and any(one["kind"] == "gate" or one["when"]["mode"] == "manual"
-                                           for phase in definition["phases"] for one in phase["steps"]):
-            more["rehearsal"] = True  # a gate or a checkpoint is not switched on yet: a walk through one is a rehearsal
         self.result = self.call("start", dict({"definition": definition, "context": context}, **more))
         self.answer = self.result[1]
 
@@ -242,14 +231,6 @@ def refused(result, code):
     return rc == 2 and out == "" and re.match(r"^workflow: %s: [^\n]+\n$" % re.escape(code), err) is not None
 
 
-def requested(label, gate_id):
-    return "%s: REQUESTED\nasked\n```json\n%s\n```\n" % (label, json.dumps({"id": gate_id, "status": "pending", "requestedAt": SINCE}))
-
-
-def answered(gate_id, word):
-    return {"gateAnswer": {"id": gate_id, "status": "answered", "answer": word}}
-
-
 def reports(answer, step_id=None):
     return [r for call in (answer or {}).get("reports", []) for r in call.get("reports", []) if step_id in (None, r.get("stepId"))]
 
@@ -259,109 +240,56 @@ def closes(answer, outcome):
     return bool(calls) and calls[-1].get("run", {}).get("outcome") == outcome
 
 
-TAGGED, UNTAGGED = {"facts": {"itemTags": ["needs-extra"]}}, {"facts": {"itemTags": []}}
-
-# --- 1. waiting and parked ------------------------------------------------------------------------
-run = Driver(plugin("plain"), build_with("local-checks", GATE))
+# --- 1. waiting ------------------------------------------------------------------------------------
+run = Driver(plugin("plain"), FIX["definitions"]["build"])
 run.until("build")
 waited = run.call("wait", {"item": "I123", "stepId": "build", "attempt": 1, "reason": "the build queue"})[1]
 status, listing = run.call("status", {"item": "I123"})[1], run.call("status", {"all": True})[1]["runs"]
-check("wait: the issued step is waiting, the run is running, and nothing is parked",
-      waited["waiting"]["reason"] == "the build queue" and status["state"] == "running" and status["parkedAt"] is None
+check("wait: the issued step is waiting, and the run is running at it",
+      waited["waiting"]["reason"] == "the build queue" and status["state"] == "running" and "parkedAt" not in status
       and status["position"]["stepId"] == "build" and [r["status"] for r in status["rows"] if r["stepId"] == "build"] == ["waiting"]
-      and [(r["state"], r["waiting"], r["parkedAt"], r["position"]["stepId"]) for r in listing] == [("running", "the build queue", None, "build")],
-      (status["state"], status["parkedAt"], listing))
-answer = run.until("approve")
-check("the gate is handed out as a request, never as a step to run", answer["action"] == "request-gate" and answer["step"]["id"] == "approve", answer)
-check("wait on a requested gate is refused: a gate parks the run, it does not wait inside itself",
-      refused(run.call("wait", {"item": "I123", "stepId": "approve", "attempt": 1, "reason": "the owner"}), "wait-not-a-step"), run.result[3])
-check("hand-back on a requested gate is refused the same way: only a step a session runs is handed back",
-      refused(run.call("hand-back", {"item": "I123", "stepId": "approve", "attempt": 1, "reason": "the owner"}), "wait-not-a-step"), run.result[3])
-answer = run.done(requested("APPROVAL", "gate-1"))
-status, listing = run.call("status", {"item": "I123"})[1], run.call("status", {"all": True})[1]["runs"]
-at = {"id": "gate-1", "since": SINCE, "stepId": "approve"}
-check("a requested gate parks the run: the action, the step's row and the run's state all say parked",
-      answer["action"] == "parked" and answer["recorded"]["status"] == "parked" and status["state"] == "parked"
-      and [r["status"] for r in status["rows"] if r["stepId"] == "approve"] == ["parked"], (answer, status["state"]))
-check("status names the gate and puts the position on it", status["parkedAt"] == at and status["position"]["stepId"] == "approve"
-      and status["position"]["index"] == 7, (status["parkedAt"], status["position"]))
-check("status with all lists the run as parked, at its gate, with no waiting reason",
-      [(r["state"], r["waiting"], r["parkedAt"], r["position"]["stepId"], r["stopped"]) for r in listing] == [("parked", None, at, "approve", None)], listing)
-check("the tracker is told waiting for a parked gate, its one word for both", [r["status"] for r in reports(answer, "approve")] == ["waiting"], reports(answer))
-check("a parked run has no issued step, so wait and done are refused",
-      refused(run.call("wait", {"item": "I123", "stepId": "approve", "attempt": 1}), "not-current-step")
-      and refused(run.call("done", {"item": "I123", "stepId": "approve", "attempt": 1, "output": "APPROVAL: REQUESTED\n"}), "not-current-step"))
-answer = run.next(**answered("gate-1", "approve"))
+      and [(r["state"], r["waiting"], r["position"]["stepId"]) for r in listing] == [("running", "the build queue", "build")]
+      and "parkedAt" not in listing[0], (status["state"], listing))
+answer = run.done()
 status = run.call("status", {"item": "I123"})[1]
-check("once approved the run is running again and nothing is parked",
-      answer["action"] == "run" and answer["step"]["id"] == "review" and status["state"] == "running" and status["parkedAt"] is None, status["state"])
-check("a gate answer for a run that is not parked is refused (not-parked)", refused(run.call("next", dict(answered("gate-1", "approve"), item="I123")), "not-parked"))
+check("the step's done ends the wait and the run goes on", answer["action"] == "run" and answer["step"]["id"] == "risk-check"
+      and [r["status"] for r in status["rows"] if r["stepId"] == "build"] == ["done"], answer)
 
 # --- 2. going back ---------------------------------------------------------------------------------
 root = plugin("rewinding", rewinding)
-run = Driver(root, EVERYTHING, **TAGGED)
-answer = run.until("maybe", **TAGGED)
-check("the first time through, the condition holds and the conditional step runs", answer["action"] == "run" and answer["step"]["id"] == "maybe", answer)
-run.done(**TAGGED)
-answer = run.done("START: FAILED the board is locked\n", **TAGGED)
-check("a failure the run carries on past is followed by the gate", answer["action"] == "request-gate" and answer["step"]["id"] == "approve", answer)
-run.done(requested("APPROVAL", "gate-1"))
-answer = run.next(**answered("gate-1", "approve"))
-check("the approved gate is followed by the blocking checkpoint", answer["action"] == "request-gate" and answer["step"]["id"] == "by-hand", answer)
-run.done(requested("CHECKPOINT", "cp-1"))
-answer = run.next(**answered("cp-1", "done"))
-check("... then the checkpoint the run does not wait for", answer["action"] == "request-gate" and answer["step"]["id"] == "fyi" and answer["blocking"] is False, answer)
-answer = run.done(requested("CHECKPOINT", "cp-open"), **TAGGED)
-check("... which is left open while the run goes on to the merge",
-      answer["action"] == "run" and answer["step"]["id"] == "merge" and run.state()["steps"]["fyi"]["status"] == "open", answer)
+run = Driver(root, EVERYTHING)
+answer = run.until("may-fail")
+check("the behaviors report is handed out after the step added past the review",
+      answer["action"] == "run" and answer["step"]["id"] == "may-fail", answer)
+answer = run.done("not a verdict\n")
+check("a failure the run carries on past is shown failed and the run goes on to the merge",
+      answer["action"] == "run" and answer["step"]["id"] == "merge" and run.state()["steps"]["may-fail"]["status"] == "failed"
+      and run.state()["steps"]["may-fail"].get("continued") is True, answer)
 answer = run.done("MERGE: REFRESHED\n")
 check("the merge's rewind goes back to the local checks, as a second attempt",
       answer["action"] == "run" and answer["step"] == dict(answer["step"], id="local-checks", attempt=2)
       and answer["recorded"]["class"] == "rewind:local-checks@1", answer)
 state = run.state()
-check("everything in between is pending again, except the review, kept while its own proof holds, and the checkpoint the run never waited for",
-      [state["steps"][s]["status"] for s in ("review", "maybe", "may-fail", "approve", "by-hand", "fyi")]
-      == ["done"] + ["pending"] * 4 + ["open"] and state["steps"]["review"].get("recheck") is True and "gate" not in state["steps"]["approve"] and state["steps"]["fyi"]["gate"]["id"] == "cp-open"
-      and "continued" not in state["steps"]["may-fail"], dict((k, v["status"]) for k, v in state["steps"].items()))
+check("everything in between is pending again, except the review, kept while its own proof holds",
+      [state["steps"][s]["status"] for s in ("review", "again", "may-fail")] == ["done", "pending", "pending"]
+      and state["steps"]["review"].get("recheck") is True and "continued" not in state["steps"]["may-fail"],
+      dict((k, v["status"]) for k, v in state["steps"].items()))
 answer = run.done()   # the local checks, again, with the same answer: the review is kept
-check("a conditional step in the range is decided again: the run asks for its fact once more (the review kept)",
-      answer["action"] == "need-facts" and answer["step"]["id"] == "maybe" and answer["needs"] == ["itemTags"], answer)
-answer = run.next(**UNTAGGED)
-check("... and this time its condition is false, so it is skipped although it ran before",
-      answer["action"] == "run" and answer["step"] == dict(answer["step"], id="may-fail", attempt=2)
-      and run.state()["steps"]["maybe"]["status"] == "skipped" and run.state()["steps"]["maybe"]["verdict"] == "SKIPPED: item-tag:needs-extra was false",
-      (answer, run.state()["steps"]["maybe"]))
-answer = run.done(**UNTAGGED)
-check("the step that failed and was carried on past ran again, and the gate is asked again as a new attempt",
-      answer["action"] == "request-gate" and answer["step"]["id"] == "approve" and answer["attempt"] == 2
-      and answer["arguments"]["attempt"] == 2, answer)
-check("a gate asked again by a rewind is not counted against it", run.state()["steps"]["approve"]["autoRedo"] == 0
-      and run.state()["steps"]["local-checks"]["autoRedo"] == 0, run.state()["steps"]["approve"])
-run.done(requested("APPROVAL", "gate-2"))
-answer = run.next(**answered("gate-1", "approve"))
-check("the earlier approval does not answer the new request", answer["action"] == "parked" and answer["gate"]["id"] == "gate-2", answer)
-answer = run.next(**answered("gate-2", "approve"))
-check("the blocking checkpoint is asked again too", answer["action"] == "request-gate" and answer["step"]["id"] == "by-hand" and answer["attempt"] == 2, answer)
-run.done(requested("CHECKPOINT", "cp-2"))
-answer = run.next(**dict(answered("cp-2", "done"), **UNTAGGED))
-check("the open checkpoint is never asked twice: the merge comes next", answer["action"] == "run" and answer["step"] == dict(answer["step"], id="merge", attempt=2), answer)
-answer = run.until(None, **UNTAGGED)
-check("the run finishes and says what did not stop it: the open checkpoint and the skipped step, and no failure",
-      answer["action"] == "finished" and answer["outcome"] == "completed" and answer["openCheckpoints"] == [{"stepId": "fyi", "gateId": "cp-open"}]
-      and answer["skippedByCondition"] == ["maybe"] and answer["continuedPastFailures"] == [], answer)
-again = Driver(root, EVERYTHING, **TAGGED)
-again.until("maybe", **TAGGED)
-again.done(**TAGGED)
-again.done("START: FAILED the board is locked\n", **TAGGED)
-again.done(requested("APPROVAL", "gate-1"))
-again.next(**answered("gate-1", "approve"))
-again.done(requested("CHECKPOINT", "cp-1"))
-again.next(**answered("cp-1", "skipped"))
-again.done(requested("CHECKPOINT", "cp-open"), **TAGGED)
-answer = again.until(None, **TAGGED)
-check("without a rewind the same run ends with its failure and its open checkpoint listed",
-      answer["action"] == "finished" and [f["stepId"] for f in answer["continuedPastFailures"]] == ["may-fail"]
-      and answer["openCheckpoints"] == [{"stepId": "fyi", "gateId": "cp-open"}] and answer["skippedByCondition"] == [], answer)
+check("the step with no proof binding runs again (the review kept)",
+      answer["action"] == "run" and answer["step"] == dict(answer["step"], id="again", attempt=2), answer)
+answer = run.done()
+check("the step that failed and was carried on past runs again", answer["action"] == "run"
+      and answer["step"] == dict(answer["step"], id="may-fail", attempt=2), answer)
+answer = run.until(None)
+check("the run finishes with no failure listed: the old one no longer counts",
+      answer["action"] == "finished" and answer["outcome"] == "completed" and answer["continuedPastFailures"] == []
+      and "openCheckpoints" not in answer and "skippedByCondition" not in answer, answer)
+again = Driver(root, EVERYTHING)
+again.until("may-fail")
+again.done("not a verdict\n")
+answer = again.until(None)
+check("without a rewind the same run ends with its failure listed",
+      answer["action"] == "finished" and [f["stepId"] for f in answer["continuedPastFailures"]] == ["may-fail"], answer)
 conditional_target = build_with("review", step("extra", mode="condition", condition="has-repository"))
 attempt = Driver(plugin("rewinding-to-start", rewinding_to_start), conditional_target)
 check("start refuses a rewind whose step to go back to is conditional (rewind-not-always)", refused(attempt.result, "rewind-not-always"), attempt.result[3])
@@ -371,57 +299,29 @@ attempt = Driver(plugin("rewinding-to-start", rewinding_to_start), build_with("r
 check("... and accepts one that always runs and stops on failure", attempt.answer is not None and attempt.answer["action"] == "run", attempt.result[3])
 
 # --- 3. one counting rule --------------------------------------------------------------------------
-run = Driver(plugin("plain"), build_with("local-checks", GATE))
-run.until("approve")
-run.done(requested("APPROVAL", "gate-1"))
-session = "s1"
-for number in range(2, 9):  # seven adoptions in a row: the claim is asked again each time and never counted
-    adopter = "s%d" % number
-    answer = run.send("resume", {"item": "I123", "workflow": "build"}, adopter)
-    if not (answer and answer["action"] == "run" and answer["step"]["id"] == "claim"):
-        break
-    answer = run.done(session=adopter)
-    session = adopter
-run.session = session
-check("a parked run adopted seven times asks the story claim again each time and is never stopped for it",
-      session == "s8" and answer["action"] == "parked" and run.state()["steps"]["claim"]["autoRedo"] == 0
-      and run.state()["steps"]["claim"]["attempt"] == 8, (session, answer, run.state()["steps"]["claim"]))
-answer = run.next(**{"gateAnswer": {"id": "gate-1", "status": "answered", "answer": "changes", "note": "say why"}})
-check("a person's changes are an address-changes action for the next attempt", answer["action"] == "address-changes" and answer["attempt"] == 2, answer)
-answer = run.next()
-check("... and the request that follows is counted", answer["action"] == "request-gate" and run.state()["steps"]["approve"]["autoRedo"] == 1, run.state()["steps"]["approve"])
-run.done(requested("APPROVAL", "gate-2"))
-run.next(**answered("gate-2", "approve"))
-check("an approval puts the count back to zero", run.state()["steps"]["approve"]["autoRedo"] == 0, run.state()["steps"]["approve"])
 source = open(os.path.join(ROOT, RUNNER), encoding="utf-8").read()
-check("the runner counts in one place: one condition, naming reclaim and the contract's maxAutoRedo",
+check("the runner counts in one place: one condition, naming the contract's maxAutoRedo",
       source.count('record["autoRedo"] += 1') == 1
-      and 'if cause and cause != "reclaim" and (cause != "redo" or "maxAutoRedo" in entry):' in source)
+      and 'if cause and (cause != "redo" or "maxAutoRedo" in entry):' in source)
 
 # --- 4. run-keyed state beside adoption by item ----------------------------------------------------
-run = Driver(plugin("plain"), build_with("local-checks", GATE))
-run.until("approve")
-run.done(requested("APPROVAL", "gate-1"))
+run = Driver(plugin("plain"), FIX["definitions"]["build"])
+run.until("review")
 loose = run.call("start", {"definition": FIX["definitions"]["claim-only"], "context": dict(FIX["context"], cwd=run.repo, item=None)})[1]
-check("a session holds a run with no item, kept by its run id, beside a parked run kept by its item",
+check("a session holds a run with no item, kept by its run id, beside a run kept by its item",
       run.files() == sorted(["s1.I123.json", "s1.%s.json" % loose["runId"]]), run.files())
 listing = run.call("status", {"all": True})[1]["runs"]
-check("status with all lists both, the parked one as parked and the other as running",
-      sorted((r["item"] or "", r["state"]) for r in listing) == [("", "running"), ("I123", "parked")], listing)
+check("status with all lists both as running",
+      sorted((r["item"] or "", r["state"]) for r in listing) == [("", "running"), ("I123", "running")], listing)
 answer = run.call("resume", {"item": "I123", "workflow": "build"}, "s2")[1]
-check("another session adopts the parked run by its item, and the claim is asked again first",
-      answer is not None and answer["action"] == "run" and answer["step"]["id"] == "claim" and answer["adoptedFrom"]["sessionId"] == "s1", answer)
+check("another session adopts the run by its item, and gets its issued step back",
+      answer is not None and answer["action"] == "run" and answer["step"]["id"] == "review" and answer["adoptedFrom"]["sessionId"] == "s1", answer)
 check("the run with no item stays where it was, untouched",
       run.files() == sorted(["s2.I123.json", "s1.%s.json" % loose["runId"]])
       and [r["runId"] for r in run.call("status", {"all": True})[1]["runs"]] == [loose["runId"]], run.files())
 check("a run with no item is adopted only by its run id",
       refused(run.call("resume", {"workflow": "claim-only"}, "s3"), "no-run")
       and (run.call("resume", {"runId": loose["runId"], "workflow": "claim-only"}, "s3")[1] or {}).get("adoptedFrom", {}).get("sessionId") == "s1")
-attempt = Driver(plugin("plain"), build_with("local-checks", GATE), context={"item": None})
-check("a gate in a run with no item is refused at start (gate-needs-item), so a parked run always has an item",
-      refused(attempt.result, "gate-needs-item") and attempt.files() == [], attempt.result[3])
-attempt = Driver(plugin("plain"), build_with("local-checks", step("by-hand", "checkpoint@1", mode="manual")), context={"item": None})
-check("... and so is a checkpoint", refused(attempt.result, "gate-needs-item"), attempt.result[3])
 old = Driver(plugin("plain"), FIX["definitions"]["claim-only"], context={"item": None}, session="s5")
 folder = os.path.join(old.cache, "devstride-plugin", "workflows")
 os.rename(os.path.join(folder, "s5.%s.json" % old.answer["runId"]), os.path.join(folder, "s5.run.json"))  # as an earlier plugin kept it
@@ -440,7 +340,7 @@ while run.answer["action"] == "run" and run.answer["step"]["id"] != "check":
     at = run.answer["step"]
     run.done("COMPLETE: LANDED\n" + canned("complete@1", run.repo).split("\n", 1)[1] if at["contract"] == "complete@1" else None)
 answer = run.done("CHECK: NOT RUN\n")
-check("the yes-or-no stop is a stop, not a parked run", answer["action"] == "stopped" and answer.get("confirm") is True
+check("the yes-or-no stop is a stop", answer["action"] == "stopped" and answer.get("confirm") is True
       and run.call("status", {"item": "I123"})[1]["state"] == "stopped", answer)
 answer = run.send("resume", {"item": "I123", "workflow": "build", "answer": "no, not today"})
 check("a no ends the run as declined, and the tracker is told interrupted, never the landing an earlier step recorded",
@@ -484,22 +384,28 @@ bad = copy.deepcopy(CATALOG)
 bad["dormantSkills"] = {"no-such-skill": "why"}
 check("the catalog check refuses a dormant skill no contract names", any(f.startswith("dormant-skill: no-such-skill") for f in module.check_catalog(bad)), module.check_catalog(bad))
 bad["dormantSkills"] = {"sync-base": ""}
-check("... and one with no reason", module.check_catalog(bad) == ["shape: dormantSkills: each entry is a step skill's name, or gate or checkpoint, and one line on what it waits for"], module.check_catalog(bad))
-check("the shipped catalog lists the approval gate and the checkpoint as not switched on, and nothing else (the release steps are on)",
-      sorted(CATALOG.get("dormantSkills", {})) == ["checkpoint", "gate"] and module.check_catalog(CATALOG) == [], CATALOG.get("dormantSkills"))
-attempt = Driver(plugin("plain"), build_with("local-checks", GATE), rehearsal=False)
-check("so a gate handed to start outside a rehearsal is refused like a dormant skill, with the catalog's reason, and nothing is written",
-      refused(attempt.result, "skill-dormant") and CATALOG["dormantSkills"]["gate"] in attempt.result[3] and attempt.files() == [], attempt.result[3])
+check("... and one with no reason", module.check_catalog(bad) == ["shape: dormantSkills: each entry is a step skill's name and one line on what it waits for"], module.check_catalog(bad))
+bad["dormantSkills"] = {"gate": "why"}
+check("... and the approval step, which is DevStride's to run and never dormant here", any(f.startswith("dormant-skill: gate") for f in module.check_catalog(bad)), module.check_catalog(bad))
+bad["dormantSkills"] = {"checkpoint": "why"}
+check("... and a step done by hand, which is DevStride's to run and never dormant here", any(f.startswith("dormant-skill: checkpoint") for f in module.check_catalog(bad)), module.check_catalog(bad))
+check("the shipped catalog lists nothing as not switched on (the release steps are on)",
+      CATALOG.get("dormantSkills") == {} and module.check_catalog(CATALOG) == [], CATALOG.get("dormantSkills"))
+attempt = Driver(plugin("plain"), build_with("local-checks", step("approve", "approval@1")), rehearsal=False)
+check("an approval step handed to start is refused as DevStride's to run (engine-only), and nothing is written",
+      refused(attempt.result, "engine-only") and attempt.files() == [], attempt.result[3])
+attempt = Driver(plugin("plain"), build_with("local-checks", step("approve", "approval@1")), rehearsal=True)
+check("... in a rehearsal too", refused(attempt.result, "engine-only") and attempt.files() == [], attempt.result[3])
 reference = " ".join(open(os.path.join(ROOT, "skills/run-workflow/references/workflow-runner.md"), encoding="utf-8").read().split())
 check("the runner reference states each rule this suite drives",
-      all(heading in reference for heading in ("## Waiting and parked", "## Going back", "## Counting a step's re-issues"))
-      and "`gate-needs-item`" in reference and "declined (a no at a `confirm` stop)" in reference and "`skill-dormant`" in reference)
+      all(heading in reference for heading in ("## Waiting", "## Going back", "## Counting a step's re-issues"))
+      and "need-facts" in reference and "declined (a no at a `confirm` stop)" in reference and "`skill-dormant`" in reference)
 PY
 
 OUT="$(python3 -B "$WORK/cases.py" "$ROOT" "$WORK" 2>&1)"; RC=$?
 printf '%s\n' "$OUT" | sed 's/^/  /'
 N="$(printf '%s\n' "$OUT" | grep -c '^ok')"
 if [ $RC -ne 0 ] || printf '%s\n' "$OUT" | grep -q '^FAIL'; then bad "a case failed or the script did not finish (exit $RC)"
-elif [ "$N" -lt 50 ]; then bad "only $N cases ran, expected at least 50"
+elif [ "$N" -lt 30 ]; then bad "only $N cases ran, expected at least 30"
 else ok "(all $N cases passed)"; fi
 exit $FAIL

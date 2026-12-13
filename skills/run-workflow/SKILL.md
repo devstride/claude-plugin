@@ -39,15 +39,15 @@ runner failed; say its line and stop, never retrying.
    first): a step agent, or here (send its heartbeat, invoke the named skill with `argument`
    unchanged, then `done` with `stepId`, `attempt` and its WHOLE answer as `output`). Read
    `${CLAUDE_PLUGIN_ROOT}/skills/run-workflow/references/gates.md` in full when an answer is
-   `request-gate`, `parked` or `address-changes`, and
-   `${CLAUDE_PLUGIN_ROOT}/skills/run-workflow/references/conditions.md` in full on `need-facts`.
+   `waiting-for-person`; on `need-facts`, pass the facts as `workflow-runner.md`'s "Runs DevStride
+   hands out" says.
 4. **Forward no history.** The runner keeps the run's history and sends it itself
    (`${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/workflow-reports.md`); say an answer's
    `say` once. It fails open.
 5. **On `stopped`**: say the reason plainly and what the person can do, then stop. `resume`
    continues once the cause is fixed. `devstride-unreachable`: say its `say` once, end the turn.
    `issued-unanswered`: check whether that step acted, then `resume`.
-6. **On `finished`**: say the outcome in plain words, and each non-empty list of
-   `continuedPastFailures`, `openCheckpoints` and `skippedByCondition`.
+6. **On `finished`**: say the outcome in plain words, and each non-empty list among
+   `continuedPastFailures`, `skippedByCondition` and `openCheckpoints` (a run DevStride hands out).
 
 After a restart or a compaction: `status` (where the run is), then `resume` (the issued step again). A step that already acted (a merge that landed) is reported with `done`, never run again.

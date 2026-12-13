@@ -479,8 +479,9 @@ check("the four steps every workflow runs are marked neverOptional, and no other
       [n for n, e in all_contracts.items() if e.get("neverOptional")] == ["risk-check@1", "local-checks@1", "review@1", "merge@1"]
       and all(e["neverOptional"] is True for e in all_contracts.values() if "neverOptional" in e),
       [n for n, e in all_contracts.items() if "neverOptional" in e])
-check("the features map names when-condition, when-manual and on-fail-continue, each with since: unreleased until a release stamps it",
-      list(catalog.get("features", {})) == ["when-condition", "when-manual", "on-fail-continue"] == list(runner.FEATURES)
+check("the features map names when-condition, when-manual, on-fail-continue, approval-step, review-ending and engine-library-step, each with since: unreleased until a release stamps it",
+      list(catalog.get("features", {})) == ["when-condition", "when-manual", "on-fail-continue", "approval-step", "review-ending",
+                                             "engine-library-step"] == list(runner.FEATURES)
       and all(re.match(STAMP, str(f.get("since"))) is not None and isinstance(f.get("summary"), str) for f in catalog["features"].values()),
       catalog.get("features"))
 for bad in ({"since": "soon"}, {"since": "unreleased", "colour": "red"}, "unreleased"):
@@ -749,7 +750,7 @@ check("the loop half points at the contracts half, and the Build loop reads the 
       "${CLAUDE_PLUGIN_ROOT}/" + authoring in text
       and re.search(r"Read\s+`\$\{CLAUDE_PLUGIN_ROOT\}/%s` in full" % re.escape(reference),
                     open(os.path.join(root, "skills/build-item/SKILL.md"), encoding="utf-8").read()) is not None)
-SECTIONS = {reference: ["## Commands", "## A step's answer", "## Waiting and parked", "## Going back", "## Counting a step's re-issues", "## Stops", "## History", "## Heartbeat and ship intent", "## Resuming", "## Runs DevStride hands out", "## Cited by"],
+SECTIONS = {reference: ["## Commands", "## A step's answer", "## Waiting", "## Going back", "## Counting a step's re-issues", "## Stops", "## History", "## Heartbeat and ship intent", "## Resuming", "## Runs DevStride hands out", "## Cited by"],
             authoring: ["## What `start` refuses", "## What is reported", "## Payloads", "## Step settings", "## Proofs",
                         "## satisfiedBy — one step standing in for another's proof", "## Cited by"]}
 check("every section of the reference before the split is in exactly one half",
@@ -761,7 +762,8 @@ codes = ["bad-schema", "duplicate-step-id", "unknown-contract", "unknown-contrac
          "requires-not-after", "rewind-missing", "rewind-not-always", "required-not-always", "required-not-stop", "required-off", "skill-missing",
          "skill-dormant", "plugin-too-old", "repository-required",
          "unsupported-gate", "unsupported-when", "unsupported-source", "library-version", "unsupported-on-fail", "credential-in-definition",
-         "bad-condition", "unsupported-checkpoint", "gate-needs-item", "unknown-setting", "bad-setting", "unknown-runner"]
+         "unsupported-checkpoint", "unknown-setting", "bad-setting", "unknown-runner", "engine-only",
+         "unsupported-answerers"]
 source = open(os.path.join(root, "skills/run-workflow/scripts/workflow.py"), encoding="utf-8").read()
 check("every validation code is in the runner and in the contracts half", all('"%s"' % c in source and "`%s`" % c in rules for c in codes),
       [c for c in codes if '"%s"' % c not in source or "`%s`" % c not in rules])

@@ -52,6 +52,12 @@ skills that build and ship work also need the repository on GitHub and the GitHu
 - **Python 3 from python.org**, with its `py` launcher, not the Microsoft Store's.
 - **The GitHub CLI** (`winget install GitHub.cli`), then `gh auth login`.
 - Keep the repository in a local folder (such as `C:\src`), not one OneDrive syncs.
+- **For unattended runs** (DevStride starting work on this computer with no session open): Claude
+  Code's own installer, so claude.exe is in `%USERPROFILE%\.local\bin` (a copy installed with
+  npm cannot be started that way), and Git for Windows.
+
+The step by step is [Set up an agent on Windows](https://docs.devstride.com/major-modules/agents/set-up-an-agent-on-windows); when something does
+not work, [Troubleshooting agents on Windows](https://docs.devstride.com/major-modules/agents/troubleshooting-agents-on-windows).
 
 The two commands below work as they are in PowerShell, Command Prompt and Git Bash.
 
@@ -65,7 +71,8 @@ claude plugin install devstride@devstride --scope project
 The plugin comes from DevStride's own catalog, so a network that filters traffic must allow
 `api.devstride.com` (the catalog, the DevStride connection and live status), the `media` host
 of the same domain (the plugin download the catalog redirects to), `app.devstride.com` (sign-in and the page that
-approves a computer) and `docs.devstride.com`, beside the hosts Claude Code and GitHub need. With
+approves a computer), `docs.devstride.com` and the live connection a computer's supervisor holds
+(`wss://<id>.execute-api.<region>.amazonaws.com/<stage>`), beside the hosts Claude Code and GitHub need. With
 single sign-on, also allow the sign-in page DevStride sends the browser to and your company's
 identity provider. A
 proxy that inspects encrypted traffic needs its root certificate where the plugin's Python looks:
@@ -207,7 +214,8 @@ what makes a machine **ready for agents**.
    (a link and a six-character check code; approve it in your browser within 10 minutes, and the
    computer shows on **Agents → Fleet** under you), and, once you approve, it **installs the
    supervisor**, a small background service that calls home to DevStride every minute so the
-   computer shows as connected even with no session open (macOS, and Linux where systemd runs it; not on Windows yet).
+   computer shows as connected even with no session open (macOS; Linux where systemd runs it;
+   Windows while you are signed in, with no administrator rights).
    Until both are done, every prompt you type, and the status line, names the one command that
    finishes it; `/devstride:doctor` reports either one missing as a warning.
 
@@ -348,7 +356,7 @@ repository's own `session.titleCommand` still decides the name where one is set.
 - **It never gets in the way.** With an older DevStride or no network it stays silent and never
   slows a turn. A repository that names its own `presence.command` keeps using that instead.
 - **Enroll the machine, whichever way you connect.** Until this computer is enrolled in your
-  organization (a key alone does not enroll it) and, on macOS and on Linux run by systemd, its supervisor is running
+  organization (a key alone does not enroll it) and its supervisor is running (on Linux, where systemd runs it)
   and connected, every prompt you type and the status line name the one command to type. Type
   `/devstride:setup` (or `/devstride:doctor`, or `/devstride:machine enroll`): the plugin shows a link
   and a six-character code, you approve it in your browser, and from then on the machine shows as one
@@ -359,6 +367,21 @@ repository's own `session.titleCommand` still decides the name where one is set.
   stays until you switch reporting off. `/devstride:machine status` says where it is enrolled; remove it any time on
   **Agents → Fleet**, or with `/devstride:machine unenroll`. A machine enrolled in several
   organizations reports each session to the one the session works in.
+- **On Windows, for administrators.** The supervisor runs as the signed-in person, never as a
+  service, and nothing needs administrator rights or a password. It is a scheduled task named
+  `DevStridePluginSupervisor-<user>` that starts at that person's sign-in with their own rights
+  (least privilege, hidden, no stored password; Windows checks every five minutes that it is still
+  running), whose command line is `<python folder>\pythonw.exe
+  "%APPDATA%\devstride-plugin\supervisor-launcher.py" start`. Where Windows refuses a scheduled
+  task, it is the value `DevStridePluginSupervisor` under
+  `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, with the same command line. A security
+  product that flags new scheduled tasks can allow that name and command line.
+  `/devstride:machine supervisor remove` removes the task, the value and the launcher. A computer
+  that is signed out, shut down or asleep shows Offline and takes no commands until its person signs
+  in again. Through a proxy, the supervisor sees `HTTPS_PROXY` only as a Windows user environment
+  variable or in the Windows proxy setting, never from the `env` block of Claude Code's settings;
+  it signs in to a proxy with a user name and password in that address, not with the Windows
+  sign-in. More: [DevStride agents on Windows: for IT administrators](https://docs.devstride.com/major-modules/agents/agents-on-windows-for-it-administrators).
 
 The contract is `skills/setup/references/session-presence.md`.
 
@@ -692,6 +715,7 @@ Skills are namespaced by the plugin, so they invoke as `/devstride:<name>`.
 |---|---|
 | `build-item` | The orchestrator: select a story, run the Build workflow's steps through the step runner (claim → start → branch → build → risk check → local checks → review → merge → complete → capture findings → sync), then the next story |
 | `run-workflow` | Runs a workflow one step at a time with the step runner; `build-item` runs the Build workflow this way: see [The step runner](#the-step-runner) |
+| `research` | Walks a plan's tasks with no code repository, branch or pull request: takes the next free task, runs the workflow DevStride gives it (such as the "Research and report" starter) and hands the task to review, stopping when the next task waits on something a person still has to approve. Needs no repository or configuration file (inside a git repository the workflow's own steps may commit there); never chosen by `build-item` |
 | `ultracode-build` | The build engine for one scoped item: understand it, build it with fast feedback, and hand back the evidence; the risk check and the local gate follow as steps of their own |
 | `review` | Runs every configured reviewer, settles findings, then releases CI — re-reviewing from the latest common cycle anchor and continuing P1/serious-P2 fixes until clear |
 | `pr` | Opens a pull request and runs the review-and-settle loop |
@@ -867,7 +891,7 @@ jq -n --slurpfile c .claude/ds-config.json '{config: $c[0], heads: ["develop"], 
 under a committed token budget, with rationale moved to per-skill references loaded only at
 the step that needs them; the full before/after table is in the CHANGELOG.
 
-Current version: **7.16.0** — see [CHANGELOG.md](CHANGELOG.md) for what changed, and
+Current version: **7.17.0** — see [CHANGELOG.md](CHANGELOG.md) for what changed, and
 [RELEASING.md](RELEASING.md) for how releases are cut.
 
 The public repository, `devstride/claude-plugin`, is a published copy written only by the release

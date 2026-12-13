@@ -1435,7 +1435,7 @@ else:
 
 # --- the switch is on ---------------------------------------------------------------------------
 # /devstride:release runs the definitions on the runner, and the runner starts every release
-# definition with no rehearsal; gates and checkpoints, which no release definition has, stay dormant.
+# definition with no rehearsal, and nothing stays dormant.
 on_env = dict(os.environ, XDG_CACHE_HOME=os.path.join(tmp, "on-cache"))
 for name in ("CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "GIT_DIR", "GIT_WORK_TREE"):
     on_env.pop(name, None)
@@ -1450,7 +1450,7 @@ live_page = open(os.path.join(root, "skills/release/SKILL.md"), encoding="utf-8"
 check("(140) switched on: the release page runs the runner, and the runner starts every release definition with no rehearsal",
       ([(i, rc, a) for i, rc, a, _ in started], "run-workflow" in live_page and "release-steps" in live_page,
        sorted(json.load(open(os.path.join(root, "schemas", "step-contracts.json"), encoding="utf-8"))["dormantSkills"])),
-      ([(i, 0, "run") for i, _, _, _ in started], True, ["checkpoint", "gate"]))
+      ([(i, 0, "run") for i, _, _, _ in started], True, []))
 
 # A run whose history cannot be sent (no DevStride can be reached from here) says so once, in its
 # first answer, and its order and outcome are those of a run that keeps no history at all.

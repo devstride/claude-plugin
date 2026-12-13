@@ -6,7 +6,7 @@ load: contract
 Generated from `schemas/seam-registry.json` by `scripts/build-config-schema.py --write`;
 never edit it by hand. The same registry generates `schemas/ds-config.schema.json`, which
 `${CLAUDE_PLUGIN_ROOT}/skills/doctor/scripts/validate-config.py` checks a repository's
-`.claude/ds-config.json` against. Schema version: 7.16.0.
+`.claude/ds-config.json` against. Schema version: 7.17.0.
 
 A key written `a[].b` is the field `b` of each entry in the array `a`. `since` is the first
 release that carries the key, `pre-registry` for every key older than the registry, and
@@ -239,7 +239,7 @@ starting with `_` and `$schema` are never reported as unknown.
 | `claims.commands.release` | string | — | — | **Required.** the release command | 3.21.0 |
 | `claims.commands.get` | string | — | — | the optional get command | 3.21.0 |
 | `claims.commands.list` | string | — | — | the optional list command | 3.21.0 |
-| `workflows` | object, null | — | — | the master switch for what a workflow run tells DevStride (`workflows.conversation` narrows the conversation alone). On (the key absent, or an object): before a run starts the agent asks DevStride which workflow applies to the item (`get_workflow_for_item`), at an approval gate it asks a person through `request_workflow_gate` and reads the answer once through `get_workflow_gate`, and the step runner keeps the run's history, one event for each thing that happens, and sends it itself with the machine's own DevStride key, so the agent forwards nothing. null switches both off for the repository, and the machine variable DEVSTRIDE_WORKFLOWS=0 for one machine: nothing is asked, kept or sent, and every run uses the built-in workflow. Sending never stops a step: history DevStride cannot take yet waits in a file beside the run's state and goes later | 4.1.0 |
+| `workflows` | object, null | — | — | the master switch for what a workflow run tells DevStride (`workflows.conversation` narrows the conversation alone). On (the key absent, or an object): before a run starts the agent asks DevStride which workflow applies to the item (`get_workflow_for_item`), and the step runner keeps the run's history, one event for each thing that happens, and sends it itself with the machine's own DevStride key, so the agent forwards nothing. null switches both off for the repository, and the machine variable DEVSTRIDE_WORKFLOWS=0 for one machine: nothing is asked, kept or sent, and every run uses the built-in workflow. Sending never stops a step: history DevStride cannot take yet waits in a file beside the run's state and goes later | 4.1.0 |
 | `workflows.provider` | any | — | — | **Deprecated (warn):** ignored: the step runner sends a run's history itself, with the machine's own DevStride key; remove it | 4.1.0 |
 | `workflows.commands` | any | — | — | **Deprecated (warn):** ignored: no report command is run any more, the step runner sends a run's history itself; remove it | 4.1.0 |
 | `workflows.conversation` | boolean | — | `true` | the repository's own switch for a run's conversation alone. false keeps what was asked, the model's replies and its tool calls on the machine while the run's steps still report; the machine variable DEVSTRIDE_WORKFLOW_CONVERSATION=0 does the same for every repository on one machine. It only narrows: true or absent, the conversation is sent only when DevStride answers that the organization keeps agent conversations | 7.10.0 |

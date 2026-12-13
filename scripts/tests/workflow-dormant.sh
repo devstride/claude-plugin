@@ -10,7 +10,7 @@
 #      answer the 4.8.1 runner gave to the scripted walks below (a Build run with no workflow
 #      fetched, with the tracker absent, with no match, with the organization's own workflow, with
 #      a failed check then a resume, an organization's workflow that leaves the review out, one
-#      that carries a key only gates read, one whose step always runs and still names a
+#      whose step always runs and still names a
 #      condition, a Hotfix run with no item (a second start refused, a question, a resume, the
 #      end, and a start that replaces an open run), and a definition with an approval gate or a
 #      checkpoint handed straight to `start`, in the request and as a file).
@@ -22,10 +22,12 @@
 #      or a need for facts, and no run is reported with an ending other than completed, failed or
 #      interrupted, even when a step recorded a landing.
 #   3. A definition that holds a gate or a checkpoint is still refused at `start`, whoever hands it
-#      over (4.8.1: it knew no such step; now: not switched on), and nothing is written.
+#      over (4.8.1: it knew no such step; now: both are DevStride's to run, engine-only), and
+#      nothing is written.
 #
-# The Release workflow is switched on, so its walk (4.8.1 refused each release definition) is the one
-# recorded walk no longer replayed: RETIRED says so, and workflow-release.sh case (140) starts them.
+# Two recorded walks are no longer replayed, and RETIRED says why: the Release workflow is switched on
+# (4.8.1 refused each release definition; workflow-release.sh case (140) starts them), and a key only
+# the steps a person answers read (answerers) is now refused on any other step.
 #
 # `--record <plugin root>` rewrites the fixture from another copy of the plugin. It was recorded once,
 # from the 4.8.1 release, and is never recorded from a later runner: that would compare this runner
@@ -285,12 +287,6 @@ def walks(root):
     w.to_end(w.start(context=dict(FIX["context"], cwd=w.repo, trigger="on-demand")))
     out["a build run started with another trigger"] = w.said
 
-    keyed = copy.deepcopy(ours)
-    keyed["phases"][0]["steps"][0]["answerers"] = [{"kind": "everyone"}]  # a key 4.8.1 never read, on a step that is no gate
-    w = Walk(root)
-    w.to_end(w.start(fetched=organization(root, keyed)))
-    out["the organization's workflow with a key only gates read, on an ordinary step"] = w.said
-
     conditioned = copy.deepcopy(ours)
     conditioned["phases"][-1]["steps"][-1]["when"] = {"mode": "always", "condition": "review-path:fast"}  # stored by DevStride today: never read
     w = Walk(root)
@@ -350,11 +346,11 @@ if RECORD:
 # tracker is told it only when it lists that ending (checked below: here it never is).
 # agent says only where a run answer's step runs (skills/run-workflow/references/step-agents.md): a
 # driver that does not read it runs every step in its conversation, exactly as 4.8.1's did.
-ADDED = {"recordedOutcome": (None, "landed", "shipped"), "continuedPastFailures": ([],), "openCheckpoints": ([],),
-         "skippedByCondition": ([],), "parkedAt": (None,), "agent": ("routine", "conversation")}
-# The refusals whose code changed, by walk: the release step skill was missing, and is now not
-# switched on; a gate or a checkpoint was a step 4.8.1 had no contract for, and is now not switched on.
-RENAMED_REFUSALS = {"a gate and a checkpoint handed to start": {"unknown-contract": "skill-dormant"}}
+ADDED = {"recordedOutcome": (None, "landed", "shipped"), "continuedPastFailures": ([],), "agent": ("routine", "conversation")}
+# The refusals whose code changed, by walk: a gate or a checkpoint was a step 4.8.1 had no contract
+# for; both are now DevStride's to run (engine-only). A tuple names the new code call by call.
+RENAMED_REFUSALS = {"a gate and a checkpoint handed to start": {
+    "unknown-contract": ("engine-only", "engine-only", "engine-only", "engine-only")}}
 # A result key renamed since 4.8.1: its answers carry the old name, read here as the new one, as a
 # key and inside the payload a run answer also hands over as one JSON string, compared on both sides
 # with its keys in order (the findings a build, risk check or review hands on as new work, once
@@ -440,7 +436,10 @@ def told_tracker(old, new, said_once, issued):
 
 
 # The recorded walks no longer replayed, each with why: the fixture is never edited.
-RETIRED = {"the release definitions": "the Release workflow is switched on: workflow-release.sh case (140) starts each definition"}
+RETIRED = {"the release definitions": "the Release workflow is switched on: workflow-release.sh case (140) starts each definition",
+           "the organization's workflow with a key only gates read, on an ordinary step":
+           "answerers on a step that is neither an approval step nor a checkpoint is refused now (unsupported-answerers), "
+           "by DevStride too, so no organization's workflow holds one: workflow-gates.sh proves the refusal"}
 OLD_ACTIONS = ("run", "stopped", "finished")
 OLD_ENDINGS = ("completed", "failed", "interrupted")
 
@@ -468,7 +467,8 @@ for name in sorted(before):
         old = opened_stop(old, new)
         old, new = told_tracker(old, new, said_once, issued)
         if old.get("refused") in RENAMED_REFUSALS.get(name, {}):
-            old = dict(old, refused=RENAMED_REFUSALS[name][old["refused"]])
+            code = RENAMED_REFUSALS[name][old["refused"]]
+            old = dict(old, refused=code[at] if isinstance(code, tuple) else code)
         if old != new:
             keys = sorted(k for k in set(old) | set(new) if old.get(k) != new.get(k))
             differences.append("call %d (%s) differs in %s" % (at + 1, new.get("command", "the files written"), ", ".join(keys)))
@@ -492,8 +492,10 @@ check("a step that recorded a landing still ends the run as completed, to a trac
       and [r["run"]["outcome"] for r in landed[0]["answer"]["reports"] if "run" in r] == ["completed"]
       and any(isinstance(v, str) and v.startswith("COMPLETE: ") for v in verdicts), (landed, verdicts[-3:]))
 handed = now["a gate and a checkpoint handed to start"]
-check("a gate or a checkpoint handed to start, in the request or as a file, is refused as not switched on, and nothing is written",
-      [call["exit"] for call in handed[:-1]] == [2] * 4 and set(call["refused"] for call in handed[:-1]) == {"skill-dormant"}
+check("a gate or a checkpoint handed to start, in the request or as a file, is refused as DevStride's to run, and nothing "
+      "is written",
+      [call["exit"] for call in handed[:-1]] == [2] * 4
+      and [call["refused"] for call in handed[:-1]] == ["engine-only"] * 4
       and handed[-1] == {"written": []}, handed)
 off = now["the organization's workflow with the review switched off"]
 check("an organization's workflow that switches the review off, with nothing after it that needs one, still runs as theirs",
@@ -534,8 +536,8 @@ check("a hotfix with no item: the second start is refused, with the tracker's an
 flat = lambda path: " ".join(open(os.path.join(ROOT, path), encoding="utf-8").read().split())
 check("the build loop stays silent about a ready rollup when the tracker has no rollup tools",
       "No rollup tools → silent" in flat("skills/build-item/references/next-unblocked.md"))
-check("doctor never warns about the missing gate tools",
-      "either missing → INFO, never WARN or FAIL" in flat("skills/doctor/references/workflows-checks.md"))
+check("doctor never asks for the checkpoint tools: a step done by hand is DevStride's to run",
+      "request_workflow_gate" not in flat("skills/doctor/references/workflows-checks.md"))
 PY
 
 OUT="$(python3 -B "$WORK/cases.py" "$ROOT" "$WORK" "$RECORD" 2>&1)"; RC=$?

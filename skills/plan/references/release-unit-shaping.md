@@ -27,7 +27,7 @@ yet" means the boundary is wrong.
 ## Why edges between two release units run one way
 
 A leaf landed on its release unit's integration branch satisfies dependents in that unit only;
-across units a blocker counts once its unit has released
+across units a blocker counts once its unit has released, or once it is in a status that clears blockers
 (`${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/next-unblocked.md`). If a leaf of unit A
 waits on a leaf of unit B while a leaf of B waits on a leaf of A, each release waits on the other
 and neither ever ships. So cross-unit edges point one way — from the unit that ships first to the

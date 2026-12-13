@@ -38,7 +38,7 @@ import json, os, re, subprocess, sys, time
 
 AUTHORING = {"setup", "plan", "ci-audit", "rebalance", "rationalize-gantt", "comprehend-plan"}
 EXECUTION = {"build-item", "pr", "review", "release", "push", "create-story", "create-defect",
-             "insert-story", "insert-defect", "run-workflow"}
+             "insert-story", "insert-defect", "run-workflow", "research"}
 # run-workflow is classified by the workflow it runs (its first argument, `<workflow id> [<item>]`):
 # a hotfix is never blocked, a release is execution, a plan or rebalance is authoring, any other or
 # no id keeps run-workflow execution.

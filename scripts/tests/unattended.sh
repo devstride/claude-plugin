@@ -212,6 +212,21 @@ try:
 except module.Refusal as refusal:
     code = refusal.code
 check("a folder that resolves no key at all is refused organization-unconfirmed, and no file is written", code == "organization-unconfirmed", code)
+# A run DevStride holds for a person (an approval, a step done by hand) is not in the session's run
+# list, only found by its item: the session ends waiting for that person, never failed.
+saved = (module.runner, module.helper)
+module.helper = lambda name: type("H", (), {"read": staticmethod(lambda sid: False)})()
+module.runner = lambda command, request, env, cwd: (
+    {"runs": []} if request.get("all") else {"runId": "r" * 32, "state": "waiting"})
+ended = module.after_end("s-1", "I123", None, {}, checkout())
+module.runner, module.helper = saved
+check("a session that ends at a run DevStride holds for a person ends waiting, with that reason",
+      ended[:2] == ("waiting", "r" * 32) and ended[3] == module.WAITING_IN_DEVSTRIDE, ended)
+told = module.results().next_for("waiting", None, ended[4])
+check("... and its result says a person acts next, never that no run was opened",
+      (ended[4] or {}).get("runState") == "waiting" and (ended[4] or {}).get("run") == "r" * 32
+      and told["action"] == "needs-person" and "No run was opened" not in told["reason"]
+      and "DevStride" in told["reason"], (ended, told))
 result = launch([[{"start": True}]], args=["--key-connection-only", "--sign-in-connection-only"])
 check("refused bad-request: both connections asked for at once", refused(result, "bad-request"), result)
 sys.path.insert(0, os.path.join(ROOT, "skills/build-item/scripts"))

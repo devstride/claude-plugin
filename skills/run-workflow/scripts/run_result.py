@@ -32,7 +32,6 @@ RETRY_SAFE = ("turns", "budget", "minutes", "error", "exited", "stopped", "gone"
 NEXT = {
     "finished": "The run finished",
     "stop": "A person stopped this session; a person lets it continue",
-    "gate": "The run waits at an approval gate; a person answers it in DevStride",
     "refused": "The session met something it may not do with nobody to ask; a person allows it or does the step",
     "open": "The session ended its turn with the step open; a person reads what it said",
     "question": "The step asked a person a question",
@@ -44,6 +43,8 @@ NEXT = {
     "new-session": "The session to carry on was not found on this machine; starting the item again begins a new one",
     "launch": "The launcher refused to start; a person fixes what it named",
     "failed": "The run stopped on a failure; a person reads the reason",
+    "waiting": ("The run waits in DevStride for a person to answer an approval or do a step by hand; "
+                "starting the item again after that carries the run on"),
 }
 
 
@@ -180,10 +181,10 @@ def next_for(outcome, cause, described, handed_back=False, launched=True, resume
         return step("needs-person", "launch")
     if cause == "refused":  # the same call would be refused again, run or no run
         return step("needs-person", "refused", open_step)
+    if state == "waiting":  # DevStride holds the run for a person: nothing here moves it on first
+        return step("needs-person", "waiting", open_step)
     if not described.get("run"):
         return step("resume", "no-run" if outcome is not None else "unknown-run")
-    if state == "parked":
-        return step("needs-person", "gate", open_step)
     if outcome is None:  # interrupted: the launcher wrote no ending
         if state == "running" and open_step:
             return step("rerun-step", "interrupted", open_step)

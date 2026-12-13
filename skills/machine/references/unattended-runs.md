@@ -14,6 +14,12 @@ Agent sessions tab, Start a run), with nobody at the terminal. This page is for 
 - The machine's owner switched **Accepts unattended runs** on for it, and chose how many may run at once
   (Agents → Machines, the machine's Runs panel).
 - The machine lists the item's repository: at least one directory is set aside for it (below).
+- On Windows: Claude Code installed with its own installer, so claude.exe is on the search path or in
+  `%USERPROFILE%\.local\bin` (a copy installed with npm is a `.cmd` file, whose command line is too
+  short for a run), and Git for Windows. Without either, a start is refused at once as a launch that
+  failed, and `/devstride:machine runs check` names what is missing (`RUNS:`). A run is started outside
+  the job the supervisor runs in where Windows allows it, so it outlives the supervisor and its
+  scheduled task as on Linux; where it does not, the run ends with the task.
 
 ## A run directory
 
@@ -96,7 +102,8 @@ to a person").
 ## Stop, and when things end
 
 - **Stop** on the run's row on Agents → Fleet ends it within seconds: the supervisor writes the stop on this
-  machine, signals the run, and ends anything of it still running 20 seconds later. Nothing is handed back;
+  machine, signals the run (on Windows, closes its input, which the run takes as the same signal), and
+  ends anything of it still running 20 seconds later. Nothing is handed back;
   the run stays open for the person to let continue.
 - A run that stops to wait on a person keeps its directory and session. Starting the item again carries it
   on there, in the same session.

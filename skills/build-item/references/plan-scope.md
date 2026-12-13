@@ -86,7 +86,7 @@ The gate is unchanged. Then, in `epic-release-steps.md`'s order, with these diff
   `next-unblocked.md` parses landed subjects. **A leaf in it is landed** — never selected, never
   recovered — and its recovery test reads `origin/<from>`, so only the plan's release closes it.
 - **`blocked_by`** is also satisfied when the target is in the plan's landed set AND the dependent is
-  under the same plan root. A blocker outside the plan still waits for Done.
+  under the same plan root. A blocker outside the plan still waits for Done or a status that clears blockers.
 - **Remaining**: the plan's leaf descendants neither Done nor landed (in any epic's landed set or
   the plan's), the deferred container excluded
   (`${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/deferred-container.md`). A held or blocked

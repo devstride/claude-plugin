@@ -39,7 +39,7 @@ def check(label, good, detail=""):
     print(("ok   " if good else "FAIL ") + label + ("" if good else " -> %s" % (detail,)))
 
 
-ENDED_OTHERWISE = ["verdict-skipped-and-held", "gate-withdrawn", "close-on-resume", "confirm-no"]
+ENDED_OTHERWISE = ["verdict-skipped-and-held", "close-on-resume", "confirm-no"]
 END_TO_END = ["plan-end-to-end", "rebalance-end-to-end", "hotfix-end-to-end", "release-end-to-end",
               "release-cut-to-deploy-end-to-end", "release-merge-and-deploy-end-to-end"]
 check("the scenarios hold a Build run to the end, a stop and resume, a hand-back and resume, a rewind, and each built-in workflow end to end",
@@ -80,17 +80,15 @@ for name, scenario in sorted(scenarios.items()):
     shown = {}
     for row in driver.step_reports(events):
         shown[row["stepId"]] = row
-    # A step that is off or skipped by its condition never ran: the runner's status gives it attempt
+    # A step that is off or skipped never ran: the runner's status gives it attempt
     # 0, and its one event is numbered 1 because every step event names an attempt.
     told = [(row["stepId"], shown[row["stepId"]]["status"], shown[row["stepId"]]["verdict"],
              0 if row["attempt"] == 0 and shown[row["stepId"]]["status"] == "skipped" and shown[row["stepId"]]["attempt"] == 1
              else shown[row["stepId"]]["attempt"])
             if row["stepId"] in shown else (row["stepId"], "pending", None, 0) for row in scenario["status"]["rows"]]
-    # A step parked at a gate or left open is shown waiting, as the run page shows it.
-    held = [(row["stepId"], "waiting" if row["status"] in ("parked", "open") else row["status"], row["verdict"], row["attempt"])
-            for row in scenario["status"]["rows"]]
+    held = [(row["stepId"], row["status"], row["verdict"], row["attempt"]) for row in scenario["status"]["rows"]]
     check("%s: the steps the events show are the steps the runner's status shows" % name, told == held, (told, held))
-    # A finished run completed, except the four that end it otherwise on purpose; a run left
+    # A finished run completed, except the three that end it otherwise on purpose; a run left
     # stopped reads as failed until it is resumed.
     expected = ("failed" if scenario["status"]["state"] == "stopped"
                 else "interrupted" if name in ENDED_OTHERWISE else "completed")

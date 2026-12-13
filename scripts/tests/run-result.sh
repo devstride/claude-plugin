@@ -311,7 +311,6 @@ at = {"run": "r", "runState": "running", "openStep": {"id": "build", "attempt": 
 table = (
     (("finished", None, at), ("none", None)),
     (("stopped", None, at), ("needs-person", None)),
-    (("waiting", None, dict(at, runState="parked")), ("needs-person", "build")),
     (("waiting", None, dict(at, runState="stopped", stopKind="needs-person")), ("needs-person", "build")),
     (("failed", None, dict(at, runState="stopped", stopKind="failed")), ("needs-person", "build")),
     (("failed", "start", {}), ("resume", None)),
@@ -320,20 +319,22 @@ table = (
     (("waiting", "turns", at, True), ("resume", "build")),
     ((None, None, at), ("rerun-step", "build")),
     ((None, None, dict(at, openStep=None)), ("resume", None)),
-    ((None, None, dict(at, runState="parked")), ("needs-person", "build")),
     ((None, None, dict(at, runState="finished")), ("none", None)),
     ((None, None, {}), ("resume", None)),
+    (("waiting", None, dict(at, runState="waiting", openStep=None)), ("needs-person", None)),
+    (("waiting", "turns", dict(at, runState="waiting", openStep=None)), ("needs-person", None)),
 )
 wrong = [(given, run_result.next_for(*given)) for given, (action, step) in table
          if (run_result.next_for(*given)["action"], run_result.next_for(*given)["step"]) != (action, step)]
 check("what is safe next follows one rule for every ending and every interrupted run", wrong == [], wrong)
-seen = {"run": "r", "runState": "parked", "stopKind": None, "openStep": {"id": "approve", "attempt": None}}
-check("a run whose saved state is not on this machine is read from its status: a gate still needs a person, "
+seen = {"run": "r", "runState": "running", "stopKind": None, "openStep": {"id": "approve", "attempt": None}}
+check("a run whose saved state is not on this machine is read from its status: a question still needs a person, "
       "and a killed launch says starting again carries on whatever run DevStride holds",
-      run_result.next_for("waiting", None, seen)["action"] == "needs-person"
-      and run_result.next_for("waiting", "open", dict(seen, runState="stopped", stopKind="needs-person"), True)["action"] == "needs-person"
+      run_result.next_for("waiting", "open", dict(seen, runState="stopped", stopKind="needs-person"), True)["action"] == "needs-person"
       and "DevStride holds" in run_result.next_for(None, None, {})["reason"]
       and "No run was opened" in run_result.next_for("failed", "start", {})["reason"])
+check("a run DevStride holds for a person (an approval, a step done by hand) needs that person, and says so",
+      "answer an approval or do a step by hand" in run_result.next_for("waiting", None, {"run": "r", "runState": "waiting"})["reason"])
 check("a session that could not be carried on starts a new one",
       run_result.next_for("failed", "start", {}, launched=False, resume_failed=True)["action"] == "resume")
 old = run_result.path(new_sid())

@@ -234,8 +234,8 @@ copy; edit schemas/seam-registry.json 'd["hooks"][0]["step"] = "update-docs"; d[
 [ "$RC" = 1 ] && printf '%s' "$OUT" | grep -q "^REGISTRY .*stepVerdict" \
   && ok "(21) a hook naming a step without its verdict lines is a REGISTRY finding" || bad "(21) exit $RC: $OUT"
 
-# (22) the workflows switch names the two gate tools, and doctor's workflows check lists both; the
-# switch is a setting now, with no hook: the runner sends a run's history itself
+# (22) the workflows switch is a setting, with no hook: the runner sends a run's history itself; and
+# neither it nor doctor's workflows check names the checkpoint tools, which DevStride's own engine uses
 OUT="$(python3 - "$ROOT" <<'PYG'
 import json, os, sys
 root = sys.argv[1]
@@ -243,12 +243,12 @@ registry = json.load(open(os.path.join(root, "schemas/seam-registry.json")))
 settings = {s["key"]: s for s in registry["settings"]}
 doctor = open(os.path.join(root, "skills/doctor/references/workflows-checks.md"), encoding="utf-8").read()
 names = ("request_workflow_gate", "get_workflow_gate")
-problems = ["SEAM " + n for n in names if "`%s`" % n not in settings["workflows"]["description"]]
-problems += ["DOCTOR " + n for n in names if "`%s`" % n not in doctor]
+problems = ["SEAM " + n for n in names if n in settings["workflows"]["description"]]
+problems += ["DOCTOR " + n for n in names if n in doctor]
 problems += ["HOOK " + h["key"] for h in registry["hooks"] if h["key"] == "workflows" or h["key"].startswith("workflows.")]
 print("\n".join(problems) or "clean")
 PYG
 )"
-[ "$OUT" = clean ] && ok "(22) the workflows switch and doctor name request_workflow_gate and get_workflow_gate, and no workflows hook is left" || bad "(22) $OUT"
+[ "$OUT" = clean ] && ok "(22) the workflows switch and doctor name no checkpoint tool, and no workflows hook is left" || bad "(22) $OUT"
 
 exit "$FAIL"

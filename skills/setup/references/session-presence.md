@@ -29,7 +29,7 @@ Decided per session by `skills/build-item/scripts/presence_settings.py`, in this
    every session start shows the person one line saying why the session is not on the Fleet.
    Separately, **every prompt a person types** (and the status line's Machine segment) names the one
    command to type while this machine is not enrolled in the session's organization (a key does not
-   count) or is enrolled there for another member, or, on macOS and on Linux run by systemd, its supervisor is not installed, running or connected
+   count) or is enrolled there for another member, or, on macOS, Windows or Linux run by systemd, its supervisor is not installed, running or connected
    (`skills/build-item/scripts/machine_health.py`: local files only). The person's own `unenroll` or
    `supervisor remove` never silences it; reporting switched off does, and it is silent in a session
    nobody is at, at a prompt nobody typed (a loop's), at a typed `/devstride:machine` line and where
@@ -63,11 +63,11 @@ session a person is at, the presence hook makes the machine's id and a 32-byte s
 files) and shows the approval link (the API host with `api` made `app`, `/oauth/enroll-machine`;
 only the secret's SHA-256 is in it) and a six-character check code. A detached process opens the
 browser, asks DevStride every 5 seconds for 10 minutes, keeps the credential (its secret is the
-machine's own) and, on macOS and on Linux run by systemd, installs the supervisor right after the approval (one line
+machine's own) and, on macOS, Windows or Linux run by systemd, installs the supervisor right after the approval (one line
 for both, the next hook event's), unless the person removed it or keeps a service file of their own. The agent calls no tool and holds no secret. A typed
 `/devstride:setup` or `/devstride:doctor` also starts the enrollment where the session's organization
 has none and none waits (an expired one restarts at the next), or, once enrolled, `supervisor install`
-(macOS, and Linux run by systemd) where none is or the plugin's own is not running or not checking in; never over a
+(on those systems) where none is or the plugin's own is not running or not checking in; never over a
 service file of the person's own, never again after the person's own `unenroll` or `supervisor remove`
 (the reminder stays), for another person's enrollment, with reporting off, while the machine is
 enrolled and the session's organization is not yet known, or while a machine file cannot be read
@@ -87,7 +87,8 @@ its own record, so the release clearance provider never reads it.
 
 **The supervisor** keeps an enrolled computer connected with no session open:
 `/devstride:machine supervisor install` (typed; the hook starts it) writes a per-user LaunchAgent
-(macOS) or systemd user unit (Linux; not Windows in this version) that runs
+(macOS), systemd user unit (Linux) or, on Windows, a scheduled task of the person's own (where
+Windows refuses one, a start-at-sign-in entry; no administrator rights either way) that runs
 `skills/machine/scripts/supervisor.py` through a launcher kept in the configuration folder, which
 starts the copy the machine's sessions last loaded. Per enrollment it checks in with the machine's
 key (`POST …/agent-machines/<id>/check-in`, every minute) and, where the organization switched
@@ -185,7 +186,7 @@ It needs no repository: run it from any directory, with none of setup's reposito
    not at all), and: "enrollment started: approve it in your browser" with the link and check code
    when this prompt's hook line says it started one, "enrollment waiting: approve it in your
    browser" the same way when it says one is waiting (never start another), else that typing
-   `/devstride:machine enroll` puts it on the Fleet; once approved, on macOS and on Linux run by systemd, its supervisor installs by itself. For a full key, give the
+   `/devstride:machine enroll` puts it on the Fleet; once approved, on macOS, Windows or Linux run by systemd, its supervisor installs by itself. For a full key, give the
    one step, for the person to do **in their own terminal**: create a key in DevStride under
    Profile Settings, API Keys (a role that cannot is told to ask an administrator for the
    permission to create API keys); with the key, the secret and the organization id held in the

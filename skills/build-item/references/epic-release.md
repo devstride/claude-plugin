@@ -61,7 +61,8 @@ Blocking must follow, or every epic would stall after its first story: a later s
 same epic is blocked by an earlier one that will not be Done until the whole epic ships. A
 landed blocker therefore satisfies a dependent in the SAME release unit, which builds on the very
 branch that already holds it. Across release units it does not: the next epic still waits for the
-previous one to reach its release target, which is exactly what a cross-epic edge means.
+previous one to reach its release target, which is exactly what a cross-epic edge means, unless
+the blocker is in a status an administrator marked as clearing blockers.
 
 The count step 7 uses to trigger step 8 is the release unit, never the direct parent: an
 intermediate grouping item can read zero while sibling stories elsewhere in the unit are still

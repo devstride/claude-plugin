@@ -19,7 +19,15 @@
 #      (READY), and the built-in reporter sends a report to a stand-in DevStride server;
 #   6. every shipped script started with no arguments ends without a Python error (a usage line
 #      is fine), and the release scripts' time-zone and date formatting work.
-# It changes nothing outside a scratch folder. A maintainer script: nothing the plugin runs reads it.
+#   P. the Windows facts the supervisor relies on (probes, each PASS, FAIL or NOTE);
+#   7. the supervisor itself: it connects to a stand-in gateway with no key, secret or ticket in its
+#      files; the resident launcher under pythonw.exe starts it again after a forced end, and its log
+#      rotates while both run; a real install for the runner's user (a scheduled task, or the
+#      start-at-sign-in value where Windows will not run the task) reports running, and remove leaves
+#      no task, value or process; a stand-in unattended run stops cleanly; and the plugin's folder is
+#      shared with nobody new.
+# It changes nothing outside a scratch folder, except section 7's install, which it removes again
+# (and deletes on exit whatever happened). A maintainer script: nothing the plugin runs reads it.
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 FAILED=0
@@ -223,5 +231,52 @@ print("ok")
 PY
 )
 [ "$out" = "ok" ] && pass "portable: process start, liveness, stop, shell, lock, time zone and a lookup that skips the current directory" || { fail "portable:"; echo "$out" | sed 's/^/    /'; }
+
+# P. the Windows facts the supervisor relies on (scripts/tests/fixtures/supervisor/windows-probe.py):
+# the task definition schtasks takes, a raised signal reaching a waiting main thread, a lock freed by
+# a forced stop, one shared hidden console, job breakaway and a tree stop. Each prints PASS, FAIL or NOTE.
+PROBE="$ROOT/scripts/tests/fixtures/supervisor/windows-probe.py"
+mkdir -p "$WORK/probe"
+for p in p1 p2 p3 p4 p5 p6; do
+  case "$p" in
+    p1) args=("$(winpath "$ROOT/skills/machine/scripts/machine.py")" "$(winpath "$WORK/probe")") ;;
+    p3 | p4) args=("$(winpath "$WORK/probe")") ;;
+    *) args=() ;;
+  esac
+  out=$(timeout 180 "$PY" "$(winpath "$PROBE")" "$p" "${args[@]}" 2>&1 | tr -d '\r')
+  while IFS= read -r line; do
+    case "$line" in
+      PASS\ *) pass "probe ${line#PASS }" ;;
+      FAIL\ *) fail "probe ${line#FAIL }" ;;
+      *) [ -n "$line" ] && echo "$line" ;;
+    esac
+  done <<<"$out"
+done
+
+# 7. the supervisor on Windows (scripts/tests/fixtures/supervisor/windows-supervisor-check.py)
+S7="$ROOT/scripts/tests/fixtures/supervisor/windows-supervisor-check.py"
+cleanup_supervisor() {  # whatever section 7 left: the runner's task and its start-at-sign-in value
+  "$PY" - "$(winpath "$ROOT/skills/machine/scripts")" <<'PY' >/dev/null 2>&1
+import os, subprocess, sys
+sys.path.insert(0, sys.argv[1]); sys.dont_write_bytecode = True
+import machine
+subprocess.run(["schtasks", "/End", "/TN", machine.task_name(os.environ)], capture_output=True)
+subprocess.run(["schtasks", "/Delete", "/TN", machine.task_name(os.environ), "/F"], capture_output=True)
+subprocess.run(["reg", "delete", machine.RUN_KEY, "/v", machine.RUN_VALUE, "/f"], capture_output=True)
+PY
+}
+trap 'cleanup_supervisor; rm -rf "$WORK" 2>/dev/null' EXIT
+mkdir -p "$WORK/s7"
+for s in s1 s2 s3 s4 s5; do
+  out=$(WINDOWS_CHECK_SCRATCH="$(winpath "$WORK/s7")" timeout 300 "$PY" "$(winpath "$S7")" "$s" 2>&1 | tr -d '\r')
+  [ -n "$out" ] || out="FAIL section 7 $s printed nothing"
+  while IFS= read -r line; do
+    case "$line" in
+      PASS\ *) pass "${line#PASS }" ;;
+      FAIL\ *) fail "${line#FAIL }" ;;
+      *) [ -n "$line" ] && echo "    $line" ;;
+    esac
+  done <<<"$out"
+done
 
 if [ "$FAILED" -eq 0 ]; then echo "WINDOWS CHECK: CLEAN"; else echo "WINDOWS CHECK: FAILED ($FAILED)"; exit 1; fi

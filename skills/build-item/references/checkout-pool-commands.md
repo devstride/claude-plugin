@@ -49,8 +49,8 @@ STOPS and asks, and never retries with another name.
   the checkout back.
 - **`return-checkout` only after the last checkout operation** — for a run that built something,
   after a fetch, a detached checkout of the working base and a clean-tree check (the run's sync step, or step 7's own, since a hold can end the run before its sync), never before it — and only at a terminal exit (a one-off's TERMINATE, step
-  8's release-ready stop, a named or resumed story or a one-off ending held: a claim held by
-  another agent, or a release hold) or a hand-over to another session or the owner. A STOP during the run or in step 7 that
+  8's release-ready stop, a named or resumed story or a one-off ending held, a claim held by
+  another agent or a release hold, or ending waiting for a person) or a hand-over to another session or the owner. A STOP during the run or in step 7 that
   leaves the work for this session to resume keeps the lease (`run-stops.md`).
 - **Every exit from step 0 returns it too**, before the run ends — DRY-CHAIN or plan complete, an
   ambiguous plan root, a given item already merged or Done, any other stop before the run starts: nothing

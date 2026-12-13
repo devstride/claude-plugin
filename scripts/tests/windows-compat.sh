@@ -114,13 +114,51 @@ import importlib.util, os, sys
 spec = importlib.util.spec_from_file_location("machine_w", os.path.join(sys.argv[1], "skills/machine/scripts/machine.py"))
 machine = importlib.util.module_from_spec(spec); spec.loader.exec_module(machine)
 machine.platform = lambda: "windows"
-assert machine.supervisor_install() == (machine.NOT_ON_WINDOWS, 0)
-assert machine.begin_supervisor("install") == machine.NOT_ON_WINDOWS
-assert machine.supervisor_lines(os.environ) == ["SUPERVISOR: not available on this system in this version"]
+lines = machine.supervisor_lines(os.environ)
+assert lines and lines[0].startswith("SUPERVISOR:") and "not available" not in lines[0], lines
 PY
 )
-if [ -z "$out" ]; then ok "(6) the supervisor and its launcher import without what Windows lacks, and on Windows supervisor install says it is not available and exits 0"
+if [ -z "$out" ]; then ok "(6) the supervisor and its launcher import without what Windows lacks, and on Windows supervisor status gives its real lines"
 else bad "(6) $out"; fi
+# (6b) under the simulator: the Windows liveness asks the system, never os.kill (signal 0 is a Ctrl+C
+# there), and the resident launcher starts its child with python.exe, no window, never detached or
+# through a shell, with all three standard streams closed
+out=$(python3 scripts/tests/fixtures/fake-windows.py --import skills/build-item/scripts/machine_health.py >/dev/null 2>&1 && python3 - "$ROOT" <<'PY' 2>&1
+import importlib.util, os, subprocess, sys, tempfile
+def load(name, path):
+    spec = importlib.util.spec_from_file_location(name, os.path.join(sys.argv[1], path)); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); return m
+mh = load("mh_w", "skills/build-item/scripts/machine_health.py")
+def no_kill(*a):
+    raise AssertionError("os.kill called")
+os.kill = no_kill
+mh.system = lambda: "windows"
+called = []
+mh.windows_alive = lambda pid: called.append(pid) or True
+assert mh.alive(os.getpid()) is True and called == [os.getpid()]
+launcher = load("launcher_w", "skills/machine/scripts/supervisor-launcher.py")
+folder = tempfile.mkdtemp()
+pyw = os.path.join(folder, "pythonw.exe"); open(pyw, "w").close()
+assert launcher.child_python({"python": pyw}) == os.path.join(folder, "python.exe")
+starts = []
+class Child:
+    def wait(self):
+        return 0
+def popen(argv, **kw):
+    starts.append((argv, kw)); return Child()
+launcher.WINDOWS = True
+launcher.choose = lambda environ: folder
+launcher.installed = lambda environ: {"python": pyw}
+launcher.subprocess.Popen = popen
+env = dict(os.environ, XDG_CACHE_HOME=folder, XDG_CONFIG_HOME=folder)
+assert launcher.resident(env, sleep=lambda s: None, rounds=1) == 0
+argv, kw = starts[0]
+assert kw.get("creationflags", 0) & 0x08000000 and not kw.get("creationflags", 0) & 0x00000008, kw
+assert not kw.get("shell") and kw.get("stdin") == kw.get("stdout") == kw.get("stderr") == subprocess.DEVNULL, kw
+assert argv[0] == os.path.join(folder, "python.exe"), argv
+PY
+)
+if [ -z "$out" ]; then ok "(6b) on Windows liveness never uses os.kill, and the launcher's child is python.exe, windowless, never detached or through a shell"
+else bad "(6b) $out"; fi
 out=$(python3 - "$ROOT" <<'PY' 2>&1
 import os, subprocess, sys
 sys.path.insert(0, os.path.join(sys.argv[1], "skills/build-item/scripts"))

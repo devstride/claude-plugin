@@ -415,8 +415,8 @@ M16. A story merged onto its release unit's integration branch is LANDED, not Do
      commit. Either way the close-out closes the release-unit item first (its comment, Done where
      it tracks a status) and the leaves last, every part idempotent, so a partial run leaves an open
      leaf to re-arm recovery. A blocker in the git landed set satisfies a dependent only in the
-     SAME release unit — across units only Done does, and the merged STATUS alone never does (that column often holds
-     an open code review) — or every epic stalls after its first story, or the next epic starts on
+     SAME release unit — across units only Done does, or a status an administrator marked as clearing blockers, and the merged STATUS alone never does unless so marked (that column often holds
+     an open code review; an administrator who marks a status so accepts that work may start before its blocker ships) — or every epic stalls after its first story, or the next epic starts on
      work that never shipped. So cross-unit edges run one way, a splice beside landed work stays in
      its unit, and a two-unit wait is reported as a release-unit cycle. Step 7's zero count
      excludes landed leaves, or step 8 never fires; a fresh run at a unit's zero reports "N landed,

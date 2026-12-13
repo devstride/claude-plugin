@@ -1,0 +1,130 @@
+{
+  "_readme": "The one list of how a touches: condition's glob matches a changed file's path, read by DevStride's matcher spec and by the plugin's routing test (scripts/tests/routing.sh), so the two matchers cannot drift. The glob is anchored at both ends: ** crosses directories and needs at least one character, * is one path segment of at least one character, anything else is literal. matches is the matcher's answer for that path.",
+  "cases": [
+    {
+      "glob": "**/events/**",
+      "path": "backend/src/events/x.ts",
+      "matches": true
+    },
+    {
+      "glob": "**/events/**",
+      "path": "events/x.ts",
+      "matches": false
+    },
+    {
+      "glob": "**/events/**",
+      "path": "backend/events",
+      "matches": false
+    },
+    {
+      "glob": "events",
+      "path": "backend/src/events/x.ts",
+      "matches": false
+    },
+    {
+      "glob": "events",
+      "path": "events",
+      "matches": true
+    },
+    {
+      "glob": "backend/**",
+      "path": "backend/src/a.ts",
+      "matches": true
+    },
+    {
+      "glob": "backend/**",
+      "path": "backend",
+      "matches": false
+    },
+    {
+      "glob": "backend/**",
+      "path": "backend/",
+      "matches": false
+    },
+    {
+      "glob": "backend/**",
+      "path": "frontend/backend/a.ts",
+      "matches": false
+    },
+    {
+      "glob": "docs/*.md",
+      "path": "docs/guide.md",
+      "matches": true
+    },
+    {
+      "glob": "docs/*.md",
+      "path": "docs/a/guide.md",
+      "matches": false
+    },
+    {
+      "glob": "docs/*.md",
+      "path": "docs/.md",
+      "matches": false
+    },
+    {
+      "glob": "**/*.md",
+      "path": "index.md",
+      "matches": false
+    },
+    {
+      "glob": "**/*.md",
+      "path": "docs/README.md",
+      "matches": true
+    },
+    {
+      "glob": "**/*.md",
+      "path": "docs/a/b.md",
+      "matches": true
+    },
+    {
+      "glob": "*.ts",
+      "path": "a.ts",
+      "matches": true
+    },
+    {
+      "glob": "*.ts",
+      "path": "src/a.ts",
+      "matches": false
+    },
+    {
+      "glob": "src/a.b.ts",
+      "path": "src/a.b.ts",
+      "matches": true
+    },
+    {
+      "glob": "src/a.b.ts",
+      "path": "src/aXb.ts",
+      "matches": false
+    },
+    {
+      "glob": "stacks/**/*.ts",
+      "path": "stacks/a/b.ts",
+      "matches": true
+    },
+    {
+      "glob": "stacks/**/*.ts",
+      "path": "stacks/b.ts",
+      "matches": false
+    },
+    {
+      "glob": "a+b/(x)/c",
+      "path": "a+b/(x)/c",
+      "matches": true
+    },
+    {
+      "glob": "a+b/(x)/c",
+      "path": "aab/x/c",
+      "matches": false
+    },
+    {
+      "glob": "backend/src/modules/*/domain/**",
+      "path": "backend/src/modules/item/domain/a.ts",
+      "matches": true
+    },
+    {
+      "glob": "backend/src/modules/*/domain/**",
+      "path": "backend/src/modules/item/sub/domain/a.ts",
+      "matches": false
+    }
+  ]
+}

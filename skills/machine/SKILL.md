@@ -15,7 +15,7 @@ Enrolled once per organization, a computer's sessions show as one machine under 
 - `enroll`: the plugin's own hook already started it when the line was typed (or, with words after it, refused it): it made
   this computer's secret, asked the browser to open the approval page and showed a link and check code.
   Repeat both; never say the page opened. Approval is in the browser, within 10 minutes; the hook
-  tells the person when it is done, and on macOS and on Linux run by systemd the supervisor installs right after it
+  tells the person when it is done, and the supervisor installs right after it (on Linux, where systemd runs it)
   (unless the person removed it, or keeps a service file of their own).
 - A person's typed `/devstride:setup` or `/devstride:doctor` makes the hook start the enrollment where
   this computer is not enrolled in the session's organization, else `supervisor install` where none is
@@ -25,16 +25,19 @@ Enrolled once per organization, a computer's sessions show as one machine under 
   is not yet known, or while a machine file cannot be read safely.
 - `unenroll [--organization <slug>]`: the hook has already started removing this computer; with
   more than one enrollment it needs the slug and has said so.
-- Until the computer is enrolled and, on macOS and on Linux run by systemd, its supervisor connected, every prompt a
+- Until the computer is enrolled and its supervisor connected (on Linux, where systemd runs it), every prompt a
   person types names the one command to type (and the status line shows it); an `unenroll` or
   `supervisor remove` never silences it, reporting switched off does.
 - `status [--check]`: says where this computer is enrolled, and an enrollment still waiting.
   `--check` also asks DevStride once per organization whether it still knows this computer.
 - `supervisor install` / `supervisor remove`: the hook has already started it; the outcome shows at
-  the next prompt. Install keeps this computer connected to DevStride whenever it is on (macOS and
-  Linux; not Windows yet), so Agents → Fleet shows Connected, Checking in or Offline; a live
+  the next prompt. Install keeps this computer connected to DevStride whenever it is on (on Windows,
+  while its person is signed in), so Agents → Fleet shows Connected, Checking in or Offline; a live
   connection only where the organization switched machine commands on. A Mac nobody is logged in to
   shows Offline; on Linux the person runs `loginctl enable-linger <user>` to stay connected logged out.
+  On Windows it needs no administrator rights: a scheduled task of the person's own, else (Windows
+  refused the task) a start-at-sign-in entry, else one line saying it could not be set up; `supervisor
+  status` says which (`STARTED BY:`).
 - `supervisor status`: run `machine.py supervisor status` (the path below) and show its lines in
   plain words; nothing else.
 - `runs allow <directory>` / `runs remove <directory>`: the hook has already made the change (or refused

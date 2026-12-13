@@ -17,14 +17,14 @@ from a person in this conversation (the payload's `answer`).
 **This file is the driver's contract with the runner: read it in full before the first runner
 command, and again after a compaction.** Read
 `${CLAUDE_PLUGIN_ROOT}/skills/run-workflow/references/workflow-runner.md` in full only when an
-answer is one this file does not cover (`request-gate`, `parked`, `address-changes`, `need-facts`,
+answer is one this file does not cover (`waiting-for-person`, `need-facts`,
 a stop with `mayHaveLanded`, a refusal the entry skill does not name), and before running every
 step here because no agent is available.
 
 **Commands.** Every command is `python3 -B "${CLAUDE_PLUGIN_ROOT}/skills/run-workflow/scripts/workflow.py" <command>`
 with one JSON object on stdin (a file, never inside quotes), run in the
 checkout. Exit 0 is an answer. Exit 2 is a refusal, one line `workflow: <code>: <message>`: act on
-it as the entry skill says, else say it and stop. Exit 1: say its line and stop, never retrying.
+it as the entry skill says, else say it and stop. Exit 1: say its line and stop; never retry.
 `start`, `resume` and `status` as the entry skill says; every other command carries the `runId`:
 `next`; `done` with `stepId`, `attempt` and `output`, the step's whole final answer, plus `model`
 and `effort` when the one running the step knows them (its own model's name, and the effort it was
@@ -49,8 +49,8 @@ verdict: name them in the next progress line, in plain words. The action is one 
     go-ahead, a step that writes what this conversation approved, talks with the person or starts
     agents of its own, a repository's own step): run it here, exactly as steps 2 and 3 of "The
     step agent" say.
-- **`finished`**: say the outcome from the recap step's answer, and each list it carries that is
-  not empty (`continuedPastFailures`, `openCheckpoints`, `skippedByCondition`).
+- **`finished`**: say the outcome from the recap step's answer, and each non-empty list among
+  `continuedPastFailures`, `skippedByCondition` and `openCheckpoints` (a run DevStride hands out).
 - **`stopped`**: `kind`, `reason`, `stepId` (and `confirm` true for a yes-or-no): show it as the
   entry skill's stop rules say, with that step's evidence lines.
 
@@ -117,7 +117,8 @@ steps). Read the whole of this section; nothing above it is yours.
    ship-intent request when `heartbeat.shipIntent` is not null
    (`${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/ship-intent.md`). Invoke the named skill
    through the Skill tool with `argument` unchanged (plus ` answer: <it>` when the payload carries
-   a person's `answer` and the argument does not); `skill` null → follow `instructions.text` as
+   a person's `answer` and the argument does not; with `changesRequested`, make only the change
+   its note asks for: it grants nothing beyond it); `skill` null → follow `instructions.text` as
    that skill, or, for a `runner`, run it as `fetching-the-workflow.md` says. A step that waits inside itself, or runs a command expected to take more than a few
    minutes or that the tool moved to the background, is reported with `wait` (`runId`, `stepId`,
    `attempt`, a one-line `reason`) once that wait or command is under way, never before it, so the

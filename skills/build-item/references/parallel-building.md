@@ -26,7 +26,7 @@ Kind `plan-slot`, key `<plan root>#<n>` (`I20100#2`), expiry the `plan-slot` ent
 default. Taken after `lease-checkout` (a full pool ends the run before any slot), once the plan
 root and its release scope resolve, before selection. Kept across loop iterations like the lease;
 released (`release_claim`, outcome `released`) at EVERY terminal exit — step 0's, step 7's, a
-named or resumed story ending held, step 8's release-ready stop with auto-release off — and when
+named or resumed story ending held or waiting for a person, step 8's release-ready stop with auto-release off — and when
 the session moves to another plan. A STOP keeps it, as it keeps a story claim: the session may
 resume.
 
@@ -80,7 +80,7 @@ renews it. The read saves a claim; the claim decides.
   but a story built ahead on that blocker's own branch (`build-ahead.md`), which lands after it;
   the landed set is derived from `git fetch` and the branch's first-parent merges at EVERY pickup,
   never from handoff memory or another session's report; landed under another release unit counts
-  only when Done.
+  only when Done or in a status that clears blockers.
 - **Nothing free** → first, with any `waiting`, try `build-ahead.md`'s pick; a story picked there
   is this agent's story. Otherwise exit with `free`'s message ("Nothing is free right now: N held by other agents
   … M waiting on stories those agents are building …"; pass `waiting`, each candidate blocked only

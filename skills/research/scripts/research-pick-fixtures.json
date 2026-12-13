@@ -1,0 +1,235 @@
+{
+ "_about": "Shared fixtures for skills/research/scripts/research-pick.py decide, run by scripts/tests/research-pick.sh. Each case's request goes to decide as it is; `expect` is the whole answer for a stop, and the answer minus `message` for a pick. An `errors` case must exit 2 with one research-pick: line and nothing on stdout. Example item numbers only.",
+ "cases": [
+  {
+   "name": "a fresh chain picks its first task",
+   "request": {"items": [
+    {"number": "I101", "title": "[1] Survey the field", "done": false, "clearsBlockers": false},
+    {"number": "I102", "title": "[2] Compare the options", "done": false, "clearsBlockers": false, "blockedBy": ["I101"]},
+    {"number": "I103", "title": "[3] Recommend one", "done": false, "clearsBlockers": false, "blockedBy": ["I102"]}
+   ]},
+   "expect": {"action": "pick", "item": "I101"}
+  },
+  {
+   "name": "a task In Review never unblocks the next",
+   "request": {"items": [
+    {"number": "I101", "title": "[1] Survey the field", "done": false, "clearsBlockers": false, "latestRun": {"state": "ended", "outcome": "in-review", "waitingOn": null}},
+    {"number": "I102", "title": "[2] Compare the options", "done": false, "clearsBlockers": false, "blockedBy": ["I101"]},
+    {"number": "I103", "title": "[3] Recommend one", "done": false, "clearsBlockers": false, "blockedBy": ["I102"]}
+   ]},
+   "expect": {"action": "stop", "reason": "1 task waits for your review: I101"}
+  },
+  {
+   "name": "a status that clears blockers unblocks the next, and is never picked again",
+   "request": {"items": [
+    {"number": "I101", "title": "[1] Survey the field", "done": false, "clearsBlockers": true, "latestRun": {"state": "ended", "outcome": "in-review", "waitingOn": null}},
+    {"number": "I102", "title": "[2] Compare the options", "done": false, "clearsBlockers": false, "blockedBy": ["I101"]},
+    {"number": "I103", "title": "[3] Recommend one", "done": false, "clearsBlockers": false, "blockedBy": ["I102"]}
+   ]},
+   "expect": {"action": "pick", "item": "I102"}
+  },
+  {
+   "name": "Done unblocks the next",
+   "request": {"items": [
+    {"number": "I101", "title": "[1] Survey the field", "done": true, "clearsBlockers": false},
+    {"number": "I102", "title": "[2] Compare the options", "done": false, "clearsBlockers": false, "blockedBy": ["I101"]}
+   ]},
+   "expect": {"action": "pick", "item": "I102"}
+  },
+  {
+   "name": "three tasks awaiting review are counted and named",
+   "request": {"items": [
+    {"number": "I103", "title": "[3] Three", "done": false, "clearsBlockers": false, "latestRun": {"state": "ended", "outcome": "in-review", "waitingOn": null}},
+    {"number": "I101", "title": "[1] One", "done": false, "clearsBlockers": false, "latestRun": {"state": "ended", "outcome": "in-review", "waitingOn": null}},
+    {"number": "I102", "title": "[2] Two", "done": false, "clearsBlockers": false, "latestRun": {"state": "ended", "outcome": "in-review", "waitingOn": null}},
+    {"number": "I104", "title": "[4] Four", "done": false, "clearsBlockers": false, "blockedBy": ["I103"]}
+   ]},
+   "expect": {"action": "stop", "reason": "3 tasks wait for your review: I101, I102, I103"}
+  },
+  {
+   "name": "a run that ended completed without a review ending also waits for review",
+   "request": {"items": [
+    {"number": "I101", "title": "[1] One", "done": false, "clearsBlockers": false, "latestRun": {"state": "ended", "outcome": "completed", "waitingOn": null}},
+    {"number": "I102", "title": "[2] Two", "done": false, "clearsBlockers": false, "blockedBy": ["I101"]}
+   ]},
+   "expect": {"action": "stop", "reason": "1 task waits for your review: I101"}
+  },
+  {
+   "name": "a task waiting on a person is counted and stops the loop",
+   "request": {"items": [
+    {"number": "I101", "title": "[1] One", "done": false, "clearsBlockers": false, "latestRun": {"state": "open", "outcome": null, "waitingOn": "person"}},
+    {"number": "I102", "title": "[2] Two", "done": false, "clearsBlockers": false, "blockedBy": ["I101"]}
+   ]},
+   "expect": {"action": "stop", "reason": "1 task waits for a person to answer in DevStride: I101"}
+  },
+  {
+   "name": "a task waiting on a person is passed over for a free one",
+   "request": {"items": [
+    {"number": "I101", "title": "[1] One", "priority": 1, "done": false, "clearsBlockers": false, "latestRun": {"state": "open", "outcome": null, "waitingOn": "person"}},
+    {"number": "I102", "title": "[2] Two", "priority": 4, "done": false, "clearsBlockers": false}
+   ]},
+   "expect": {"action": "pick", "item": "I102"}
+  },
+  {
+   "name": "review and person waits are reported together, in that order",
+   "request": {"items": [
+    {"number": "I101", "title": "[1] One", "done": false, "clearsBlockers": false, "latestRun": {"state": "open", "outcome": null, "waitingOn": "person"}},
+    {"number": "I102", "title": "[2] Two", "done": false, "clearsBlockers": false, "latestRun": {"state": "ended", "outcome": "in-review", "waitingOn": null}},
+    {"number": "I103", "title": "[3] Three", "done": false, "clearsBlockers": false, "latestRun": {"state": "ended", "outcome": "in-review", "waitingOn": null}}
+   ]},
+   "expect": {"action": "stop", "reason": "2 tasks wait for your review: I102, I103; 1 task waits for a person to answer in DevStride: I101"}
+  },
+  {
+   "name": "an ended run is not waiting on a person, and a held run is picked again",
+   "request": {"items": [
+    {"number": "I101", "title": "[1] One", "done": false, "clearsBlockers": false, "latestRun": {"state": "ended", "outcome": "held", "waitingOn": "person"}},
+    {"number": "I102", "title": "[2] Two", "done": false, "clearsBlockers": false, "blockedBy": ["I101"]}
+   ]},
+   "expect": {"action": "pick", "item": "I101"}
+  },
+  {
+   "name": "a deferred task is skipped",
+   "request": {"items": [
+    {"number": "I101", "title": "[1] Parked idea", "priority": 1, "done": false, "clearsBlockers": false},
+    {"number": "I102", "title": "[2] Real work", "priority": 3, "done": false, "clearsBlockers": false},
+    {"number": "I190", "title": "Deferred", "leaf": false, "done": false, "clearsBlockers": false}
+   ], "deferred": ["I190", "I101"]},
+   "expect": {"action": "pick", "item": "I102"}
+  },
+  {
+   "name": "only deferred work left is a complete plan",
+   "request": {"items": [
+    {"number": "I101", "title": "[1] Parked idea", "done": false, "clearsBlockers": false},
+    {"number": "I102", "title": "[2] Real work", "done": true, "clearsBlockers": false}
+   ], "deferred": ["I101"]},
+   "expect": {"action": "stop", "reason": "plan complete"}
+  },
+  {
+   "name": "a task another agent holds is skipped",
+   "request": {"items": [
+    {"number": "I101", "title": "[1] One", "priority": 1, "done": false, "clearsBlockers": false},
+    {"number": "I102", "title": "[2] Two", "priority": 2, "done": false, "clearsBlockers": false}
+   ], "held": [{"item": "I101", "by": "laptop, session research-2"}]},
+   "expect": {"action": "pick", "item": "I102"}
+  },
+  {
+   "name": "every free task held stops and names the holder",
+   "request": {"items": [
+    {"number": "I101", "title": "[1] One", "done": false, "clearsBlockers": false},
+    {"number": "I102", "title": "[2] Two", "done": false, "clearsBlockers": false, "blockedBy": ["I101"]}
+   ], "held": [{"item": "I101", "by": "laptop, session research-2"}]},
+   "expect": {"action": "stop", "reason": "1 task is held by other agents: I101 (laptop, session research-2)"}
+  },
+  {
+   "name": "a held run another agent still claims is skipped, and its dependent waits on it",
+   "request": {"items": [
+    {"number": "I101", "title": "[1] One", "done": false, "clearsBlockers": false, "latestRun": {"state": "ended", "outcome": "held", "waitingOn": null}},
+    {"number": "I102", "title": "[2] Two", "done": false, "clearsBlockers": false, "blockedBy": ["I101"]}
+   ], "held": [{"item": "I101", "by": "desktop, session research-1"}]},
+   "expect": {"action": "stop", "reason": "1 task is held by other agents: I101 (desktop, session research-1)"}
+  },
+  {
+   "name": "priority orders first",
+   "request": {"items": [
+    {"number": "I101", "title": "[1] One", "priority": 3, "startDate": "2026-01-01", "done": false, "clearsBlockers": false},
+    {"number": "I102", "title": "[2] Two", "priority": 1, "startDate": "2026-03-01", "done": false, "clearsBlockers": false},
+    {"number": "I103", "title": "[3] Three", "done": false, "clearsBlockers": false}
+   ]},
+   "expect": {"action": "pick", "item": "I102"}
+  },
+  {
+   "name": "a task with no priority comes after one with a priority",
+   "request": {"items": [
+    {"number": "I101", "title": "[1] One", "priority": null, "done": false, "clearsBlockers": false},
+    {"number": "I102", "title": "[2] Two", "priority": 4, "done": false, "clearsBlockers": false}
+   ]},
+   "expect": {"action": "pick", "item": "I102"}
+  },
+  {
+   "name": "the earlier start date breaks a priority tie",
+   "request": {"items": [
+    {"number": "I101", "title": "[1] One", "priority": 2, "startDate": "2026-05-02T09:00:00Z", "done": false, "clearsBlockers": false},
+    {"number": "I102", "title": "[2] Two", "priority": 2, "startDate": "2026-05-01T17:00:00Z", "done": false, "clearsBlockers": false}
+   ]},
+   "expect": {"action": "pick", "item": "I102"}
+  },
+  {
+   "name": "the [N] title number is the last tie-break, read as a number",
+   "request": {"items": [
+    {"number": "I101", "title": "[10] Ten", "priority": 2, "startDate": "2026-05-01", "done": false, "clearsBlockers": false},
+    {"number": "I102", "title": "[2] Two", "priority": 2, "startDate": "2026-05-01", "done": false, "clearsBlockers": false}
+   ]},
+   "expect": {"action": "pick", "item": "I102"}
+  },
+  {
+   "name": "a dotted [N] follows its whole number",
+   "request": {"items": [
+    {"number": "I101", "title": "[3.1] Three point one", "done": false, "clearsBlockers": false},
+    {"number": "I102", "title": "[3] Three", "done": false, "clearsBlockers": false},
+    {"number": "I103", "title": "No number", "done": false, "clearsBlockers": false}
+   ]},
+   "expect": {"action": "pick", "item": "I102"}
+  },
+  {
+   "name": "with nothing else to tell them apart, the lower item number",
+   "request": {"items": [
+    {"number": "I105", "title": "Untitled", "done": false, "clearsBlockers": false},
+    {"number": "I104", "title": "Untitled", "done": false, "clearsBlockers": false}
+   ]},
+   "expect": {"action": "pick", "item": "I104"}
+  },
+  {
+   "name": "a blocker outside the plan's leaves stops with its number",
+   "request": {"items": [
+    {"number": "I9", "title": "Budget sign-off", "leaf": false, "done": false, "clearsBlockers": false},
+    {"number": "I101", "title": "[1] One", "done": false, "clearsBlockers": false, "blockedBy": ["I9"]}
+   ]},
+   "expect": {"action": "stop", "reason": "blocked by I9"}
+  },
+  {
+   "name": "a blocker outside the plan that clears blockers satisfies",
+   "request": {"items": [
+    {"number": "I9", "title": "Budget sign-off", "leaf": false, "done": false, "clearsBlockers": true},
+    {"number": "I101", "title": "[1] One", "done": false, "clearsBlockers": false, "blockedBy": ["I9"]}
+   ]},
+   "expect": {"action": "pick", "item": "I101"}
+  },
+  {
+   "name": "every task finished is a complete plan",
+   "request": {"items": [
+    {"number": "I101", "title": "[1] One", "done": true, "clearsBlockers": false},
+    {"number": "I102", "title": "[2] Two", "done": true, "clearsBlockers": false, "blockedBy": ["I101"]}
+   ]},
+   "expect": {"action": "stop", "reason": "plan complete"}
+  },
+  {
+   "name": "approved tasks not yet Done are named, not called complete",
+   "request": {"items": [
+    {"number": "I101", "title": "[1] One", "done": true, "clearsBlockers": false},
+    {"number": "I102", "title": "[2] Two", "done": false, "clearsBlockers": true}
+   ]},
+   "expect": {"action": "stop", "reason": "nothing left to research; 1 approved, not yet Done: I102"}
+  },
+  {
+   "name": "a dependency cycle names its blockers",
+   "request": {"items": [
+    {"number": "I101", "title": "[1] One", "done": false, "clearsBlockers": false, "blockedBy": ["I102"]},
+    {"number": "I102", "title": "[2] Two", "done": false, "clearsBlockers": false, "blockedBy": ["I101"]}
+   ]},
+   "expect": {"action": "stop", "reason": "blocked by I101, I102"}
+  }
+ ],
+ "errors": [
+  {"name": "a blocker not in items", "request": {"items": [{"number": "I101", "done": false, "clearsBlockers": false, "blockedBy": ["I9"]}]}},
+  {"name": "an item with no number", "request": {"items": [{"title": "x", "done": false, "clearsBlockers": false}]}},
+  {"name": "a number that is not an item number", "request": {"items": [{"number": "F12", "done": false, "clearsBlockers": false}]}},
+  {"name": "an item listed twice", "request": {"items": [{"number": "I101", "done": false, "clearsBlockers": false}, {"number": "I101", "done": true, "clearsBlockers": false}]}},
+  {"name": "done missing", "request": {"items": [{"number": "I101", "clearsBlockers": false}]}},
+  {"name": "clearsBlockers missing", "request": {"items": [{"number": "I101", "done": false}]}},
+  {"name": "a priority of zero", "request": {"items": [{"number": "I101", "priority": 0, "done": false, "clearsBlockers": false}]}},
+  {"name": "a start date that is not a date", "request": {"items": [{"number": "I101", "startDate": "soon", "done": false, "clearsBlockers": false}]}},
+  {"name": "items not a list", "request": {"items": {}}},
+  {"name": "deferred not a list of numbers", "request": {"items": [], "deferred": "I101"}},
+  {"name": "held without an item", "request": {"items": [], "held": [{"by": "x"}]}}
+ ]
+}

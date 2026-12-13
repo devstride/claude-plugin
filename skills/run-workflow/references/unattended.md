@@ -208,7 +208,7 @@ counts from before the session starts, so a slow start-up uses it up too.
   (`Refused with nobody to ask: <tool>: <program>`, naming only the program a refused command ran,
   never its arguments, which can carry a password; `Reached the turn limit (<n> turns) with nobody to
   ask`, and so on).
-- **A turn that ends** with the run finished, stopped, parked at an approval gate or never opened:
+- **A turn that ends** with the run finished, stopped, waiting in DevStride or never opened:
   the input is closed and the session ends by itself.
 - **A turn that ends with a step still issued**: when the session's live status says it left work
   running in the background, the session stays open for that work's result; otherwise the step is

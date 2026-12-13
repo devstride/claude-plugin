@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """skills/build-item/scripts/machine_health.py — whether this computer is enrolled in the session's
-DevStride organization and, on macOS and Linux, whether its supervisor is installed, running and
+DevStride organization and whether its supervisor is installed, running and
 connected: one word, from this machine's own files only. No network, and nothing but the standard
 library, so it is cheap enough for every prompt and every status-line redraw (the status line
 compiles this file in its own process, never importing it).
@@ -10,7 +10,7 @@ segment (skills/setup/references/statusline.sh) and `machine.py health` (doctor 
 person's own unenroll or supervisor remove never changes the answer: only switching reporting off
 silences what is said about it, and that is each caller's to check.
 
-  ok                  enrolled, and (macOS, Linux) the supervisor running and connected
+  ok                  enrolled, and the supervisor running and connected where a service manager runs it
   not-enrolled        no enrollment in the session's organization (a personal key does not count)
   other-owner         enrolled in the session's organization, but for another member than the one the
                       session's own whoami named
@@ -25,7 +25,9 @@ caller passes it), else unknown: then any enrollment counts as enrolled. A servi
 plugin's managed marker is the person's own, never judged stopped or not connected. A Linux system not
 run by systemd (a container, WSL without systemd), or an account whose systemd user manager is not
 running (no login session), has nothing to run a supervisor, so only the enrollment half applies
-there, as on Windows. The files are read the way the
+there. On Windows the service file is the scheduled task's definition the plugin keeps; where Windows
+refused the supervisor, no file and a declined marker read ok, so nobody is reminded at every prompt
+of what they cannot change; a supervisor the person removed is reminded of, as on macOS and Linux. The files are read the way the
 plugin writes them (skills/build-item/scripts/reporter_credential.py, skills/machine/scripts/
 machine.py and supervisor.py); one that cannot be read counts as absent.
 """
@@ -39,6 +41,8 @@ STALE = 120              # a running supervisor rewrites its status every 10 s; 
 GRACE = 90               # just installed, started or enrolled: not judged yet
 CHECK_IN_STALE = 180     # a supervisor checks in every minute; this long without is not connected
 SERVICE_MARK = "devstride-plugin supervisor: managed"  # machine.SERVICE_MARK
+TASK_FILE = "devstride-plugin-supervisor.task.xml"   # machine.TASK_FILE: Windows keeps its task's definition here
+TASK_ENCODING = "utf-16"                              # machine.TASK_ENCODING: the one encoding that file is read in
 LABEL = "com.devstride.plugin.supervisor"
 UNIT = "devstride-plugin-supervisor.service"
 ENROLL = "/devstride:machine enroll"
@@ -65,6 +69,8 @@ def cache_folder(environ):
 
 
 def service_path(name, environ):
+    if name == "windows":
+        return os.path.join(config_folder(environ), TASK_FILE)
     if name == "darwin":
         return os.path.join(os.path.expanduser("~"), "Library", "LaunchAgents", LABEL + ".plist")
     base = environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config")
@@ -129,8 +135,9 @@ def session_org(sid, environ):
 
 def supervised(name, environ):
     """Whether this account has a service manager the plugin's supervisor can be installed under: on
-    Linux, systemd running the system and this account's own user manager running."""
-    if name == "darwin":
+    Linux, systemd running the system and this account's own user manager running. macOS and
+    Windows (a scheduled task of the person's own) always have one."""
+    if name in ("darwin", "windows"):
         return True
     if name != "linux":
         return False
@@ -149,7 +156,8 @@ def managed(path):
     try:
         if os.path.islink(path):
             return False
-        with open(path, encoding="utf-8", errors="replace") as handle:
+        encoding = TASK_ENCODING if path.endswith(TASK_FILE) else "utf-8"
+        with open(path, encoding=encoding, errors="replace") as handle:
             return SERVICE_MARK in handle.read(4096)
     except OSError:
         return False
@@ -158,12 +166,36 @@ def managed(path):
 def alive(pid):
     if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 1:
         return False
+    if system() == "windows":
+        return windows_alive(pid)
     try:
         os.kill(pid, 0)
         return True
     except PermissionError:
         return True
     except OSError:
+        return False
+
+
+def windows_alive(pid):
+    """Asked of the system directly (portable.alive's logic, written here because the status line
+    compiles this file alone): on Windows os.kill(pid, 0) would send a Ctrl+C instead."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.OpenProcess.restype = wintypes.HANDLE
+        k32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+        k32.CloseHandle.argtypes = (wintypes.HANDLE,)
+        handle = k32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return ctypes.get_last_error() == 5  # access denied: it exists
+        try:
+            code = wintypes.DWORD()
+            return bool(k32.GetExitCodeProcess(handle, ctypes.byref(code))) and code.value == 259  # STILL_ACTIVE
+        finally:
+            k32.CloseHandle(handle)
+    except Exception:
         return False
 
 
@@ -206,6 +238,11 @@ def state(environ=None, sid=None, key_org=None, now=None):
         return "ok", {"organization": slug, "fix": None}  # no service manager here to run a supervisor
     path = service_path(name, environ)
     if not os.path.lexists(path):
+        declined = read(os.path.join(config_folder(environ), "supervisor.declined.json")) or {}
+        if name == "windows" and declined.get("reason") == "refused":
+            # Windows refused it (no tier was allowed): nothing the person can do, so no reminder at every
+            # prompt; doctor reads it as N/A. A removal is reminded of, as on macOS and Linux.
+            return "ok", {"organization": slug, "fix": None}
         return "no-supervisor", {"organization": slug, "fix": INSTALL}
     own = not managed(path)  # the person's own service: never judged stopped or not connected, never touched
     status = read(os.path.join(cache_folder(environ), "supervisor", "status.json"), limit=1048576) or {}

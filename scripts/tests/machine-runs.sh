@@ -740,6 +740,110 @@ supervisor.read = plain_read
 check("a last line written between a pass's read and its look at the process still settles the run with it",
       results(ident)[-1:] == [{"status": "done", "code": "waiting", "sessionId": race_sid}], results(ident))
 
+# --- Windows: a stop, the job breakaway, and what a run needs there ----------------------------
+class Pipe:
+    closed = False
+    def close(self):
+        self.closed = True
+
+
+class Proc:
+    def __init__(self):
+        self.pid, self.stdin = 999999, Pipe()
+    def poll(self):
+        return None
+
+
+real = runs.portable.IS_WINDOWS, runs.portable.terminate, runs.portable.kill_tree
+signalled, killed = [], []
+runs.portable.terminate = lambda pid: signalled.append(pid)
+runs.portable.kill_tree = lambda process: killed.append(process.pid)
+try:
+    runs.portable.IS_WINDOWS = True
+    child = runs.Child.__new__(runs.Child)
+    child.terminated_at, child.process, child.session_pid = None, Proc(), None
+    supervisor.terminate(child)
+    check("(y) on Windows a stop closes the run's input and sends no signal",
+          child.process.stdin.closed and signalled == [], (child.process.stdin.closed, signalled))
+    child.process.stdin = None
+    child.terminated_at = None
+    supervisor.terminate(child)  # an input already gone is no error
+    supervisor.kill(child)
+    check("(y) ... and the kill after the grace ends the whole tree", killed == [999999], killed)
+    runs.portable.IS_WINDOWS = False
+    child = runs.Child.__new__(runs.Child)
+    child.terminated_at, child.process, child.session_pid = None, Proc(), None
+    supervisor.terminate(child)
+    check("(y) on macOS and Linux a stop still sends the terminate signal", signalled == [999999] and not child.process.stdin.closed,
+          signalled)
+finally:
+    runs.portable.IS_WINDOWS, runs.portable.terminate, runs.portable.kill_tree = real
+
+# (z) the job breakaway: asked for first, started without it when Windows refuses
+asked, real_popen, real_group = [], runs.subprocess.Popen, runs.portable.group
+def popen(argv, **kw):
+    asked.append(kw.get("breakaway"))
+    if kw.get("breakaway"):
+        raise OSError("access denied")
+    return "started"
+runs.subprocess.Popen = popen
+runs.portable.group = lambda breakaway=False: {"breakaway": breakaway}
+try:
+    runs.portable.IS_WINDOWS = True
+    got = supervisor.spawn("I1", WORK, "sid", False, {}, os.path.join(WORK, "spawn.log"))
+    check("(z) on Windows a run asks to leave the supervisor's job, and starts inside it when refused",
+          got == "started" and asked == [True, False], asked)
+    runs.portable.IS_WINDOWS, asked[:] = False, []
+    try:
+        supervisor.spawn("I1", WORK, "sid", False, {}, os.path.join(WORK, "spawn.log"))
+        check("(z) ... elsewhere a refused start is an error, never retried", False, asked)
+    except OSError:
+        check("(z) ... elsewhere a refused start is an error, never retried", asked == [True], asked)
+finally:
+    runs.subprocess.Popen, runs.portable.group = real_popen, real_group
+    runs.portable.IS_WINDOWS = real[0]
+
+# (z) no claude.exe (npm's claude.cmd only) or no Git for Windows: launch-failed before anything is leased
+real_native, real_bash = runs.portable.native_claude, runs.portable.bash
+try:
+    runs.portable.IS_WINDOWS = True
+    for label, native, bash_path, reason in (
+            ("npm's claude.cmd only", (None, "npm's claude.cmd cannot start a run"), r"C:\Git\bin\bash.exe", "claude.cmd"),
+            ("no Git for Windows", (r"C:\Users\p\.local\bin\claude.exe", None), "bash", "Git for Windows")):
+        runs.portable.native_claude, runs.portable.bash = (lambda n=native: n), (lambda b=bash_path: b)
+        pool = lambda: open(POOL_LOG).read() if os.path.exists(POOL_LOG) else ""
+        records = lambda: sorted(os.listdir(runs.folder(supervisor.environ))) if os.path.isdir(runs.folder(supervisor.environ)) else []
+        before = (len(starts()), pool(), records())
+        before_said = len(said)
+        ident, answer = start(item="I77")
+        check("(z) on Windows with %s a start fails launch-failed before leasing, starting or recording anything" % label,
+              answer == ("failed", "launch-failed") and (len(starts()), pool(), records()) == before, answer)
+        check("(z) ... and the log says why in plain words", any(reason in line for line in said[before_said:]), said[before_said:])
+    runs.portable.native_claude = lambda: (r"C:\Users\p\.local\bin\claude.exe", None)
+    runs.portable.bash = lambda: r"C:\Program Files\Git\bin\bash.exe"
+    check("(z) claude.exe and Git for Windows present: nothing is missing", runs.windows_missing() is None)
+    # the lookup itself: npm's claude.cmd on the search path is passed over for the installer's claude.exe
+    profile = os.path.join(WORK, "profile"); os.makedirs(os.path.join(profile, ".local", "bin"), exist_ok=True)
+    real_which, real_profile = runs.portable.which, os.environ.get("USERPROFILE")
+    runs.portable.native_claude = real_native
+    runs.portable.which = lambda name, **kw: os.path.join(WORK, "npm", "claude.cmd")
+    os.environ["USERPROFILE"] = profile
+    try:
+        refused = runs.portable.native_claude()
+        open(os.path.join(profile, ".local", "bin", "claude.exe"), "w").close()
+        found = runs.portable.native_claude()
+    finally:
+        runs.portable.which = real_which
+        if real_profile is None:
+            os.environ.pop("USERPROFILE", None)
+        else:
+            os.environ["USERPROFILE"] = real_profile
+    check("(z) npm's claude.cmd alone is refused; the installer's claude.exe in .local\\bin is accepted",
+          refused[0] is None and refused[1] and found == (os.path.join(profile, ".local", "bin", "claude.exe"), None), (refused, found))
+finally:
+    runs.portable.native_claude, runs.portable.bash = real_native, real_bash
+    runs.portable.IS_WINDOWS = real[0]
+
 print("machine-runs: %s" % ("FAIL" if FAIL else "ok"))
 sys.exit(1 if FAIL else 0)
 PY

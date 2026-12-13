@@ -4,16 +4,23 @@ When an organization switches Plan, Rebalance or Build over, DevStride itself de
 and hands it to one session at a time. This file is what the runner does then, and only then:
 every command becomes one call to DevStride's matching tool (start_workflow_run, next_workflow_step,
 complete_workflow_step, heartbeat_workflow_step, resume_workflow_run), and the answers keep the
-shapes the skills already read (`run`, `stopped`, `finished`, `need-facts`).
+shapes the skills already read (`run`, `stopped`, `finished`), plus two only DevStride gives:
+`waiting-for-person`, while a person answers an approval step or does a step by hand there, and
+`need-facts`, at a step whose condition DevStride decides from what only the machine can tell it (a
+workflow with such a step always runs on DevStride's engine). While a person answers, it hands out
+nothing: the loop lets the story go, and running the item again later carries the run on. A step a request for changes sent the run back to carries the
+person's note (`changesRequested`).
 
 On the machine the runner still reads a step's answer (its verdict, result and proof, a credential
 withheld) and works out what only the machine can see when DevStride asks for it (whether a proof
-still binds to the checkout, whether a commit can be read, which config rule answers a step). It
-never orders, rewinds, counts or decides a step of such a run.
+still binds to the checkout, whether a commit can be read, which config rule answers a step, whether
+a library step's pinned skill is saved and verified here). It never orders, rewinds or decides a step
+of such a run; the one thing it counts is the fetches of a library skill, two at most, as its own
+runner does.
 
 What it keeps: an owner-only file per session and run with the run id, the workflow, the item, the
-checkout, the current hold (its token, step and attempt) and at most one answer DevStride has not
-acknowledged yet. Never the run's position: DevStride holds it. The file's name starts with a dot,
+checkout, the current hold (its token, step and attempt), at most one answer DevStride has not
+acknowledged yet, and the fetches tried per library step. Never the run's position: DevStride holds it. The file's name starts with a dot,
 so nothing that reads the runner's own run files ever takes it for one, and it is pruned at seven
 days with them.
 
@@ -36,8 +43,24 @@ CALL_SECONDS = 20
 PREFIX = ".engine."
 ENGINES_FILE = ".engines.json"  # the last answer per organization and workflow: plugin or devstride
 FACTS_ROUNDS = 5
+# The facts a `need-facts` answer asks the agent for, passed back on `next` as `facts`: the lists and
+# the one text a condition is decided from. A list the agent cannot know is sent as null and reaches
+# DevStride named under `unknown`, so the step that tests it runs.
+FACT_LISTS, FACT_TEXTS = ("changedPaths", "itemTags"), ("workType",)
+FACT_LIST_MAX, FACT_TEXT_MAX = 10000, 1024
+# The most DevStride takes of one list, and of one entry: a longer list, or a longer entry, cannot be
+# sent whole, so it reaches DevStride as unknown and the step that tests it runs, never a call refused.
+DEVSTRIDE_LIST_MAX, DEVSTRIDE_ENTRY_MAX = 200, 500
 UNREACHABLE_LINE = ("DevStride cannot be reached, so the run is waiting at %s; nothing has been lost, "
                     "and it carries on when DevStride answers")
+# The run waits for a person in DevStride, to answer an approval step or to do a step by hand (the
+# answer does not say which): nothing is handed out, and the item is picked up again once they have.
+WAITING_LINE = ("The run waits for %s to answer the request on %s in DevStride (an approval, or a step done by "
+                "hand); run the item again after they have.")
+# Who may answer, in words: DevStride names the kinds the step's answer rule lists.
+WHO_WORDS = {"edit-access": "anyone who can edit the item", "item-owner": "the item's owner",
+             "role": "people in a named role", "person": "a named person"}
+WAITING_KEYS = ("runId", "stepId", "gateId", "since", "who", "itemNumber")
 
 # DevStride's refusals, as the runner's own refusal codes (exit 2, one line).
 REFUSALS = {
@@ -57,6 +80,7 @@ REFUSALS = {
     "HOLD_LIVE": "hold-live",
     "NO_OPEN_RUN": "no-run",
     "NOT_AN_ENGINE_RUN": "not-an-engine-run",
+    "WRONG_BRANCH": "wrong-branch",
 }
 
 
@@ -79,6 +103,9 @@ def handle(runner, command, world, request, contracts):
     path, state = find(runner, world, request)
     if state is None:
         raise NotEngine()
+    if command != "status":
+        # Reading where a run stands moves it nowhere: only a command that carries it on binds it here.
+        rebind(runner, world, state, request.get("cwd"))
     # A command of the session, as the runner's own are: a conversation switch seen off holds for it,
     # read in the run's checkout.
     runner.see_switch(world, None, None, state.get("cwd"))
@@ -113,6 +140,18 @@ def find(runner, world, request):
         path = os.path.join(folder, file_name(session, key))
         if os.path.lexists(path):
             return path, read(runner, world, path)
+    if run_id:
+        # A run with an item is kept under the item, while a step agent's next, done and wait name only
+        # the run id: the session's file that holds that run id is the one.
+        for name in sorted(os.listdir(folder)):
+            if name.startswith(PREFIX + session + "."):
+                path = os.path.join(folder, name)
+                try:
+                    state = read(runner, world, path)
+                except runner.Refuse:
+                    continue
+                if state["runId"] == run_id and state.get("sessionId") == session and item in (None, state.get("item")):
+                    return path, state
     if item is None and run_id is None:
         found = [name for name in sorted(os.listdir(folder)) if name.startswith(PREFIX + session + ".")]
         if len(found) == 1:
@@ -145,6 +184,14 @@ def write(runner, world, state):
     folder = runner.state_dir(world, create=True)
     data = (json.dumps(state, separators=(",", ":"), sort_keys=True) + "\n").encode("utf-8")
     runner.write_file(folder, file_name(state["sessionId"], state["item"] or state["runId"]), data)
+
+
+def rebind(runner, world, state, cwd):
+    """The run goes on in the checkout this command runs in: its HEAD, branch and proofs are read
+    there, never in the one the session used first, and the run is bound to it from then on."""
+    if isinstance(cwd, str) and os.path.isdir(cwd) and os.path.realpath(cwd) != state.get("cwd"):
+        state["cwd"] = os.path.realpath(cwd)
+        write(runner, world, state)
 
 
 def forget(runner, world, state):
@@ -216,12 +263,15 @@ def call(runner, world, cwd, tool, arguments, patient=True):
 
 
 def base_facts(runner, world, cwd, contracts=None):
-    """What the machine always says: HEAD and whether the checkout's config can be read."""
+    """What the machine always says: HEAD, the branch the checkout is on (null when detached), and
+    whether the checkout's config can be read. DevStride refuses a step while a run that has its
+    story branch is carried on off it (`wrong-branch`)."""
     facts = {}
     try:
         facts["head"] = world.head(cwd)
     except runner.GitFailed:
         facts["head"] = "unreadable"
+    facts["branch"] = world.branch(cwd)
     facts["config"] = {"state": "read" if repo_config(cwd, runner) is not None else "unreadable", "steps": {}}
     return facts
 
@@ -236,8 +286,9 @@ def repo_config(cwd, runner):
         return None
 
 
-def work_out(runner, world, cwd, contracts, workflow, wanted, facts):
-    """Add to `facts` each fact DevStride asked for, read from this checkout."""
+def work_out(runner, world, cwd, contracts, workflow, wanted, facts, fetches=None):
+    """Add to `facts` each fact DevStride asked for, read from this checkout. `fetches`: the fetches
+    of each library step's skill tried so far."""
     config = repo_config(cwd, runner)
     head = facts.get("head")
     for want in wanted or []:
@@ -267,18 +318,122 @@ def work_out(runner, world, cwd, contracts, workflow, wanted, facts):
                 facts.setdefault("noChange", {})[step_id] = "none" if patch is None else "changed"
             except runner.GitFailed:
                 facts.setdefault("noChange", {})[step_id] = "unreadable"
+        elif fact.startswith("observed.library.") and step_id:
+            found, cause = library_fact(runner, world, cwd, want.get("skill"), fetches, step_id)
+            facts.setdefault("library", {})[step_id] = found
+            if cause:
+                facts.setdefault("libraryUnusable", {})[step_id] = cause
         elif fact.startswith("observed.config.steps.") and step_id:
             entry = contracts.get(want.get("contract") or "")
             rule = runner.config_skip(entry, config, want.get("payload") or {}, workflow) if entry else None
             facts["config"]["steps"][step_id] = entry["configSkip"].index(rule) if rule is not None else None
-        elif fact == "observed.head":
+        elif fact in ("observed.head", "observed.branch"):
             pass  # always sent
         elif fact == "observed.config":
             pass  # always sent
     return facts
 
 
-def ask(runner, world, cwd, contracts, workflow, tool, arguments, extra_facts=None, patient=True):
+# --- a library step ---------------------------------------------------------------------------
+
+def skill_line(skill):
+    """The pinned skill DevStride names, checked for shape, or None."""
+    if not isinstance(skill, dict) or not all(isinstance(skill.get(key), str) and skill[key]
+                                              for key in ("name", "hash", "implements")):
+        return None
+    version = skill.get("version")
+    if isinstance(version, bool) or not isinstance(version, int) or version < 1:
+        return None
+    return dict((key, skill[key]) for key in ("name", "version", "hash", "implements"))
+
+
+def library_fact(runner, world, cwd, skill, fetches, step_id):
+    """(state, why unusable): `hit` when a verified copy of the pinned skill is saved here, `miss` when
+    not (fetched at most twice), `unusable` when the copy cannot be read safely (`copy-unreadable`) or
+    two fetches did not save it (`text-unavailable`)."""
+    line, organization = skill_line(skill), world.organization(cwd)
+    found = runner.library_check(organization, line) if line and organization else None
+    if found is None:
+        return "unusable", "copy-unreadable"
+    if found.get("status") == "hit":
+        return "hit", None
+    if (fetches or {}).get(step_id, 0) < runner.LIBRARY_FETCH_TRIES:
+        return "miss", None
+    fetches.pop(step_id, None)  # the step fails now; a later attempt of it fetches afresh
+    return "unusable", "text-unavailable"
+
+
+def fetch_skill(runner, world, state, action):
+    """DevStride's fetch-skill answer in the runner's own shape: the tool to call, the put command
+    that saves the answer, and what to do next. Counted as one try for the step."""
+    step_id, line = action.get("stepId"), skill_line(action.get("expect"))
+    organization = world.organization(state["cwd"])
+    if not isinstance(step_id, str) or line is None or organization is None:
+        raise runner.Refuse("devstride-error", "DevStride asked for a library skill this machine cannot save")
+    fetches = state.setdefault("libraryFetches", {})
+    fetches[step_id] = fetches.get(step_id, 0) + 1
+    return {"action": "fetch-skill", "runId": state["runId"], "stepId": step_id, "attempt": fetches[step_id],
+            "tool": "get_agent_skill", "arguments": {"name": line["name"], "version": line["version"]},
+            "put": {"command": "python3 %s put" % runner.LIBRARY_PATH,
+                    "request": {"organizationId": organization, "expect": line}},
+            "then": runner.LIBRARY_THEN}
+
+
+def library_instructions(runner, world, state, given):
+    """The text of a library step's pinned skill, read from the saved copy and checked against its
+    fingerprint again as it is handed out, as the runner's own library steps are."""
+    organization = world.organization(state["cwd"])
+    ref, version, digest = given.get("ref"), given.get("version"), given.get("hash")
+    line = skill_line({"name": ref, "version": version, "hash": digest, "implements": "-"})
+    found = runner.library_check(organization, line) if line and organization else None
+    if not found or found.get("status") != "hit":
+        raise runner.Refuse("skill-missing", "the saved copy of the library skill %s is gone or no longer verifies; "
+                            "call next again to fetch it" % ref)
+    try:
+        with open(found["path"], "rb") as handle:
+            data = handle.read(runner.LIBRARY_MAX_BYTES + 1)
+        text = data.decode("utf-8")
+    except (OSError, KeyError, TypeError, UnicodeDecodeError):
+        raise runner.Refuse("skill-missing", "the saved copy of the library skill %s cannot be read again" % ref)
+    if len(data) > runner.LIBRARY_MAX_BYTES or hashlib.sha256(data).hexdigest() != digest:
+        raise runner.Refuse("skill-missing", "the saved copy of the library skill %s no longer matches its fingerprint" % ref)
+    return {"source": "library", "ref": ref, "version": str(version), "hash": digest, "text": text}
+
+
+def facts_of(runner, request):
+    """The condition facts a `next` request carries, as DevStride takes them, or None. Unknown keys
+    are kept out; a malformed fact refuses the request."""
+    facts = request.get("facts", {})
+    if not isinstance(facts, dict):
+        raise runner.Refuse("bad-request", "facts is an object")
+    out, unknown = {}, []
+    for key in FACT_LISTS + FACT_TEXTS:
+        if key not in facts:
+            continue
+        value = facts[key]
+        if value is None:
+            if key in FACT_LISTS:
+                unknown.append(key)
+            else:
+                out[key] = None
+        elif key in FACT_TEXTS:
+            if not (isinstance(value, str) and len(value) <= FACT_TEXT_MAX):
+                raise runner.Refuse("bad-request", "facts.%s is text of at most %d characters, or null" % (key, FACT_TEXT_MAX))
+            out[key] = value
+        else:
+            if not (isinstance(value, list) and len(value) <= FACT_LIST_MAX
+                    and all(isinstance(entry, str) and len(entry) <= FACT_TEXT_MAX for entry in value)):
+                raise runner.Refuse("bad-request", "facts.%s is a list of at most %d texts, or null" % (key, FACT_LIST_MAX))
+            if len(value) > DEVSTRIDE_LIST_MAX or any(len(entry) > DEVSTRIDE_ENTRY_MAX for entry in value):
+                unknown.append(key)
+            else:
+                out[key] = value
+    if unknown:
+        out["unknown"] = unknown
+    return out or None
+
+
+def ask(runner, world, cwd, contracts, workflow, tool, arguments, extra_facts=None, patient=True, fetches=None):
     """A worker call, answering DevStride's questions about this checkout until it decides."""
     facts = base_facts(runner, world, cwd)
     if extra_facts:
@@ -289,7 +444,7 @@ def ask(runner, world, cwd, contracts, workflow, tool, arguments, extra_facts=No
             raise runner.Refuse("devstride-error", "DevStride answered with something that is not an object")
         if answer.get("outcome") != "FACTS_WANTED":
             return answer
-        facts = work_out(runner, world, cwd, contracts, workflow, answer.get("wanted"), facts)
+        facts = work_out(runner, world, cwd, contracts, workflow, answer.get("wanted"), facts, fetches)
     raise runner.Refuse("devstride-error", "DevStride kept asking for facts this checkout gave it")
 
 
@@ -322,15 +477,74 @@ def adopt_answer(runner, world, state, answer):
         "token": hold.get("token"), "stepId": hold.get("stepId"), "attempt": hold.get("attempt"),
         "contract": ((action.get("step") or {}).get("contract") if action.get("action") == "run" else None)}
     state["pending"] = None
+    # A run waiting for a person in DevStride reads as waiting, never as running with nothing held,
+    # so a session that ends there is reported as waiting for that person.
+    state["waitingForPerson"] = action.get("action") == "waiting-for-person"
+    library = action.get("instructions") if action.get("action") == "run" else None
+    library = library if isinstance(library, dict) and library.get("source") == "library" else None
+    fetched = fetch_skill(runner, world, state, action) if action.get("action") == "fetch-skill" else None
+    if library is not None:
+        # Handed out: the fetches start again for its next attempt, as the runner's own do.
+        (state.get("libraryFetches") or {}).pop((action.get("step") or {}).get("id"), None)
     if action.get("action") == "finished":
         forget(runner, world, state)
     else:
         write(runner, world, state)
-    out = dict(action)
+    if action.get("action") == "waiting-for-person":
+        out = waiting_for_person(state, action)
+    elif fetched is not None:
+        out = fetched
+    else:
+        out = with_changes_requested(dict(action))
+    if library is not None:
+        # Handed out as text, as the runner's own library steps are: the agent never reads the saved copy.
+        out.update(skill=None, instructions=library_instructions(runner, world, state, library),
+                   instruction=runner.LIBRARY_WRAPPER)
     out.setdefault("runId", state["runId"])
     out["engine"] = "devstride"
     if answer.get("decided"):
         out["decided"] = answer["decided"]
+    return out
+
+
+def waiting_for_person(state, action):
+    """The run waits for a person in DevStride, to answer an approval step or do a step by hand.
+    Terminal for now: no step is held or handed out, and the loop lets the story go until it is run
+    again."""
+    out = dict((key, action.get(key)) for key in WAITING_KEYS)
+    out["action"] = "waiting-for-person"
+    out["runId"] = out["runId"] or state["runId"]
+    out["itemNumber"] = out["itemNumber"] or state.get("item")
+    who = out["who"] if isinstance(out["who"], list) else []
+    out["who"] = [kind for kind in who if isinstance(kind, str)]
+    words = [WHO_WORDS.get(kind, kind) for kind in out["who"]]
+    out["say"] = WAITING_LINE % (" or ".join(words) or "a person", out["itemNumber"] or "the item")
+    return out
+
+
+def with_changes_requested(out):
+    """A step a person's request for changes sent the run back to: their note reaches the step's
+    skill. DevStride puts it in the payload (`changesRequested`, {note, at}) and in the argument; an
+    argument that lacks it gains it, and the answer names it beside the step."""
+    payload = out.get("payload")
+    asked = payload.get("changesRequested") if isinstance(payload, dict) else None
+    if out.get("action") != "run" or not isinstance(asked, dict):
+        return out
+    out["changesRequested"] = asked
+    note = asked.get("note") if isinstance(asked.get("note"), str) else ""
+    argument = out.get("argument")
+    if not note or not isinstance(argument, str):
+        return out
+    if argument.startswith("{"):
+        # The payload as one JSON string: the note travels inside it, never appended to it.
+        try:
+            whole = json.loads(argument)
+        except ValueError:
+            whole = None
+        if isinstance(whole, dict) and whole.get("changesRequested") != asked:
+            out["argument"] = json.dumps(dict(whole, changesRequested=asked), separators=(",", ":"), ensure_ascii=False)
+    elif note not in argument:
+        out["argument"] = ("%s changes requested: %s" % (argument, note)).strip()
     return out
 
 
@@ -345,11 +559,14 @@ def send_pending(runner, world, contracts, state):
     if not pending:
         return None
     answer = ask(runner, world, state["cwd"], contracts, state["workflowId"], "complete_workflow_step",
-                 dict(pending, **caller(runner, world, None, state)))
+                 dict(pending, **caller(runner, world, None, state)), fetches=state.get("libraryFetches"))
     if answer.get("outcome") == "ok":
         return adopt_answer(runner, world, state, answer)
-    state["pending"] = None
-    write(runner, world, state)
+    # A refusal drops the kept answer, but one refused off the story branch is kept, and sent again
+    # once the branch is checked out.
+    if answer.get("outcome") != "WRONG_BRANCH":
+        state["pending"] = None
+        write(runner, world, state)
     refuse_for(runner, answer)
 
 
@@ -442,6 +659,12 @@ def start(runner, world, request, contracts):
     remember_engine(runner, world, organization, workflow, "devstride")
     if answer.get("outcome") != "ok":
         refuse_for(runner, answer)
+    action = answer.get("action") or {}
+    if answer.get("runId") is None and action.get("action") == "waiting-for-person":
+        # Another person's run on this item waits for an approval: nothing is started or kept here.
+        out = waiting_for_person({"runId": None, "item": item}, action)
+        out.update(engine="devstride", definitionSource="devstride", notice=None)
+        return out
     state = {"engine": "devstride", "runId": answer["runId"], "workflowId": workflow, "item": item,
              "sessionId": session, "cwd": cwd, "hold": None, "pending": None, "startedAt": world.now()}
     out = adopt_answer(runner, world, state, answer)
@@ -457,7 +680,7 @@ def next_step(runner, world, request, contracts, path, state):
         hold = state.get("hold") or {}
         answer = ask(runner, world, state["cwd"], contracts, state["workflowId"], "next_workflow_step",
                      dict(caller(runner, world, request, state), runId=state["runId"], holdToken=hold.get("token")),
-                     extra_facts=runner.facts_of(request) or None)
+                     extra_facts=facts_of(runner, request), fetches=state.get("libraryFetches"))
     except Unreachable:
         return unreachable(state, (state.get("hold") or {}).get("stepId"))
     if answer.get("outcome") != "ok":
@@ -540,6 +763,8 @@ def resume(runner, world, request, contracts):
                                                                  state.get("workflowId"), wanted))
     session = runner.session_of(request, world)
     cwd = os.path.realpath(request.get("cwd", os.getcwd())) if isinstance(request.get("cwd", os.getcwd()), str) else None
+    if state is not None:
+        rebind(runner, world, state, cwd)
     runner.see_switch(world, None, None, state.get("cwd") if state is not None else cwd)  # as handle's other commands
     patient = True
     if state is None:
@@ -587,7 +812,7 @@ def resume(runner, world, request, contracts):
         arguments.update(workflowId=state["workflowId"], itemNumber=state["item"])
     try:
         answer = ask(runner, world, state["cwd"], contracts, state["workflowId"], "resume_workflow_run", arguments,
-                     patient=patient)
+                     patient=patient, fetches=state.get("libraryFetches"))
     except Unreachable:
         if not patient:
             raise NotEngine()
@@ -612,6 +837,7 @@ def status_of(state):
     position = {"stepId": hold.get("stepId"), "attempt": hold.get("attempt")} if hold.get("stepId") else None
     line = ("| Step | Attempt | Handed out by |\n|---|---|---|\n| %s | %s | DevStride |" % (
         hold.get("stepId") or "-", hold.get("attempt") or "-"))
-    return {"runId": state["runId"], "engine": "devstride", "state": "running", "position": position,
-            "pendingAnswer": bool(state.get("pending")), "parkedAt": None, "table": line,
+    return {"runId": state["runId"], "engine": "devstride",
+            "state": "waiting" if state.get("waitingForPerson") else "running", "position": position,
+            "pendingAnswer": bool(state.get("pending")), "table": line,
             "history": {"events": 0, "unsent": 0, "stopped": None, "off": False}}

@@ -107,12 +107,14 @@ CASES = [("a duplicate step id", dict(change=duplicate), "duplicate step id clai
          ("a contract without @", dict(change=setter(first, "contract", "claim")), "contract: must be <name>@<major>"),
          ("a bad kind", dict(change=setter(first, "kind", "task")), "kind: must be one of step, gate"),
          ("a source of skill", dict(change=setter(lambda d: first(d)["run"], "source", "skill")), "run.source: must be one of"),
-         ("a condition outside the closed list", dict(change=lambda d: first(d).update(when={"mode": "condition", "condition": "tests:green"})), "when.condition: must be one of"),
-         ("a condition with mode always", dict(change=condition_on_always), "when.condition: must be null unless the mode is condition"),
+         ("a step on a condition in a built-in workflow", dict(change=lambda d: first(d).update(when={"mode": "condition", "condition": "review-path:fast"})), "when.mode: a built-in workflow has no step that runs only when a condition holds"),
+         ("a condition with mode always", dict(change=condition_on_always), "when.condition: must be null"),
          ("a manual step in a built-in workflow", dict(change=lambda d: first(d).update(when={"mode": "manual", "condition": None})), "when.mode: a built-in workflow has no step a person does by hand"),
          ("a built-in step that carries on after a failure", dict(change=setter(first, "onFail", "continue")), "onFail: a built-in workflow's steps stop the run when they fail"),
          ("a built-in local checks step that carries on after a failure", dict(change=setter(lambda d: step_of(d, "local-checks"), "onFail", "continue")), "onFail: a built-in workflow's steps stop the run when they fail"),
-         ("a missing condition with mode condition", dict(change=no_condition), "when.condition: must be one of"),
+         ("a missing condition with mode condition", dict(change=no_condition), "when.mode: a built-in workflow has no step that runs only when a condition holds"),
+         ("a gate in a built-in workflow", dict(change=gated()), "kind: a built-in workflow has no approval step"),
+         ("a checkpoint in a built-in workflow", dict(change=lambda d: first(d).update(contract="checkpoint@1")), "contract: a built-in workflow has no step a person does by hand"),
          ("a float version", dict(change=setter(lambda d: d, "version", 1.5)), "$.version: a float is not allowed"),
          ("no phases", dict(change=setter(lambda d: d, "phases", [])), "phases: must be a list of at least one phase"),
          ("a file name that differs from its id", dict(rename="other.json"), "the file name must be the id plus .json"),
@@ -134,7 +136,11 @@ CASES = [("a duplicate step id", dict(change=duplicate), "duplicate step id clai
          ("answerers on a step that is not a gate", dict(change=lambda d: first(d).update(answerers=[{"kind": "edit-access"}])), "answerers: only a gate or a manual step names who may answer it"),
          ("more than 20 answerers", dict(change=gated(answerers=[{"kind": "edit-access"}] * 21)), "answerers: must be a list of at most 20 entries"),
          ("an answerer of an unknown kind", dict(change=gated(answerers=[{"kind": "role"}])), "answerers[0]: must be edit-access, item-owner"),
-         ("a schema whose answerer kinds differ from the script", dict(schema=answerer_drift), "INVALID schemas/workflow.schema.json: answerers.kind: the schema lists")]
+         ("a schema whose answerer kinds differ from the script", dict(schema=answerer_drift), "INVALID schemas/workflow.schema.json: answerers.kind: the schema lists"),
+         ("changesGoTo on a step that is not a gate", dict(change=lambda d: first(d).update(changesGoTo="sync")), "changesGoTo: only a gate names where a request for changes goes back to"),
+         ("a gate whose changes go to a later step", dict(change=gated(changesGoTo="merge")), "changesGoTo: must name an earlier step that is no gate and is not switched off"),
+         ("a built-in workflow that ends by review", dict(change=setter(lambda d: d, "endsBy", "review")), "endsBy: a built-in workflow never ends by review"),
+         ("a gate whose changes go to no step", dict(change=gated(changesGoTo="nowhere")), "changesGoTo: must name an earlier step that is no gate and is not switched off")]
 for index, (label, kwargs, reason) in enumerate(CASES):
     rc, out, err = scratch("case-%d" % index, **kwargs)
     check("(8) %s fails with its reason" % label, (rc, reason in out, out.startswith("INVALID ")), (1, True, True))
@@ -142,8 +148,11 @@ check("(9) an unchanged scratch copy passes", scratch("clean")[:2], (0, "WORKFLO
 check("(9f) the behaviors report, the one named exception, carries on after a failure and passes",
       (step_of(build, "behaviors-covered")["onFail"], scratch("carries-on", change=setter(lambda d: step_of(d, "behaviors-covered"), "onFail", "continue"))[:2]),
       ("continue", (0, "WORKFLOWS: ok (1 files, 12 steps)")))
-check("(9d) a gate with each kind of answerer passes", scratch("gated", change=gated())[:2], (0, "WORKFLOWS: ok (1 files, 13 steps)"))
-check("(9e) a gate with no answerers passes", scratch("gated-default", change=gated(answerers=None))[:2], (0, "WORKFLOWS: ok (1 files, 13 steps)"))
+for label, change in (("with each kind of answerer", gated()), ("with no answerers", gated(answerers=None)),
+                      ("whose changes go back to an earlier step", gated(changesGoTo="build"))):
+    rc, out, err = scratch("gated-%s" % label.split()[-1], change=change)
+    check("(9d) a gate %s fails only as a gate: a built-in workflow has none" % label,
+          (rc, out.strip().splitlines()), (1, ["INVALID workflows/build.json: phases[2].steps[0].kind: a built-in workflow has no approval step"]))
 for ending in ("ship", "hand-up"):
     check("(9a) a children-complete workflow that ends by %s passes" % ending,
           scratch("rollup-" + ending, change=lambda d, e=ending: d.update(startsWhen="children-complete", endsBy=e))[:2], (0, "WORKFLOWS: ok (1 files, 12 steps)"))

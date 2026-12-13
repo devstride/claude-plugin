@@ -202,9 +202,10 @@ class SocketFailed(Exception):
     """A connection that could not be made or broke: `str(error)` is one value-free line, `refused`
     True when the gateway answered the upgrade with 401 or 403."""
 
-    def __init__(self, text, refused=False):
+    def __init__(self, text, refused=False, proxy=False):
         super().__init__(text)
         self.refused = refused
+        self.proxy = proxy  # a proxy that cannot be passed: trying again sooner than a check-in cannot help
 
 
 class Closed(SocketFailed):
@@ -235,23 +236,156 @@ def frame(opcode, payload, fin=True):
     return bytes(head) + key + mask(payload, key)
 
 
-class WebSocket:
-    """One client connection. `url` is ws:// or wss://; nothing of it is ever logged or raised."""
+# ── the proxy (HTTP CONNECT) ─────────────────────────────────────────────────────────────────────
 
-    def __init__(self, url, timeout=10):
+PROXY_BASIC = "the proxy asks for a user name and password; put them in HTTPS_PROXY"
+PROXY_WINDOWS = ("this proxy wants a Windows sign-in (NTLM or Kerberos), which the supervisor cannot do; the computer "
+                 "still checks in every minute and commands arrive within a minute")
+PROXY_REFUSED = "the proxy refused the user name and password in HTTPS_PROXY"
+PROXY_SCHEME = "the proxy address names a kind of proxy the supervisor cannot use: it needs an http:// proxy"
+PROXY_UNREADABLE = "the proxy address could not be read"
+PROXY_PAC = "this computer uses an automatic proxy configuration (a PAC file), which the supervisor cannot read"
+
+
+def registry_proxies():
+    """The Windows proxy setting, as urllib reads it ({} off Windows)."""
+    import urllib.request
+    try:
+        return urllib.request.getproxies_registry() if os.name == "nt" else {}
+    except Exception:
+        return {}
+
+
+def registry_bypass(host):
+    """Whether the Windows proxy setting's own exceptions name this host (False off Windows)."""
+    import urllib.request
+    try:
+        return bool(urllib.request.proxy_bypass_registry(host)) if os.name == "nt" else False
+    except Exception:
+        return False
+
+
+def pac_set():
+    """Whether Windows has an automatic proxy configuration address set (False off Windows)."""
+    if os.name != "nt":
+        return False
+    try:
+        import winreg
+        key = winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Internet Settings")
+        try:
+            return bool(winreg.QueryValueEx(key, "AutoConfigURL")[0])
+        finally:
+            winreg.CloseKey(key)
+    except OSError:
+        return False
+
+
+def proxy_for(url, environ):
+    """(proxy host, proxy port, the Proxy-Authorization value or None) for the live connection's
+    address, or None to connect directly. The proxy is the person's own: HTTPS_PROXY (or https_proxy)
+    in this process's environment, else the Windows proxy setting; NO_PROXY and the setting's own
+    exceptions are honoured. User and password come only from user:password@ in its address."""
+    import urllib.request
+    host = urllib.parse.urlsplit(url).hostname or ""
+    value = environ.get("HTTPS_PROXY") or environ.get("https_proxy")
+    from_registry = False
+    if not value:
+        value = registry_proxies().get("https")
+        from_registry = bool(value)
+    if not value:
+        return None
+    no_proxy = environ.get("NO_PROXY") or environ.get("no_proxy")
+    if no_proxy and urllib.request.proxy_bypass_environment(host, {"no": no_proxy}):
+        return None
+    if from_registry and registry_bypass(host):
+        return None
+    parts = urllib.parse.urlsplit(value if "://" in value else "http://" + value)
+    scheme = parts.scheme.lower()
+    # Windows' own setting names an HTTP proxy, which Python 3.8 and 3.9 hand back as https://; only an
+    # address someone wrote with another kind (https://, socks) is refused, before anything is sent.
+    if scheme != "http" and not (from_registry and scheme == "https"):
+        raise SocketFailed(PROXY_SCHEME, proxy=True)
+    if not parts.hostname:
+        return None
+    try:
+        port = parts.port or 80
+    except ValueError:
+        return None
+    authorization = None
+    if parts.username is not None:
+        pair = "%s:%s" % (urllib.parse.unquote(parts.username), urllib.parse.unquote(parts.password or ""))
+        authorization = "Basic " + base64.b64encode(pair.encode("utf-8")).decode("ascii")
+    return parts.hostname, port, authorization
+
+
+def wrap_tls(raw, host):
+    import ssl
+    return ssl.create_default_context().wrap_socket(raw, server_hostname=host)
+
+
+def tunnel(raw, host, port, authorization, deadline):
+    """Ask the proxy for a tunnel to host:port; returns once it answered 200. Never raises a value."""
+    request = "CONNECT %s:%d HTTP/1.1\r\nHost: %s:%d\r\nProxy-Connection: keep-alive\r\n" % (host, port, host, port)
+    if authorization:
+        request += "Proxy-Authorization: %s\r\n" % authorization
+    raw.sendall((request + "\r\n").encode("latin-1"))
+    answer = b""
+    while b"\r\n\r\n" not in answer:
+        if len(answer) > 16384 or time.time() > deadline:
+            raise SocketFailed("the proxy's answer was too long or too slow")
+        try:
+            chunk = raw.recv(4096)
+        except socket.timeout:
+            raise SocketFailed("the proxy's answer was too long or too slow")
+        if not chunk:
+            raise SocketFailed("the proxy closed the connection")
+        answer += chunk
+    lines = answer.split(b"\r\n\r\n", 1)[0].decode("latin-1").split("\r\n")
+    status = lines[0].split(" ")
+    code = int(status[1]) if len(status) > 1 and status[1].isdigit() else 0
+    if code == 200:
+        return
+    schemes = set()
+    for line in lines[1:]:
+        name, _, value = line.partition(":")
+        if name.strip().lower() == "proxy-authenticate" and value.strip():
+            schemes.add(value.strip().split()[0].lower())
+    if code == 407 and authorization:
+        raise SocketFailed(PROXY_REFUSED, proxy=True)  # not sent again sooner than the next check-in
+    if code == 407 and not authorization and "basic" in schemes:
+        raise SocketFailed(PROXY_BASIC, proxy=True)
+    if code == 407 and schemes and schemes <= {"ntlm", "negotiate", "kerberos"}:
+        raise SocketFailed(PROXY_WINDOWS, proxy=True)
+    raise SocketFailed("the proxy refused the connection (HTTP %d)" % code)
+
+
+class WebSocket:
+    """One client connection. `url` is ws:// or wss://; nothing of it is ever logged or raised. Through
+    the person's own proxy (proxy_for), when one is set, by an HTTP CONNECT tunnel."""
+
+    def __init__(self, url, timeout=10, environ=None):
         parts = urllib.parse.urlsplit(url)
         secure = parts.scheme == "wss"
         host, port = parts.hostname, parts.port or (443 if secure else 80)
         target = (parts.path or "/") + ("?" + parts.query if parts.query else "")
         self.buffer, self.fragments, self.opcode, self.closing = b"", [], None, False
         try:
-            raw = socket.create_connection((host, port), timeout=timeout)
-        except OSError:
-            raise SocketFailed("the socket's host could not be reached")
+            proxy = proxy_for(url, os.environ if environ is None else environ)
+        except SocketFailed:
+            raise
+        except Exception:  # a malformed address: its text may hold the password, so it is never shown
+            raise SocketFailed(PROXY_UNREADABLE, proxy=True)
+        pac = " (%s)" % PROXY_PAC if proxy is None and pac_set() else ""
         try:
+            raw = socket.create_connection(proxy[:2] if proxy else (host, port), timeout=timeout)
+        except OSError:
+            raise SocketFailed("the socket's host could not be reached" + pac)
+        try:
+            if proxy:
+                raw.settimeout(timeout)
+                tunnel(raw, host, port, proxy[2], time.time() + timeout)
             if secure:
-                import ssl
-                raw = ssl.create_default_context().wrap_socket(raw, server_hostname=host)
+                raw = wrap_tls(raw, host)
             self.sock = raw
             self.sock.settimeout(timeout)
             key = base64.b64encode(os.urandom(16)).decode("ascii")
@@ -261,12 +395,14 @@ class WebSocket:
                        % (target, hostline, key))
             self.sock.sendall(request.encode("ascii"))
             self.handshake(key, time.time() + timeout)
-        except SocketFailed:
-            self.drop()
+        except SocketFailed as error:
+            self.drop(raw)
+            if pac and not error.proxy and not error.refused:
+                raise SocketFailed("%s%s" % (error, pac))
             raise
         except Exception as error:  # a TLS failure, a timeout, a reset: never the address
-            self.drop()
-            raise SocketFailed("the connection failed (%s)" % type(error).__name__)
+            self.drop(raw)
+            raise SocketFailed("the connection failed (%s)%s" % (type(error).__name__, pac))
 
     def handshake(self, key, deadline):
         while b"\r\n\r\n" not in self.buffer:
@@ -392,9 +528,9 @@ class WebSocket:
                 pass
         self.drop()
 
-    def drop(self):
+    def drop(self, raw=None):
         try:
-            self.sock.close()
+            getattr(self, "sock", raw).close()  # before the upgrade, the bare connection it was given
         except Exception:
             pass
 
@@ -637,12 +773,13 @@ class Worker(threading.Thread):
     def connected(self, address, intervals):
         """One socket, from connect to drop; on return the outer loop checks in again."""
         try:
-            self.socket = WebSocket(address, timeout=min(10.0, max(1.0, intervals["deadAfterSeconds"])))
+            self.socket = WebSocket(address, timeout=min(10.0, max(1.0, intervals["deadAfterSeconds"])), environ=self.environ)
         except SocketFailed as error:
             self.failures += 1
             self.note(state="checking-in", connectedSince=None, lastError=str(error))
             self.say("the socket could not be opened: %s" % error)
-            self.wait(min(backoff(self.failures), intervals["checkInSeconds"]))
+            # A proxy that cannot be passed is not passed sooner: wait for the next check-in instead
+            self.wait(intervals["checkInSeconds"] if error.proxy else min(backoff(self.failures), intervals["checkInSeconds"]))
             return
         now = time.time()
         sock = self.socket
@@ -766,6 +903,7 @@ class Supervisor:
         self.workers = {}   # organization id -> (the key it runs with, its worker)
         self.changed = threading.Event()
         self.started = time.time()
+        self.pid_started = portable.started(os.getpid())  # so supervisor remove never ends a reused process id
         self.note = None
         self.backstop = None  # the thread running the current backstop round
         # The runs started for DevStride; none for `run --once`, which leaves at once.
@@ -813,7 +951,7 @@ class Supervisor:
     def write_status(self):
         rows = sorted((worker.info.copy() for _, worker in self.workers.values()),
                       key=lambda row: (row["organizationSlug"], row["organizationId"]))
-        values = {"schema": 1, "pid": os.getpid(), "version": plugin_version(), "root": PLUGIN_ROOT,
+        values = {"schema": 1, "pid": os.getpid(), "pidStarted": self.pid_started, "version": plugin_version(), "root": PLUGIN_ROOT,
                   "startedAt": self.started, "updatedAt": time.time(), "enrollments": rows, "note": self.note}
         try:
             store.write_private(os.path.join(private_folder(self.environ), STATUS_NAME), values)
@@ -821,12 +959,17 @@ class Supervisor:
             pass
 
     def moved(self):
-        """Whether the launcher would now start a different plugin copy (the plugin was updated)."""
+        """Whether the launcher would now start a different plugin copy (the plugin was updated), or this
+        copy is gone: Claude Code removes an old copy after an update, and the launcher's choice is read
+        from a file in this copy, so a removed copy would otherwise never be left."""
+        if not os.path.isfile(os.path.join(HERE, "supervisor-launcher.py")):
+            return True
         try:
             chosen = launcher_module().choose(self.environ)
         except Exception:
             return False
-        return bool(chosen) and os.path.realpath(chosen) != os.path.realpath(PLUGIN_ROOT)
+        same = lambda path: os.path.normcase(os.path.realpath(path))  # noqa: E731  a drive letter's case never counts
+        return bool(chosen) and same(chosen) != same(PLUGIN_ROOT)
 
     def run(self):
         self.scan()

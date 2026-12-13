@@ -1,5 +1,5 @@
 """skills/machine/scripts/runs.py — the runs this machine's supervisor starts for DevStride: python3 and
-the standard library only. macOS and Linux (the supervisor runs nowhere else); it imports anywhere.
+the standard library only. macOS, Linux and Windows, wherever the supervisor runs.
 
 A run is one start-run command DevStride sent this machine: an item, a repository and, for an
 organization's own workflow, the limits it set for unattended runs, nothing else.
@@ -301,6 +301,18 @@ class Child:
         self.writing = threading.Lock()
 
 
+def windows_missing():
+    """On Windows, why an unattended run cannot start here (no claude.exe, no Git for Windows), else None."""
+    if not portable.IS_WINDOWS:
+        return None
+    reason = portable.native_claude()[1]
+    if reason:
+        return reason
+    if portable.bash() == "bash":
+        return "Git for Windows was not found; unattended runs need its bash: install Git for Windows"
+    return None
+
+
 class Runs:
     """The supervisor's children. `call(org, method, path, body)` calls DevStride with that
     organization's machine credential (raises connection.Problem); `say(line)` writes the log."""
@@ -363,6 +375,10 @@ class Runs:
             places = {}
         if repository not in places:
             return FAILED, "repository-not-allowed"
+        missing = windows_missing()
+        if missing:  # before anything is leased or written: the person reads why in the log and the runs check
+            self.say("a run of %s could not start: %s" % (item, missing))
+            return FAILED, "launch-failed"
         unattended = payload.get("unattended")
         with self.lock:
             # Only this organization's unfinished run of the item is carried on: another
@@ -546,8 +562,16 @@ class Runs:
                     ["--leased"] if leased else []) + (["--%s-connection-only" % bound] if bound else [])
         fd = os.open(log, os.O_WRONLY | os.O_CREAT | os.O_APPEND | portable.flags("O_NOFOLLOW"), 0o600)
         try:
-            return subprocess.Popen(argv, cwd=directory, env=env, stdin=subprocess.PIPE, stdout=fd, stderr=fd,
-                                    close_fds=True, **portable.group())
+            # Out of the supervisor's job where Windows allows it, so a run outlives the supervisor and its
+            # scheduled task, as on Linux (KillMode=process); a job that refuses it: started inside.
+            try:
+                return subprocess.Popen(argv, cwd=directory, env=env, stdin=subprocess.PIPE, stdout=fd, stderr=fd,
+                                        close_fds=True, **portable.group(breakaway=True))
+            except OSError:
+                if not portable.IS_WINDOWS:
+                    raise
+                return subprocess.Popen(argv, cwd=directory, env=env, stdin=subprocess.PIPE, stdout=fd, stderr=fd,
+                                        close_fds=True, **portable.group())
         finally:
             os.close(fd)
 
@@ -612,7 +636,15 @@ class Runs:
     def terminate(self, child):
         if child.terminated_at is None:
             child.terminated_at = time.time()
-            portable.terminate(child.process.pid)
+            if portable.IS_WINDOWS:
+                # Windows has no signal a program can handle: closing its input makes the launcher end its
+                # session as a terminate signal would and write its own ending; kill follows after STOP_GRACE.
+                try:
+                    child.process.stdin.close()
+                except (OSError, ValueError, AttributeError):
+                    pass
+            else:
+                portable.terminate(child.process.pid)
 
     def kill(self, child):
         portable.kill_tree(child.process)

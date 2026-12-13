@@ -8,6 +8,214 @@ for what each version component means here and how a release is cut.
 
 ## [Unreleased]
 
+## [7.17.0] — 2026-12-13
+
+### Added
+
+- **`/devstride:research` works through a plan with no code repository.** Given a plan root, it
+  takes the next free task, runs the workflow DevStride gives that task (such as the "Research and
+  report" starter) on DevStride's own engine, says which task now waits for review and in which
+  status, and moves on. A blocker counts as satisfied only when it is Done or in a status that
+  clears blockers, so a task In Review holds up the next until a person approves it; the loop
+  stops, saying why in plain words ("3 tasks wait for your review: …", "plan complete", "blocked
+  by …"), and stops at the first run that is held, failed, stopped or waiting for a person,
+  keeping the story claim of a held or failed task so no other agent runs it again at once. It
+  takes the story claim and a plan slot as the build loop does, needs no repository and no
+  configuration file, and its own steps never make a branch, pull request or merge, or mark
+  anything Done. Inside a git repository it says so once and carries on: the workflow's own steps
+  may commit there (the "Research and report" starter commits its document on the current branch,
+  never pushed), and the step runner reads that repository's settings as usual. It closes a run
+  before any step when DevStride started a different workflow from the one it resolved.
+  `--workflow <id or name>` sets the task's workflow first (a name such as "Research and report" is
+  matched ignoring case and surrounding spaces); `--limit N` stops after N tasks, and a task given
+  by number runs once. The step that checks the report's sources runs in a fresh agent given only
+  the document (the draft step's reply when the draft is only there, else where it was saved) and
+  the step's text, never in the conversation that wrote it. A finished
+  run reads `completed` whether or not it handed the task to review; the task's status tells which. The pick is
+  `skills/research/scripts/research-pick.py`, and `next-unblocked.md` gains the paragraph "Callers
+  with no repository" that it applies. The session gate counts it as a building job, like the build loop.
+- **Steps from the organization's skill library run in workflows DevStride runs.** A workflow with an
+  approval, a step done by hand, a condition, a step that may fail or a review ending may now hold a
+  step whose instructions come from the skill library. DevStride asks whether the pinned skill is
+  saved and verified on the machine; when it is not, the agent is told to fetch and save it exactly
+  as on a session's own runs (two tries), and the step is then handed out with the skill's text and
+  the fixed instruction frame. A skill the workflow's manifest does not list, or one written for
+  another kind of step, fails the step without running it. The catalog's features list names
+  `engine-library-step`, and a plugin too old to do this is refused when the run starts or resumes
+  instead of stalling. A step whose skill cannot be used stops the run naming the skill, its version
+  and why, in the same words as on a session's own runs.
+  Before, DevStride refused to start such a workflow.
+- **A plan's owner can hand its Needs-you questions to someone else.** The unattended build loop
+  now takes a lettered reply from a person the plan's owner handed its Needs-you questions to in
+  DevStride, after checking with `list_decision_handovers` that the hand-over is live and was made by
+  that owner; never because a reply says so or mentions anyone. Without that tool, only the owner's reply counts, as before.
+- **An approval step can be answered by the item's owner only.** A gate may set `ownerOnly`: only
+  the item's owner answers it, and nobody can hand it to someone else. It names no other answerers.
+- **A workflow can end by handing its item to review.** A workflow that starts when an item is
+  picked up or on demand may end `review`, naming the status the item is handed to
+  (`reviewStatus`). When such a run finishes, DevStride moves the item to that status and posts a
+  short note of what was done; the item is never marked Done. The catalog's features list names
+  `review-ending`, and the session's own runner refuses such a workflow as `engine-only`, saying
+  DevStride runs it.
+- **A status can count as finished for the work waiting on it.** The build loop treats a blocker
+  as satisfied when it is Done, when its status clears blockers (`clearsBlockers` on the
+  workspace's statuses, which an administrator sets, for example on Approved), or in the landed
+  case as before. Such a status counts like Done everywhere, across release units too; a status
+  read without the field clears nothing. A task in such a status is never picked up again, and
+  still counts as remaining until it is Done.
+- **A task awaiting review is not picked up again.** A task whose latest run ended `in-review`,
+  which is not Done and whose status clears nothing, is never selected, satisfies no blocker until
+  it is Done or in a status that clears blockers, still counts as remaining, and is reported as
+  "N awaiting your review"; one in such a status but not Done is reported as "N approved, not yet
+  Done".
+
+- **Approval steps run on DevStride, and the build loop waits for the person without holding the
+  story.** A workflow step where a person approves, asks for changes or rejects (kind `gate`,
+  contract `approval@1`) now runs only on DevStride's own engine. When a build reaches one, the
+  session is told the run is waiting for a person, says who may answer, pushes the story branch and
+  lets go of the story; a story the loop chose gives way to the next one, and a story a person named
+  ends the session's work, handing back its checkout and plan slot. Running the item again after
+  they answer carries the run on from where it was, on the story branch only: the machine tells
+  DevStride which branch the checkout it runs in is on (a session that moved to another checkout
+  is read there, and the run goes on from it), and a step is refused (`wrong-branch`) until the
+  story branch is checked out again, exactly as for a run taken over from another session, so no
+  check is read against the wrong code and no change is committed on no branch. An answer to a
+  stopped run is checked the same way; only closing a run works from any checkout. Selection passes over a story whose run was
+  found waiting this way and reports it as "waiting for" whoever may answer. When the person asks
+  for changes, the step the run goes back to is handed out again with their note, and only the
+  change they asked for is made. Before,
+  approval steps were never switched on: they could be tried only in a rehearsal, run by the
+  session's own runner.
+- **Who answers an approval, and where changes go back to, can be named in a workflow.** An
+  approval step may list who may answer it (anyone who can edit the item, the item's owner, a role,
+  or a named person; at most 20), and may name the earlier step a request for changes sends the run
+  back to, one that runs every time (absent: the nearest such step). The catalog's features list names the approval step, so a plugin too old to know it
+  refuses such a workflow instead of ignoring it.
+- **A Windows computer stays connected to DevStride with no session open.** `/devstride:machine
+  supervisor install` (which enrollment runs for you) now works on Windows, with no administrator
+  rights and no password: it registers a hidden scheduled task of your own that starts at your
+  sign-in, which Windows checks every five minutes and starts again if it stopped. Where Windows
+  refuses the task, it adds a start-at-sign-in entry and starts the supervisor now; where both are
+  refused, it says so in one line and the computer keeps reporting while sessions run.
+  `supervisor status` says which way it was started, and `supervisor remove` takes all of it away.
+  Nothing it starts ever opens a window. A computer that is signed out, shut down or asleep shows
+  Offline.
+- **The supervisor's live connection works through a proxy.** It reads `HTTPS_PROXY` (or the Windows
+  proxy setting), honours `NO_PROXY` and the Windows bypass list, and signs in with a user name and
+  password in the proxy address. A proxy that wants a Windows sign-in, or a proxy chosen by an
+  automatic configuration script, gets one line saying why. A password the proxy
+  refuses is not sent again before the next check-in, and a proxy address you wrote with another
+  kind than `http://` is refused before anything is sent to it.
+
+### Changed
+
+- **The session's own runner refuses a workflow that holds an approval step.** Starting one here,
+  from any source and in a rehearsal too, is refused with `engine-only`, saying DevStride runs that
+  step; an organization's workflow with one is refused the same way rather than replaced by the
+  built-in one. An approval step done by hand is refused as `unsupported-when`.
+  Who may answer is refused on any step but an approval step or a step a person does by hand, and
+  where changes go back to on any step but an approval step (`unsupported-answerers`); before, the
+  first was kept and never read.
+- **Steps that run only when something is true, steps a person does by hand, and steps the run
+  carries on past when they fail now run on DevStride.** The session's own runner no longer runs
+  any of them: it refuses a workflow that holds one with `engine-only`, saying DevStride runs that
+  step, whoever handed the workflow over and in a rehearsal too, and an organization's workflow
+  with one is refused the same way rather than replaced by the built-in one. The one exception is
+  the behaviors report, which still carries on past its own failure in the built-in Build workflow.
+  A step every workflow must run that is made conditional, done by hand or allowed to fail is still
+  refused as before (`required-not-always`, `required-not-stop`). The session's own runner's finished
+  answer no longer lists open steps done by hand or steps skipped by their condition (a run
+  DevStride hands out still lists the steps it skipped by their condition, any step it carried on
+  past when it failed, and each step done by hand still waiting for a person, with its request;
+  the session says each list that is not empty), `status` no longer reports a
+  run parked for a person, and `next` takes `facts` only in a run DevStride hands out, when it asks
+  for them (`need-facts`). A built-in workflow may hold none of these steps.
+- On Windows, the plugin runs Windows' own `schtasks`, `reg` and `taskkill` from the system folder,
+  never a file of that name in the project, and a supervisor it starts itself starts in your home
+  folder without a DevStride key set for one project, so it uses the computer's own enrollment.
+- On Windows, a stop placed on a run from the Fleet now reaches it: the run's input is closed, which
+  it takes as the same signal as on macOS and Linux, and anything left is ended 20 seconds later.
+- On Windows, an unattended run needs Claude Code from its own installer (`claude.exe`; an npm copy's
+  command line is too short for a run) and Git for Windows; a start without either is refused at
+  once, and `/devstride:machine runs check` names what is missing.
+- The machine health check, the status line and the session's reminder now treat a Windows computer
+  like any other: it needs its supervisor, and the lines saying Windows has none are gone.
+
+### Removed
+
+- **The runner's own handling of conditions and of steps done by hand.** The condition grammar
+  and its reference page, the `bad-condition` refusal, the checkpoint request and the parked run,
+  the `gateAnswer` on `next`, and the rehearsal-only switch for steps done by hand are gone from the
+  session's runner. The shared list of condition strings stays in `schemas/`, where DevStride
+  reads it.
+
+### Fixed
+
+- **Runs DevStride hands out keep their place and their answers.** Reading a run's `status` from
+  another checkout no longer moves the run there. A step agent's `next`, `done` or `wait` naming
+  only the run id now reaches a run kept under its item, where before it answered `no-run`. An
+  answer kept while DevStride could not be reached is no longer dropped when DevStride refuses it
+  off the story branch (`wrong-branch`): it is sent once the branch is checked out.
+- A supervisor whose plugin copy was removed (Claude Code removes an old copy after an update) now
+  leaves within a minute (or once the runs it started end), so the copy your sessions load starts in its place. Before, it kept
+  running from the removed copy, unable to start a run, until the computer next signed in.
+- On Windows, installing the supervisor again (as enrollment and a typed setup do) now replaces the
+  one already running. Before, the old one kept running with its old settings, and the new one left
+  at once because the old one still held its place, until the computer next signed in.
+
+### Cost
+
+<!-- scripts/measure-cost.sh --table --since 46c4c73154 @ 47d29912dc, method: tokens = ceil(utf8_bytes / 3); bytes as `wc -c` -->
+| File | bytes@46c4c73154 | tokens@46c4c73154 | bytes now | tokens now | Δ tokens | budget |
+|---|---:|---:|---:|---:|---:|---:|
+| skills/setup/SKILL.md | 32,096 | 10,699 | 32,096 | 10,699 | +0 | 10,700 |
+| skills/review/SKILL.md | 23,998 | 8,000 | 23,998 | 8,000 | +0 | 8,000 |
+| skills/doctor/SKILL.md | 23,989 | 7,997 | 23,989 | 7,997 | +0 | 8,000 |
+| skills/build-item/SKILL.md | 23,981 | 7,994 | 23,986 | 7,996 | +2 | 8,000 |
+| skills/rationalize-gantt/SKILL.md | 12,336 | 4,112 | 12,336 | 4,112 | +0 | 4,200 |
+| skills/release/SKILL.md | 11,972 | 3,991 | 11,972 | 3,991 | +0 | 4,000 |
+| skills/pr/SKILL.md | 11,547 | 3,849 | 11,547 | 3,849 | +0 | 3,853 |
+| skills/ultracode-build/SKILL.md | 11,281 | 3,761 | 11,281 | 3,761 | +0 | 3,770 |
+| skills/rebalance/SKILL.md | 8,617 | 2,873 | 8,617 | 2,873 | +0 | 2,873 |
+| skills/plan/SKILL.md | 8,464 | 2,822 | 8,464 | 2,822 | +0 | 2,822 |
+| skills/ci-audit/SKILL.md | 7,570 | 2,524 | 7,570 | 2,524 | +0 | 2,600 |
+| skills/create-defect/SKILL.md | 6,612 | 2,204 | 6,612 | 2,204 | +0 | 2,500 |
+| skills/create-story/SKILL.md | 6,283 | 2,095 | 6,283 | 2,095 | +0 | 2,108 |
+| skills/comprehend-plan/SKILL.md | 6,073 | 2,025 | 6,073 | 2,025 | +0 | 2,100 |
+| skills/research/SKILL.md (added) | — | — | 5,638 | 1,880 | +1880 | 1,882 |
+| skills/insert-defect/SKILL.md | 5,565 | 1,855 | 5,565 | 1,855 | +0 | 1,869 |
+| skills/machine/SKILL.md | 4,957 | 1,653 | 5,198 | 1,733 | +80 | 1,733 |
+| skills/insert-story/SKILL.md | 4,891 | 1,631 | 4,891 | 1,631 | +0 | 1,643 |
+| skills/branch-hotfix/SKILL.md | 4,882 | 1,628 | 4,882 | 1,628 | +0 | 1,636 |
+| skills/branch-feature/SKILL.md | 4,413 | 1,471 | 4,413 | 1,471 | +0 | 1,471 |
+| skills/update/SKILL.md | 4,011 | 1,337 | 4,011 | 1,337 | +0 | 1,400 |
+| skills/local-checks/SKILL.md | 3,597 | 1,199 | 3,597 | 1,199 | +0 | 1,200 |
+| skills/pre-ship/SKILL.md | 3,594 | 1,198 | 3,594 | 1,198 | +0 | 1,200 |
+| skills/risk-check/SKILL.md | 3,590 | 1,197 | 3,590 | 1,197 | +0 | 1,200 |
+| skills/run-workflow/SKILL.md | 3,591 | 1,197 | 3,590 | 1,197 | +0 | 1,200 |
+| skills/hotfix-steps/SKILL.md | 3,585 | 1,195 | 3,585 | 1,195 | +0 | 1,200 |
+| skills/plan-steps/SKILL.md | 3,578 | 1,193 | 3,578 | 1,193 | +0 | 1,200 |
+| skills/merge-story/SKILL.md | 3,376 | 1,126 | 3,376 | 1,126 | +0 | 1,126 |
+| skills/release-steps/SKILL.md | 3,288 | 1,096 | 3,288 | 1,096 | +0 | 1,200 |
+| skills/capture-findings/SKILL.md | 3,236 | 1,079 | 3,236 | 1,079 | +0 | 1,100 |
+| skills/claim-story/SKILL.md | 3,163 | 1,055 | 3,163 | 1,055 | +0 | 1,055 |
+| skills/push/SKILL.md | 3,005 | 1,002 | 3,005 | 1,002 | +0 | 1,100 |
+| skills/review-story/SKILL.md | 3,006 | 1,002 | 3,006 | 1,002 | +0 | 1,007 |
+| skills/story-lifecycle/SKILL.md | 2,867 | 956 | 2,867 | 956 | +0 | 956 |
+| skills/update-docs/SKILL.md | 2,614 | 872 | 2,614 | 872 | +0 | 900 |
+| skills/behaviors-covered/SKILL.md | 2,576 | 859 | 2,576 | 859 | +0 | 860 |
+| skills/sync-knowledge-base/SKILL.md | 2,427 | 809 | 2,427 | 809 | +0 | 900 |
+| skills/lease-checkout/SKILL.md | 2,210 | 737 | 2,210 | 737 | +0 | 737 |
+| skills/post-deploy/SKILL.md | 2,203 | 735 | 2,203 | 735 | +0 | 735 |
+| skills/local-environment/SKILL.md | 2,083 | 695 | 2,083 | 695 | +0 | 700 |
+| skills/return-checkout/SKILL.md | 1,839 | 613 | 1,839 | 613 | +0 | 613 |
+| skills/sync-base/SKILL.md | 1,652 | 551 | 1,652 | 551 | +0 | 551 |
+| skills/pre-merge-check/SKILL.md | 1,589 | 530 | 1,589 | 530 | +0 | 600 |
+| skills/write-release-notes/SKILL.md | 1,563 | 521 | 1,563 | 521 | +0 | 600 |
+| skills/classify-release/SKILL.md | 1,423 | 475 | 1,423 | 475 | +0 | 500 |
+| alwaysOn.context (skill listing) | 6,661 | 2,221 | 6,780 | 2,260 | +39 | 2,300 |
+| **total (bodies)** | 289,193 | 96,413 | 295,076 | 98,375 | +1962 | |
+
 ## [7.16.0] — 2026-12-12
 
 ### Added
@@ -11653,7 +11861,8 @@ holes found while fixing them.
 - Initial scaffold: plugin manifest, marketplace entry, MIT license, and repository conventions.
   Installed an empty plugin — no skills yet.
 
-[unreleased]: https://github.com/devstride/claude-plugin/compare/devstride--v7.16.0...HEAD
+[unreleased]: https://github.com/devstride/claude-plugin/compare/devstride--v7.17.0...HEAD
+[7.17.0]: https://github.com/devstride/claude-plugin/compare/devstride--v7.16.0...devstride--v7.17.0
 [7.16.0]: https://github.com/devstride/claude-plugin/compare/devstride--v7.15.3...devstride--v7.16.0
 [7.15.3]: https://github.com/devstride/claude-plugin/compare/devstride--v7.15.2...devstride--v7.15.3
 [7.15.2]: https://github.com/devstride/claude-plugin/compare/devstride--v7.15.1...devstride--v7.15.2
