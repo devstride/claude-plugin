@@ -75,7 +75,6 @@ FILE_LIMIT = 65536
 DURATIONS_KEPT = 20
 REASON_LIMIT = 200
 SESSION_ID = re.compile(r"^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}\Z")
-ITEM = re.compile(r"(?:^|[/_.-])(I[0-9]+)(?=$|[/_.-])")
 EXIT_WAIT = 2
 EXIT_REFUSED = 2
 LONG_COMMAND = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
@@ -280,8 +279,7 @@ def who(label=None):
     sid = session_id()
     top = repo_top(os.getcwd())
     branch = git(top, "symbolic-ref", "--short", "-q", "HEAD") if top else ""
-    found = ITEM.search(branch or "")
-    item = found.group(1) if found else ((session_item.read(sid) or {}).get("item") if sid else None)
+    item = session_item.branch_item(branch or "") or ((session_item.read(sid) or {}).get("item") if sid else None)
     name = claim_record.session_name(os.environ) or (("session " + sid[:8]) if sid else "a process")
     return {"session": name, "sessionId": sid, "checkout": os.path.basename(top) if top else None,
             "item": item, "label": (label or "")[:REASON_LIMIT] or None, "pid": os.getpid(),

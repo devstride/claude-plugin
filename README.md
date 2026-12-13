@@ -296,6 +296,13 @@ reads Working, Waiting on a person (a question, plan approval or permission prom
 quiet. It works wherever the plugin is loaded, inside a git repository or not, and whether or not
 the session runs a DevStride skill.
 
+A session with no name of its own takes the number of the item it is working on, with the item's
+title once it has picked the item up (for example `I20100 Attachment storage`), so its row on the
+Fleet and your terminal's title say what it is
+building. A name you gave it is kept. This happens only inside a repository that has a
+`.claude/ds-config.json`; `"session": {"autoTitle": false}` there switches it off, and a
+repository's own `session.titleCommand` still decides the name where one is set.
+
 - **What is sent** is a short fixed list: the session's id and name, the machine's name and the id
   it made for itself (and its machine record, when it is enrolled), the branch, the checkout
   folder's base name, an item number (the one the branch names, else the one the session is working
@@ -860,7 +867,7 @@ jq -n --slurpfile c .claude/ds-config.json '{config: $c[0], heads: ["develop"], 
 under a committed token budget, with rationale moved to per-skill references loaded only at
 the step that needs them; the full before/after table is in the CHANGELOG.
 
-Current version: **7.15.3** — see [CHANGELOG.md](CHANGELOG.md) for what changed, and
+Current version: **7.16.0** — see [CHANGELOG.md](CHANGELOG.md) for what changed, and
 [RELEASING.md](RELEASING.md) for how releases are cut.
 
 The public repository, `devstride/claude-plugin`, is a published copy written only by the release

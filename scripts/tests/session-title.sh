@@ -1,6 +1,6 @@
 #!/bin/bash
-# Deterministic tests for hooks/session-title.py — the repository's session.titleCommand names an
-# unnamed session through Claude Code's own title. Each case runs against a private cache and
+# Deterministic tests for hooks/session-title.py — an unnamed session is named through Claude
+# Code's own title: by the repository's session.titleCommand, else after the item it is on. Each case runs against a private cache and
 # throwaway repositories; the stand-in "repository command" records its environment and stdin, and
 # prints whatever title (and second line) the case asks for.
 set -u
@@ -56,13 +56,14 @@ d = json.loads(sys.stdin.read() or "null")
 h = d["hookSpecificOutput"]
 print(h["hookEventName"], h["sessionTitle"], sep="|")' 2>/dev/null; }
 
-# (1) no titleCommand (absent or blank) → nothing runs, nothing printed, nothing written
+# (1) no titleCommand (absent or blank) and no item to name the session after (no kept item, a
+#     branch and a prompt naming none) → no command runs, nothing printed, nothing written
 say "never"
 fire UserPromptSubmit s1 "$PLAIN" ',"prompt":"hi"'; A="$OUT$RC"
 fire SessionStart s1 "$BLANK" ',"source":"startup"'; B="$OUT$RC"
 fire UserPromptSubmit s1 "$WORK" ',"prompt":"hi"'; C="$OUT$RC"
 if [ "$A" = 0 ] && [ "$B" = 0 ] && [ "$C" = 0 ] && [ ! -e "$SAID/env.json" ] && [ ! -e "$XDG_CACHE_HOME" ]; then
-  ok "(1) no titleCommand, a blank one, or no repository → nothing runs, prints or is written"
+  ok "(1) no titleCommand, a blank one, or no repository, and no item to name the session after → no command runs, nothing is printed or written"
 else bad "(1) a=$A b=$B c=$C ran=$([ -e "$SAID/env.json" ] && echo yes) cache=$(ls -R "$XDG_CACHE_HOME" 2>/dev/null)"; fi
 
 # (2) an unnamed session → sessionTitle for UserPromptSubmit and SessionStart startup/resume/fork,
@@ -271,5 +272,169 @@ SESSION_ITEM=I9 SESSION_ITEM_TITLE=x fire UserPromptSubmit s15 "$R" ',"prompt":"
 if [ "$A" = "|" ] && [ "$B" = "I20100|" ] && [ "$C" = "I20100|Attachment storage" ] && [ "$D" = "|" ] && [ "$E" = "|" ]; then
   ok "(14) the command is given the session's own kept item as SESSION_ITEM, with SESSION_ITEM_TITLE once read; another session's item, or one inherited from the hook's own environment, never reaches it"
 else bad "(14) a=$A b=$B c=$C d=$D e=$E"; fi
+
+# ---- the built-in title: no titleCommand, the hook names the session after its item ----
+AUTO="$(mkrepo auto '{"session":{}}')"
+OFF="$(mkrepo off '{"session":{"autoTitle":false}}')"
+AUTOB="$(mkrepo autob '{}')"; git -C "$AUTOB" checkout -q -b jane/03-14-26/I20101-attachment-storage
+name_of() { title_of | cut -d'|' -f2-; }
+keep() { # keep SID ITEM [TITLE] — the record the lease and claim steps and the reporter write
+  python3 - "$ROOT" "$@" <<'PY'
+import os, sys
+sys.path.insert(0, os.path.join(sys.argv[1], "skills", "build-item", "scripts"))
+import session_item
+session_item.write(sys.argv[2], sys.argv[3], sys.argv[4] if len(sys.argv) > 4 else None, title_read=len(sys.argv) > 4)
+PY
+}
+forget() { rm -f "$XDG_CACHE_HOME/devstride-plugin/session-item/$1.json"; }
+
+# (15) the item kept for the session names it: the number alone, then with its title once known
+keep b15 I20100
+fire UserPromptSubmit b15 "$AUTO" ',"prompt":"hi"'; A="$(title_of)"
+keep b15 I20100 "[3.1] Attachment storage for large uploads, with resumable chunks"
+fire UserPromptSubmit b15 "$AUTO" ',"prompt":"hi","session_title":"I20100"'; B="$(name_of)"
+keep b15r I20100 "Storage:"
+fire SessionStart b15r "$AUTO" ',"source":"resume"'; C="$(title_of)"
+keep b15s I20100 "A-title-of-one-word-far-too-long-to-fit-in-the-room-there-is"
+fire SessionStart b15s "$AUTO/sub/dir" ',"source":"startup"'; D="$(name_of)"
+if [ "$A" = "UserPromptSubmit|I20100" ] && [ "$B" = "I20100 Attachment storage for large" ] && [ "$C" = "SessionStart|I20100 Storage" ] \
+  && [ "$D" = "I20100" ]; then
+  ok "(15) no titleCommand → the session's kept item names it: the number alone, then number and title, numbering dropped, whole words within 40 characters, no trailing punctuation; at a prompt, a resume and a start below the config root"
+else bad "(15) a=$A b=$B c=$C d=$D"; fi
+
+# (16) with no kept item, the item the checkout's branch names
+fire UserPromptSubmit b16 "$AUTOB" ',"prompt":"hi"'; A="$(name_of)"
+fire UserPromptSubmit b16m "$AUTO" ',"prompt":"hi"'; B="$OUT$RC"
+if [ "$A" = "I20101" ] && [ "$B" = 0 ]; then ok "(16) no kept item → the item the branch names; a branch naming none gives nothing"
+else bad "(16) a=$A b=$B"; fi
+
+# (17) with neither, the ONE item a prompt names; several, none, or a number inside a word name nothing
+fire UserPromptSubmit b17 "$AUTO" ',"prompt":"please look at I20102 today"'; A="$(name_of)"
+fire UserPromptSubmit b17b "$AUTO" ',"prompt":"compare I20102 with I20103"'; B="$OUT$RC"
+fire UserPromptSubmit b17c "$AUTO" ',"prompt":"ELI5 this for me, about XI20102x"'; C="$OUT$RC"
+fire SessionStart b17d "$AUTO" ',"source":"startup"'; D="$OUT$RC"
+if [ "$A" = "I20102" ] && [ "$B" = 0 ] && [ "$C" = 0 ] && [ "$D" = 0 ]; then
+  ok "(17) no kept item and no branch item → the one item the prompt names; several, none, or a number inside another word name nothing"
+else bad "(17) a=$A b=$B c=$C d=$D"; fi
+
+# (18) a person's name is never replaced, and nothing is worked out or recorded for it; the hook's
+#      own title follows the session to another item, until a person renames the session
+keep b18p I20100 "Attachment storage"
+fire UserPromptSubmit b18p "$AUTO" ',"prompt":"I20103","session_title":"My own name"'; A="$OUT$RC"
+[ -e "$RECORDS/b18p.json" ] && A="$A recorded"
+keep b18 I20100 "Attachment storage"
+fire UserPromptSubmit b18 "$AUTO" ',"prompt":"hi"'; B="$(name_of)"
+keep b18 I20104 "Another item"
+fire UserPromptSubmit b18 "$AUTO" ',"prompt":"hi","session_title":"I20100 Attachment storage"'; C="$(name_of)"
+fire UserPromptSubmit b18 "$AUTO" ',"prompt":"hi","session_title":"Renamed by a person"'; D="$OUT$RC"
+fire UserPromptSubmit b18 "$AUTO" ',"prompt":"hi","session_title":"I20104 Another item"'; E="$OUT$RC"
+keep b18 I20110 "A third item"
+fire UserPromptSubmit b18 "$AUTO" ',"prompt":"hi","session_title":"I20104 Another item"'; F="$OUT$RC"
+if [ "$A" = 0 ] && [ "$B" = "I20100 Attachment storage" ] && [ "$C" = "I20104 Another item" ] && [ "$D" = 0 ] && [ "$E" = 0 ] && [ "$F" = 0 ]; then
+  ok "(18) a name a person gave is never replaced and nothing is recorded for it; the hook's own title moves with the session's item; once a person renamed the session, never again, even named back"
+else bad "(18) a=$A b=$B c=$C d=$D e=$E f=$F"; fi
+
+# (19) a repository's own titleCommand still decides: the built-in title is never worked out beside it
+keep b19 I20100 "Attachment storage"
+say "From the command"; fire UserPromptSubmit b19 "$R" ',"prompt":"I20103"'; A="$(name_of)|$(said item)"
+say ""; fire UserPromptSubmit b19b "$R" ',"prompt":"I20103"'; B="$OUT$RC|$([ -e "$SAID/env.json" ] && echo ran)"
+if [ "$A" = "From the command|I20100" ] && [ "$B" = "0|ran" ]; then
+  ok "(19) with a titleCommand the command's title is used, and a command that prints none leaves the session unnamed: no built-in title beside it"
+else bad "(19) a=$A b=$B"; fi
+
+# (20) session.autoTitle false → the hook names nothing on its own and writes nothing
+keep b20 I20100 "Attachment storage"
+fire UserPromptSubmit b20 "$OFF" ',"prompt":"I20103"'; A="$OUT$RC"
+fire SessionStart b20 "$OFF" ',"source":"startup"'; B="$OUT$RC"
+if [ "$A" = 0 ] && [ "$B" = 0 ] && [ ! -e "$RECORDS/b20.json" ]; then
+  ok "(20) session.autoTitle false and no titleCommand → nothing printed, nothing recorded"
+else bad "(20) a=$A b=$B rec=$(ls "$RECORDS" 2>/dev/null | grep b20)"; fi
+
+# (21) outside a repository that has the config, nothing: a kept item and a prompt naming one change nothing
+keep b21 I20100 "Attachment storage"
+fire UserPromptSubmit b21 "$WORK" ',"prompt":"I20103"'; A="$OUT$RC"
+if [ "$A" = 0 ] && [ ! -e "$RECORDS/b21.json" ]; then ok "(21) no config at or above the session's directory → nothing printed, nothing recorded"
+else bad "(21) a=$A"; fi
+
+# (22) a branch whose item ANOTHER session keeps does not name this one; the prompt still can; once
+#      that session's record is gone, the branch names it
+keep b22a I20101
+fire UserPromptSubmit b22b "$AUTOB" ',"prompt":"hi"'; A="$OUT$RC"
+fire UserPromptSubmit b22c "$AUTOB" ',"prompt":"now I20103"'; B="$(name_of)"
+fire UserPromptSubmit b22a "$AUTOB" ',"prompt":"hi"'; C="$(name_of)"
+forget b22a
+fire UserPromptSubmit b22b "$AUTOB" ',"prompt":"hi"'; D="$(name_of)"
+if [ "$A" = 0 ] && [ "$B" = "I20103" ] && [ "$C" = "I20101" ] && [ "$D" = "I20101" ]; then
+  ok "(22) a second session in a checkout is not named after the item another session keeps for that branch; its prompt still names it; the keeping session is named by its own kept item, and once that record is gone the branch names anyone"
+else bad "(22) a=$A b=$B c=$C d=$D"; fi
+
+# (23) one reading of a branch name, shared with the session's live status
+R23="$(python3 - "$ROOT" <<'PY'
+import os, sys
+sys.path.insert(0, os.path.join(sys.argv[1], "skills", "build-item", "scripts"))
+import session_item as s
+print("|".join(s.branch_item(b) for b in ("jane/03-14-26/I20100-attachment-storage", "I20100", "fix/ELI5-wording", "main", "x_I20102.y")), s.branch_item(None), sep="|")
+PY
+)"
+# the hook reads a branch as a branch, not as free text: `+I20101` is no segment, though a prompt saying it names the item
+PLUS="$(mkrepo plus '{}')"; git -C "$PLUS" checkout -q -b feature/change+I20101
+fire UserPromptSubmit b23 "$PLUS" ',"prompt":"hi"'; P23="$OUT$RC"
+fire UserPromptSubmit b23p "$AUTO" ',"prompt":"feature/change+I20101"'; Q23="$(name_of)"
+if [ "$R23" = "I20100|I20100|||I20102|" ] && [ "$P23" = 0 ] && [ "$Q23" = "I20101" ] \
+  && grep -q 'return session_item.branch_item(branch or "")' "$ROOT/hooks/presence.py" \
+  && grep -q 'session_item.branch_item(branch or "")' "$ROOT/skills/build-item/scripts/machine_budget.py" \
+  && ! grep -q 'I\[0-9\]+' "$ROOT/hooks/presence.py" "$HOOK" "$ROOT/skills/build-item/scripts/machine_budget.py"; then
+  ok "(23) a branch names an item only as one whole segment, never inside a word, and the hook reads a branch that way (a prompt with the same text does name it); the live status and the machine budget read it through the same function, with no second pattern"
+else bad "(23) $R23 plus=$P23 prompt=$Q23"; fi
+
+# (24) an item's title cannot carry control characters or direction overrides into the session's name
+keep b24 I20100 "$(printf 'Safe \342\200\256name\302\233 here')"
+fire UserPromptSubmit b24 "$AUTO" ',"prompt":"hi"'; A="$(name_of)"
+if [ "$A" = "I20100 Safe name here" ]; then ok "(24) a right-to-left override and a C1 control character in an item's title are dropped from the name"
+else bad "(24) a=$A raw=$OUT"; fi
+
+# (25) the order of sources: the kept item over the branch's, the branch's over the prompt's
+keep b25 I20100
+fire UserPromptSubmit b25 "$AUTOB" ',"prompt":"look at I20102"'; A="$(name_of)"
+forget b25
+fire UserPromptSubmit b25 "$AUTOB" ',"prompt":"look at I20102","session_title":"I20100"'; B="$(name_of)"
+if [ "$A" = "I20100" ] && [ "$B" = "I20101" ]; then ok "(25) with a kept item, a branch item and a prompt item all different, the kept one names the session; without it the branch's does, never the prompt's"
+else bad "(25) a=$A b=$B"; fi
+
+# (26) a prompt's item needs a boundary on BOTH sides, and the same item named twice is one item
+fire UserPromptSubmit b26 "$AUTO" ',"prompt":"see I20102x, xI20102 and 3I20102"'; A="$OUT$RC"
+fire UserPromptSubmit b26b "$AUTO" ',"prompt":"I20102 again: I20102."'; B="$(name_of)"
+if [ "$A" = 0 ] && [ "$B" = "I20102" ]; then ok "(26) an item number with a letter or digit on either side names nothing; one item named twice names it"
+else bad "(26) a=$A b=$B"; fi
+
+# (27) the 40-character limit exactly: a title that fits to the last character is kept whole, one
+#      character more drops the last word; several numbering prefixes go; every trailing mark goes
+keep b27 I20100 "aaaaaaaaaa bbbbbbbbbb ccccccccccc"
+fire UserPromptSubmit b27 "$AUTO" ',"prompt":"hi"'; A="$(name_of)"
+keep b27b I20100 "aaaaaaaaaa bbbbbbbbbb cccccccccccc"
+fire UserPromptSubmit b27b "$AUTO" ',"prompt":"hi"'; B="$(name_of)"
+keep b27c I20100 "[R17] [49.7] Wrap up, then ship."
+fire UserPromptSubmit b27c "$AUTO" ',"prompt":"hi"'; C="$(name_of)"
+keep b27d I20100 "$(printf 'Scope, \342\200\223 \342\200\224 -')"
+fire UserPromptSubmit b27d "$AUTO" ',"prompt":"hi"'; D="$(name_of)"
+if [ "$A" = "I20100 aaaaaaaaaa bbbbbbbbbb ccccccccccc" ] && [ "${#A}" = 40 ] && [ "$B" = "I20100 aaaaaaaaaa bbbbbbbbbb" ] \
+  && [ "$C" = "I20100 Wrap up, then ship" ] && [ "$D" = "I20100 Scope" ]; then
+  ok "(27) a 40-character name is kept whole and a 41st character drops the last word; every leading numbering prefix is dropped; a trailing period, comma, hyphen, en dash or em dash is dropped, an inner comma kept"
+else bad "(27) a=$A (${#A}) b=$B c=$C d=$D"; fi
+
+# (28) a config that is there but cannot be read (not JSON) leaves the name alone: it may hold the
+#      switch, or a command
+BROKEN="$(mkrepo broken '<<<<<<< HEAD {"session":{"autoTitle":false}}')"
+keep b28 I20100 "Attachment storage"
+fire UserPromptSubmit b28 "$BROKEN" ',"prompt":"I20103"'; A="$OUT$RC"
+if [ "$A" = 0 ] && [ ! -e "$RECORDS/b28.json" ]; then ok "(28) a config that cannot be read → nothing printed, nothing recorded"
+else bad "(28) a=$A"; fi
+
+# (29) another session's kept record older than 7 days no longer holds the item: the branch names the session
+keep b29a I20101
+touch -t 202001010000 "$XDG_CACHE_HOME/devstride-plugin/session-item/b29a.json"
+fire UserPromptSubmit b29b "$AUTOB" ',"prompt":"hi"'; A="$(name_of)"
+if [ "$A" = "I20101" ]; then ok "(29) a kept record untouched for more than 7 days holds nothing: the branch's item names a later session"
+else bad "(29) a=$A"; fi
 
 exit $FAIL

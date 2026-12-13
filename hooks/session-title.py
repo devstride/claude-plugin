@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""hooks/session-title.py — let the repository name an unnamed session, and apply a rename asked for
-on the Agent Fleet, through Claude Code's own title.
+"""hooks/session-title.py — name an unnamed session after the item it is on, or as the repository
+says, and apply a rename asked for on the Agent Fleet, through Claude Code's own title.
 
 Claude Code lets a SessionStart or UserPromptSubmit hook set the session's title, with the same
 effect as /rename. This hook sets one in two cases, in this order:
@@ -17,8 +17,17 @@ effect as /rename. This hook sets one in two cases, in this order:
 
         "session": { "titleCommand": "<the repository's own command>" }
 
-    An absent, null or blank command, or a session outside a repository, runs nothing and writes
-    nothing.
+    With no command (absent, null or blank) the hook works the title out itself, unless the
+    config sets `"session": { "autoTitle": false }`: the item this session leased a checkout or
+    claimed a story for, with its title once the built-in reporter has read it; else the item the
+    checkout's branch names, unless ANOTHER session's kept item on this machine is that one (so a
+    session merely started in a checkout where another picked that item up is not named after that
+    one's work); else the one item the prompt names. It prints `<item> <title words>`: the title's leading `[1.2]`-style
+    numbering dropped, whole words only, 40 characters at most, the number alone until the title
+    is known. It reads this machine's own records and git only, never the network, and works
+    nothing out for a session a person named. Outside a repository that has the config, or with
+    a config that cannot be read, no title is worked out and no command runs (a Fleet rename, the
+    case above, still applies there).
 
   hook     (the hook command; the event comes from the payload's hook_event_name)
            UserPromptSubmit, and SessionStart whose source is startup, resume or fork (the sources
@@ -34,7 +43,7 @@ effect as /rename. This hook sets one in two cases, in this order:
            item's title, once the built-in reporter has read it), each absent when unknown. The
            prompt goes on stdin, cut to 8 KB; SessionStart sends nothing.
            Output: line 1 is the title; an optional line 2 `replace` says a person asked for it.
-           Line 1 is cleaned (no control characters or `|`, whitespace collapsed, at most 64
+           Line 1 is cleaned (no control characters, direction overrides or `|`, whitespace collapsed, at most 64
            characters) and applied only when the session has no custom title, or its custom title
            is this hook's own, or line 2 is `replace`; never otherwise, so a name set with --name
            or /rename wins. A title set because of `replace` is a person's, so it is never OWNED, and
@@ -59,6 +68,7 @@ import subprocess
 import sys
 import threading
 import time
+import unicodedata
 
 sys.dont_write_bytecode = True  # never leave compiled files in the installed plugin
 
@@ -70,6 +80,10 @@ COMMAND_TIMEOUT = 3
 PROMPT_LIMIT = 8192
 OUTPUT_LIMIT = 65536
 TITLE_LIMIT = 64
+AUTO_LIMIT = 40   # a title the hook works out itself: a status line has little room
+GIT_TIMEOUT = 2
+DIRECTION = frozenset("\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")  # marks, embeds, overrides, isolates
+NUMBERING = re.compile(r"^\s*(?:\[[^\]]*\]\s*)+")   # a title's leading `[1.2]` execution-order prefix
 PAYLOAD_LIMIT = 4 * 1048576   # a prompt hook's payload carries the whole prompt
 KEEP = 7 * 24 * 3600
 
@@ -195,7 +209,7 @@ def config_root(start):
     while True:
         if os.path.isfile(os.path.join(here, ".claude", "ds-config.json")):
             config = read_json(os.path.join(here, ".claude", "ds-config.json"), limit=1048576)
-            return here, config if isinstance(config, dict) else {}
+            return here, config if isinstance(config, dict) else None  # None: there, but unreadable
         parent = os.path.dirname(here)
         if parent == here:
             return None, {}
@@ -208,9 +222,56 @@ def title_command(config):
     return command if isinstance(command, str) and command.strip() else None
 
 
+def auto_title(config):
+    """Whether the hook names an unnamed session after its item by itself: on unless the config's
+    `session.autoTitle` is false."""
+    session = config.get("session") if isinstance(config.get("session"), dict) else {}
+    return session.get("autoTitle") is not False
+
+
+def branch_of(cwd):
+    """The branch the session's directory is on, or "" (detached, not a checkout, or git cannot say)."""
+    try:
+        out = subprocess.run(["git", "-C", cwd, "symbolic-ref", "--short", "-q", "HEAD"], capture_output=True,
+                             text=True, encoding="utf-8", errors="replace", timeout=GIT_TIMEOUT)
+        return out.stdout.strip() if out.returncode == 0 else ""
+    except Exception:
+        return ""
+
+
+def item_title(item, title=None):
+    """`<item> <title words>`: whole words only up to AUTO_LIMIT, no trailing punctuation; the
+    number alone when the title is not known."""
+    out = item
+    for word in NUMBERING.sub("", title or "").split():
+        if len(out) + 1 + len(word) > AUTO_LIMIT:
+            break
+        out = out + " " + word
+    return clean(out.rstrip(" ,;:.!?-\u2013\u2014")) or item
+
+
+def built_in(sid, cwd, prompt):
+    """The title the hook works out itself, or "": this machine's records and git only."""
+    try:
+        portable()  # puts the plugin's helpers on the path
+        import session_item as record
+        kept = record.read(sid)
+        if kept:
+            return item_title(kept["item"], kept.get("title"))
+        named = record.branch_item(branch_of(cwd))
+        if named and not record.held_elsewhere(sid, named):
+            return item_title(named)
+        named = record.item_in(prompt)
+        return item_title(named) if named else ""
+    except Exception:
+        return ""
+
+
 def clean(value):
-    """One line, no control characters or `|`, whitespace collapsed, at most 64 characters."""
-    text = "".join(" " if ord(c) < 32 or ord(c) == 127 or c == "|" else c for c in value)
+    """One line: no control characters (C0, DEL and C1), no direction marks or overrides, no `|`;
+    whitespace collapsed, at most 64 characters. A title can come from an item anyone in the
+    organization named, and it ends up in a terminal's title."""
+    text = "".join(" " if unicodedata.category(c) == "Cc" or c in DIRECTION or c == "|" else c for c in value)
     return " ".join(text.split())[:TITLE_LIMIT].strip()
 
 
@@ -320,9 +381,11 @@ def hook():
         return
     cwd = payload.get("cwd") if isinstance(payload.get("cwd"), str) and payload.get("cwd") else os.getcwd()
     root, config = config_root(cwd)
+    if config is None:
+        return  # a config that cannot be read may hold a command or the switch: leave the name alone
     command = title_command(config) if root else None
-    if not command:
-        return  # nothing configured: nothing runs and nothing is written
+    if not command and not (root and auto_title(config)):
+        return  # no repository, or no command and the built-in title off: nothing runs or is written
     mine = last_set(sid)
     if mine:
         try:  # a session still in use keeps its record however long its title stays the same
@@ -335,10 +398,15 @@ def hook():
         # person later names it back to that same text
         remember(sid, mine["title"], False)
     prompt = payload.get("prompt") if event == "UserPromptSubmit" and isinstance(payload.get("prompt"), str) else ""
-    out = run(command, root, sid, current, owned, prompt)
-    if out is None:
-        return
-    lines = out.splitlines()
+    if command:
+        out = run(command, root, sid, current, owned, prompt)
+        if out is None:
+            return
+        lines = out.splitlines()
+    elif current and not owned:
+        return  # a person's name: the built-in title works nothing out
+    else:
+        lines = [built_in(sid, cwd, prompt)]
     title = clean(lines[0]) if lines else ""
     replace = len(lines) > 1 and lines[1].strip() == "replace"
     if title and title == current and owned and replace:

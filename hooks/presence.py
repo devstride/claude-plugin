@@ -334,7 +334,6 @@ WHOAMI_TOOLS = ("mcp__devstride__whoami", "mcp__plugin_devstride_devstride__whoa
 REFRESH_TICKS = 720      # a keeper's wakes between looks at whether an enrollment's answer is a day old: an hour
 SESSION_ID = re.compile(r"^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$")
 SEMVER = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
-ITEM = re.compile(r"(?:^|[/_.-])(I[0-9]+)(?=$|[/_.-])")
 BEAT_AFTER = 60          # a prompt re-sends when the last send is this old
 CHANGE_AFTER = 30        # a state change within this of the last send waits for the next send
 COMMAND_TIMEOUT = 20
@@ -1239,8 +1238,7 @@ def prompted(calls, callers, launches, agent, now_ms):
 
 
 def item_of(branch):
-    match = ITEM.search(branch or "")
-    return match.group(1) if match else ""
+    return session_item.branch_item(branch or "")
 
 
 def session_item_of(sid):

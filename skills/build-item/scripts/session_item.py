@@ -5,8 +5,8 @@ A session's branch names its item once it has cut one (`jane/03-14-26/I20100-att
 Before that, a session that has already leased a checkout for an item, or claimed a story, names
 none, and the Agent Fleet said "Not on a work item". The steps that take a checkout or a story for
 an item write it here; the presence hook reports it while the branch names no item; the built-in
-reporter adds the item's title once; and the title hook hands both to the repository's own
-`session.titleCommand`, so a session can be named after the item it is on.
+reporter adds the item's title once; and the title hook names the session after it, or hands both
+to the repository's own `session.titleCommand` when it names one.
 
   python3 session_item.py record <text>   keep the ONE item number <text> names (`I20100`, or a
                                           purpose such as `I20100 attachment storage`) for this
@@ -39,6 +39,7 @@ import portable  # noqa: E402
 SESSION_ID = re.compile(r"^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$")   # the hooks' session ids
 ITEM = re.compile(r"^I[0-9]{1,12}$")
 ITEM_IN_TEXT = re.compile(r"(?<![A-Za-z0-9])(I[0-9]{1,12})(?![A-Za-z0-9])")   # never inside a word: `ELI5`
+BRANCH_ITEM = re.compile(r"(?:^|[/_.-])(I[0-9]+)(?=$|[/_.-])")   # one whole segment of a branch name
 TITLE_LIMIT = 200
 RECORD_LIMIT = 4096
 KEEP = 7 * 24 * 3600
@@ -73,6 +74,41 @@ def item_in(text):
         return None
     found = set(ITEM_IN_TEXT.findall(text))
     return found.pop() if len(found) == 1 else None
+
+
+def branch_item(branch):
+    """The item number a branch name carries (`jane/03-14-26/I20100-attachment-storage`), or "".
+    The reading the session's live status and its name share."""
+    match = BRANCH_ITEM.search(branch) if isinstance(branch, str) else None
+    return match.group(1) if match else ""
+
+
+def held_elsewhere(sid, item):
+    """Whether ANOTHER session's record on this machine keeps this item, live or not: one written
+    or rewritten within the last 7 days (an older one is what the prune removes, and counts for
+    nothing here, so a record no prune ever reached cannot hold an item for good). A branch naming
+    the item then speaks for that session, not for one that merely started in the same checkout.
+    Reads only this directory."""
+    if not isinstance(item, str) or not ITEM.match(item) or not trusted():
+        return False
+    try:
+        names = os.listdir(directory())
+    except OSError:
+        return False
+    now = time.time()
+    for name in names:
+        other = name[:-5] if name.endswith(".json") else ""
+        if not other or other == sid or not SESSION_ID.match(other):
+            continue
+        try:
+            if now - os.lstat(path(other)).st_mtime > KEEP:
+                continue
+        except OSError:
+            continue
+        kept = read(other)
+        if kept and kept["item"] == item:
+            return True
+    return False
 
 
 def clean_title(value):

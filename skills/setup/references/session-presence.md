@@ -107,7 +107,8 @@ presence hook reports it as the item while the branch names none, in a repositor
 built-in reporter reads the item's title once (one `get_item` call; a key that may not read items,
 an enrolled machine's, leaves the bare number), and `hooks/session-title.py` hands both to the
 repository's `session.titleCommand` as `SESSION_ITEM` and `SESSION_ITEM_TITLE`, so a repository
-can name a session after the item it is on. The record is
+can name a session after the item it is on; with no such command the hook names it after that item
+itself (`session.autoTitle`). The record is
 `${XDG_CACHE_HOME:-~/.cache}/devstride-plugin/session-item/<session>.json`, owner-only.
 
 ## What the built-in reporter sends

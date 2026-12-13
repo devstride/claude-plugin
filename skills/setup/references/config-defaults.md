@@ -496,6 +496,7 @@ prompt how to update, whatever `updateCheck` or that variable say. The recipe an
 ```json
 {
   "session": {
+    "autoTitle": true,
     "jobClassGate": true,
     "nameCommand": null,
     "titleCommand": null
@@ -526,7 +527,15 @@ prompt how to update, whatever `updateCheck` or that variable say. The recipe an
   failure changes nothing and never blocks a prompt; keep the command local and quick. Remote
   Control (claude.ai/code, the Claude app) shows the session's title, so it follows; for a
   `claude remote-control` session, from Claude Code 2.1.329. `null`
-  (the default) sets no title. A Fleet rename (`session-presence.md`) is applied first, once.
+  (the default) leaves the title to `autoTitle`. A Fleet rename (`session-presence.md`) is applied
+  first, once.
+
+- **`autoTitle`** (default `true`): with no `titleCommand`, the same hook names an unnamed session
+  after the item it is on, `<item> <title words>` in 40 characters at most: the item it leased a
+  checkout or claimed a story for, with its title once the built-in reporter has read it; else the
+  item its branch names, unless another session keeps that item; else the one item a prompt names.
+  It reads this machine's records and git only, never replaces a name a person gave, and does
+  nothing outside a repository with this config. `false`: the plugin names no session on its own.
 
 - **`jobClassGate`** turns on the plugin's `UserPromptSubmit` hook (`hooks/session-gate.sh`). The
   hook records the JOB CLASS of each top-level `/devstride:<skill>` command per session, under

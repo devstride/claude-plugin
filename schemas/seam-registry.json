@@ -609,7 +609,7 @@
         "hooks/session-title.py",
         "doctor 4"
       ],
-      "unset": "the plugin sets no title of its own; the session keeps the name a person gave it or Claude Code's own (a Fleet rename still applies)",
+      "unset": "the plugin names an unnamed session after the item it is on (session.autoTitle, on by default): the item it leased a checkout or claimed a story for, else its branch's unless another session keeps that one, else the one a prompt names; a name a person gave is kept (a Fleet rename still applies)",
       "contract": "skills/setup/references/config-defaults.md",
       "since": "3.55.0"
     },
@@ -2473,6 +2473,13 @@
       ],
       "description": "session job classes and the session's display name; null reads as absent",
       "since": "pre-registry"
+    },
+    {
+      "key": "session.autoTitle",
+      "type": "boolean",
+      "default": true,
+      "description": "with no session.titleCommand, name an unnamed session after the item it is on; false: the plugin names no session on its own",
+      "since": "7.16.0"
     },
     {
       "key": "session.jobClassGate",
