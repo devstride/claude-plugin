@@ -38,6 +38,8 @@ release-flavored body and its markers, cited, not copied.
 6. Leave cloud review requests to the review; never `--delete-branch` a pull request headed by the
    source or a protected branch. Answer `OPENED #<n>`, with its link and whether it is a draft.
 
+**Scope `single-hop`:** it opens the train snapshot's pull request into the release source as the release, as `${CLAUDE_PLUGIN_ROOT}/skills/release/references/single-hop.md` "The release pull request" says, and never one into production.
+
 ## Verdict
 
 `RELEASE PR: OPENED <pr> | ADOPTED <pr>`

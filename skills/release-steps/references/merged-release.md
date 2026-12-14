@@ -21,6 +21,16 @@ merges nothing, and any session may run it.
    nothing is published before it.
 4. `FOUND <pr>`, naming the pull request, its merge commit and when it merged.
 
+**Scope `single-hop`** (`${CLAUDE_PLUGIN_ROOT}/skills/release/references/single-hop.md`): no
+release branch merges into production; the promotion workflow's pull request does. The release's
+merge is the newest of production's newest 30 first-parent commits whose second parent is on the
+release source's first-parent history (a promotion's merge, the commit the previous-release gate
+reads, `post_deploy_gate.py`); none → `NONE`. That second parent is the release commit. Its pull
+request is the newest merged release-train pull request (found as `single-hop.md` "The release
+pull request" says) whose merge commit is the release commit or an ancestor of it; the delta is
+`<that pull request's merge>^1..<release commit>`, and `sha` is production's merge commit, the
+commit production deployed.
+
 ## Verdict
 
 `MERGED RELEASE: FOUND <pr> | NONE`

@@ -686,7 +686,7 @@ def read_config(path, owner, name):
     except SystemExit:
         raise Unreadable("the config %s names the train under both releaseTrain and supportTrain" % path)
     release = config.get("release") if isinstance(config.get("release"), dict) else {}
-    exclusions = release.get("releaseBranchFixExclusions") or []
+    exclusions = routing.fix_exclusions(release)   # none under scope single-hop
     if not isinstance(exclusions, list) or not all(isinstance(x, str) for x in exclusions):
         raise Unreadable("config: release.releaseBranchFixExclusions must be a list of patterns")
     if train is not None and (not isinstance(train, str) or not train):

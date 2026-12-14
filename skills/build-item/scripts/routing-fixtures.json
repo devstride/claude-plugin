@@ -259,6 +259,23 @@
         "sst.config.ts",
         "db/migrations/0001_x.sql"
       ]
+    },
+    {
+      "name": "under scope single-hop nothing is excluded from the train",
+      "config": {
+        "release": {
+          "clearance": {
+            "provider": "github",
+            "scope": "single-hop"
+          }
+        }
+      },
+      "files": [
+        "stacks/api.ts",
+        "sst.config.ts",
+        "db/migrations/0001_x.sql"
+      ],
+      "excluded": []
     }
   ],
   "target": [
@@ -1332,6 +1349,38 @@
         "kind": "epic",
         "branch": "epic/I200",
         "create": true
+      }
+    },
+    {
+      "name": "under scope single-hop a one-off touching deploy configuration or migrations rides the train: its pull request deploys the staging stage before production",
+      "chain": [
+        {
+          "number": "I400",
+          "title": "A support defect",
+          "workType": "Defect"
+        }
+      ],
+      "heads": [
+        "develop",
+        "train/support"
+      ],
+      "changedFiles": [
+        "src/app.ts",
+        "stacks/api.ts",
+        "db/migrations/0001_x.sql"
+      ],
+      "config": {
+        "release": {
+          "clearance": {
+            "provider": "github",
+            "scope": "single-hop"
+          }
+        }
+      },
+      "expect": {
+        "kind": "train",
+        "branch": "train/support",
+        "create": false
       }
     }
   ],

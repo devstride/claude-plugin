@@ -31,6 +31,8 @@ load: contract
    The plan goes into the go-ahead's recap. Nothing is invoked or published here: documentation
    and notes run only after the deploy is confirmed.
 
+**Scope `single-hop`:** unchanged: the plan covers the release pull request's range (`${CLAUDE_PLUGIN_ROOT}/skills/release/references/single-hop.md`).
+
 ## Verdict
 
 `DOCS PLAN: HOOKS <hooks> | NONE REGISTERED | SUPPRESSED`

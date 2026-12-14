@@ -1528,6 +1528,57 @@
       "since": "pre-registry"
     },
     {
+      "key": "release.promotion",
+      "type": "object",
+      "description": "the promotion workflow's settings, used under release.clearance.scope single-hop (which is what turns promotion on): a commit already on the release source is merged into the production branch through the repository's promotion workflow and a pull request it opens and merges, instead of a second reviewed pull request; absent: no promotion workflow, and scope single-hop is a config error; contract: skills/release/references/promotion.md",
+      "since": "7.18.0"
+    },
+    {
+      "key": "release.promotion.workflow",
+      "type": "string",
+      "default": "promote-production.yaml",
+      "description": "the promotion workflow's file under .github/workflows, which the release dispatches on the release source",
+      "since": "7.18.0"
+    },
+    {
+      "key": "release.promotion.tokenSecret",
+      "type": "string",
+      "default": "PROMOTION_TOKEN",
+      "description": "the Actions secret (a repository or organization secret, or with release.promotion.environment that environment's secret) holding the token the promotion workflow opens and merges its pull request into the production branch with: the token of an identity whose merge the production branch's rules let through (an administrator); never the workflow's own token, whose merge starts no deploy",
+      "since": "7.18.0"
+    },
+    {
+      "key": "release.promotion.environment",
+      "type": [
+        "string",
+        "null"
+      ],
+      "nullable": true,
+      "default": null,
+      "description": "the GitHub environment the promotion workflow's merging job runs in: it holds the token (release.promotion.tokenSecret) as an environment secret and admits only the release source, so a changed copy of the workflow on another branch cannot read the token; null: the token is a repository or organization secret, which a workflow pushed to any branch can read, and doctor warns",
+      "since": "7.18.0"
+    },
+    {
+      "key": "release.promotion.devDeployWaitMinutes",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 80,
+      "default": 45,
+      "description": "how long the promotion workflow waits for the development environment to serve the release commit (release.devDeployVerification) before it refuses; at most 80, inside the workflow's 90-minute check job",
+      "since": "7.18.0"
+    },
+    {
+      "key": "release.promotion.testedTreeScript",
+      "type": [
+        "string",
+        "null"
+      ],
+      "nullable": true,
+      "default": null,
+      "description": "a shell command, run with RELEASE_COMMIT, that exits 0 when the release commit's files were tested; checked once the commit is known as the merge of a release-train snapshot's (or the production sync's) pull request into the release source; null: that merge must hold its head's files, with every check the production branch requires finished on that head (skipped only in a workflow run that succeeded) and at least one a success",
+      "since": "7.18.0"
+    },
+    {
       "key": "release.autoDeployOnMerge",
       "type": [
         "string",
@@ -1778,10 +1829,11 @@
       "enum": [
         "release",
         "cut-to-deploy",
-        "merge-and-deploy"
+        "merge-and-deploy",
+        "single-hop"
       ],
       "default": "release",
-      "description": "how long a release holds clearance: release (claim before the train, hand back after the post-deploy check), cut-to-deploy (claim at the cut, hand back once the deploy is confirmed; the check then runs as owed work and gates the next release's merge) or merge-and-deploy (cut-to-deploy, but the tower is claimed only for the merge and the deploy: no cut while another release pull request is open into production, the release cut on top of the one ahead's merge, its pre-ship, dev-deploy and pre-merge checks run outside the tower with a check stamp verified at the claim and just before the merge, and the tower handed back at deploy-confirmed; since 3.61.0)",
+      "description": "how long a release holds clearance: release (claim before the train, hand back after the post-deploy check), cut-to-deploy (claim at the cut, hand back once the deploy is confirmed; the check then runs as owed work and gates the next release's merge) or merge-and-deploy (cut-to-deploy, but the tower is claimed only for the merge and the deploy: no cut while another release pull request is open into production, the release cut on top of the one ahead's merge, its pre-ship, dev-deploy and pre-merge checks run outside the tower with a check stamp verified at the claim and just before the merge, and the tower handed back at deploy-confirmed; since 3.61.0) or single-hop (one pull request per release: the release pull request is the train's, into the release source, merged under the tower; once the staging deploy serves its merge commit and the owner's yes or the standing yes is given, the promotion workflow, release.promotion, opens a pull request from that same commit into the production branch and merges it as a merge commit holding exactly its files, with no reviewed pull request into production; the tower handed back at deploy-confirmed)",
       "since": "3.27.0"
     },
     {

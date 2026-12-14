@@ -71,7 +71,7 @@ RUNNER = "skills/run-workflow/scripts/workflow.py"
 FIXTURE = os.path.join(ROOT, "scripts/tests/fixtures/workflow-dormant/release-4.8.1.json")
 FIX = json.load(open(os.path.join(ROOT, "skills/run-workflow/scripts/workflow-fixtures.json"), encoding="utf-8"))
 NOW = "2026-11-21T16:00:00.000Z"
-RELEASES = ("release", "release-cut-to-deploy", "release-merge-and-deploy", "release-docs", "release-notes", "release-post-deploy")
+RELEASES = ("release", "release-cut-to-deploy", "release-merge-and-deploy", "release-single-hop", "release-docs", "release-notes", "release-post-deploy")
 made = [0]
 
 

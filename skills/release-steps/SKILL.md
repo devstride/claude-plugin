@@ -29,7 +29,8 @@ The mode's own `## Verdict`, equal to the catalog's grammar: that line first, th
      `release-stamp-verify`
    - review: `release-review`, `pre-ship-resume`, `release-docs-plan`
    - the go-ahead and the merge: `hotfix-catch-up`, `previous-release`, `owner-go-ahead`,
-     `owner-go-ahead-recheck`, `merge-confirmations`, `production-merge`
+     `owner-go-ahead-recheck`, `merge-confirmations`, `production-merge`, `promote` (scope
+     `single-hop`)
    - deploy and hand back: `post-deploy-pending`, `estimates-score`, `tower-hand-back`,
      `post-deploy-result`
    - close-out: `release-sync`, `release-branch-delete`, `release-docs`, `release-kb-sync`,

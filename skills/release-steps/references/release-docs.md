@@ -42,6 +42,8 @@ confirmed, before the health check. It calls the existing step skill **`update-d
 7. The close-out's `docs` value comes from this verdict by the same table: `published`,
    `nothing to change`, `skipped` or `failed`.
 
+**Scope `single-hop`:** the merge commit is `promote`'s `sha`, and the range is the previous production tip to it (`${CLAUDE_PLUGIN_ROOT}/skills/release/references/single-hop.md`).
+
 ## Verdict
 
 `UPDATE DOCS: PUBLISHED | STAGED | CURRENT | NOT CONFIGURED | FAILED | NOT APPLICABLE`

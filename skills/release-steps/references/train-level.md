@@ -45,6 +45,8 @@ its §5 step 3; both cited, not copied.
    starts the next one from here. Anything else → a claim taken in step 3 is released with outcome
    `handed-on`, never final; `ERROR` is said once.
 
+**Scope `single-hop`:** the levelling after the merge is `train-level`; at close-out `train-level-final` finds the train already level unless work landed since (`${CLAUDE_PLUGIN_ROOT}/skills/release/references/single-hop.md`).
+
 ## Verdict
 
 `TRAIN LEVEL: FAST-FORWARDED | MERGED SOURCE | ALREADY LEVEL | CONFLICT <files> | NOT APPLICABLE`

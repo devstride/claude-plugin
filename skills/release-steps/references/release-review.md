@@ -55,6 +55,8 @@ and what happens to findings are
     `review` 7.3's empty re-trigger commit when one fired: same tree). Say whether a hold is
     waiting, and with `release.productionReview` which path the review took, with both tree hashes.
 
+**Scope `single-hop`:** it reviews the train's pull request as the whole release (`${CLAUDE_PLUGIN_ROOT}/skills/release/references/single-hop.md` "The release pull request"); there is no release branch, so step 7's fix-exclusion check does not apply. Sent back by the catch-up once its pull request merged, it reviews nothing and answers `SETTLED` at the merged head (`resume-rules.md`, "A run the catch-up sent back"), never step 5's follow-up.
+
 ## Verdict
 
 `RELEASE REVIEW: SETTLED <head> | HEAD MOVED | BLOCKED <findings>`

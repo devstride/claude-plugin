@@ -37,6 +37,8 @@ release deserves one.
    - `FAILED`, anything else, or nothing → `FAILED`: `release-notes` stays owed, with the re-run
      line. The run continues.
 
+**Scope `single-hop`:** the merge commit is `promote`'s `sha`, and the range is the previous production tip to it (`${CLAUDE_PLUGIN_ROOT}/skills/release/references/single-hop.md`).
+
 ## Verdict
 
 `RELEASE NOTES: PUBLISHED | DRAFTED | NOT REQUESTED | NOT CONFIGURED | FAILED`

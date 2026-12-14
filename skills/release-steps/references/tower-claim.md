@@ -46,6 +46,8 @@ its provider commands, exit codes and "Where the release skill calls it".
 5. A yes is read only from the payload's `answer`, in the owner's own words; it is never written
    for them and never carried over from an earlier attempt.
 
+**Scope `single-hop`:** it claims before `train-merge`, `claim --wait --branch <train snapshot> --pr <release pull request>`, then `heartbeat merging` (`${CLAUDE_PLUGIN_ROOT}/skills/release/references/single-hop.md` "The release pull request").
+
 ## Verdict
 
 `TOWER CLAIM: CLEARED | NOT APPLICABLE | BUSY <holder> | STALE <pr> | STUCK <holder> | ERROR <reason>`

@@ -50,7 +50,8 @@ and the `receipt` for this tree).
    production merges are the owner's, through `/devstride:release`.
 5. **Exactly this commit.** `git rev-parse HEAD` on the story branch is not `commit` → the branch
    moved on after its checks: `MERGE: REFRESHED`, nothing merged.
-6. **Deploy configuration and migrations never ride the train** (`route` `train`): check the real
+6. **Deploy configuration and migrations never ride the train** (`route` `train`; not under
+   scope `single-hop`): check the real
    diff again (`git diff --name-only --no-renames origin/<train>...<commit>` into `routing.py
    excluded`). A match → `MERGE: BLOCKED excluded paths: <paths>`: the one-off ships to `baseBranch`
    by its own pull request, which the loop starts (`skills/build-item/SKILL.md`, The run).

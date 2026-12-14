@@ -39,7 +39,9 @@ c = {"release": {"releaseSource": "develop", "releaseBranchFixExclusions": ["db/
      "releaseTrain": {"branch": "train"},
      "epicIntegrationBranches": {"pattern": "<prefix>/<YY-MM-DD>/epic-<epic-title-slug>"},
      "planIntegrationBranches": {"pattern": "<prefix>/<YY-MM-DD>/plan-<plan-number>-<plan-title-slug>"}}
-if sys.argv[2]:
+if sys.argv[2] == "single-hop":
+    c["release"]["clearance"] = {"scope": "single-hop"}
+elif sys.argv[2]:
     c["release"]["migrationRenumber"] = {"sqlGlobs": ["db/migrations/*.sql"], "metaGlobs": ["db/migrations/meta/**"]}
 json.dump(c, open(sys.argv[1], "w"))
 PY
@@ -99,6 +101,8 @@ expect() {
 
 repo t1; unit oneoff "merge: item-1 add a column into train" db/migrations/0002_col.sql; run t1
 expect "(1) a fast-merged one-off touching db/migrations is refused" 1 "d['refused']==['db/migrations/0002_col.sql'] and d['reviewedUnits']==[]"
+run t1 single-hop
+expect "(1b) under scope single-hop the same one-off passes: the release reviews it and staging deploys it first" 0 "d['refused']==[]"
 
 repo t2; unit epic "Merge pull request #7 from acme/jane/26-10-01/epic-checkout" db/migrations/0002_col.sql infra/queue.tf
 stub 7 train MERGED "$(git rev-parse HEAD)"; run t2

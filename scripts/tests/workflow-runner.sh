@@ -391,7 +391,7 @@ def section_catalog():
     hotfix = json.load(open(os.path.join(ROOT, "workflows", "hotfix.json"), encoding="utf-8"))
     hotfix_contracts = [step["contract"] for phase in hotfix["phases"] for step in phase["steps"]]
     release_contracts = set()
-    for name in ("release", "release-cut-to-deploy", "release-merge-and-deploy", "release-docs", "release-notes", "release-post-deploy"):
+    for name in ("release", "release-cut-to-deploy", "release-merge-and-deploy", "release-single-hop", "release-docs", "release-notes", "release-post-deploy"):
         shipped = json.load(open(os.path.join(ROOT, "workflows", name + ".json"), encoding="utf-8"))
         release_contracts |= set(step["contract"] for phase in shipped["phases"] for step in phase["steps"])
     # approval@1 and checkpoint@1: a gate and a step a person does by hand, which no shipped workflow holds
@@ -401,12 +401,12 @@ def section_catalog():
           set(REAL_CATALOG["contracts"]) == expected, sorted(set(REAL_CATALOG["contracts"]) ^ expected))
     skill = lambda n: REAL_CATALOG["contracts"][n]["builtinSkill"]
     release_only = sorted(release_contracts - set(hotfix_contracts))
-    check("the Release contracts: 57, every one served by release-steps or an existing seam step",
-          len(release_only) == 57 and all(skill(n) in ("release-steps", "classify-release", "pre-ship", "pre-merge-check", "post-deploy") for n in release_only), release_only)
+    check("the Release contracts: 58, every one served by release-steps or an existing seam step",
+          len(release_only) == 58 and all(skill(n) in ("release-steps", "classify-release", "pre-ship", "pre-merge-check", "post-deploy") for n in release_only), release_only)
     satisfied = {name: entry["satisfiedBy"] for name, entry in REAL_CATALOG["contracts"].items() if "satisfiedBy" in entry}
-    check("the satisfiers shipped: the Hotfix and Rebalance ones, the production merge and a found merged release for the hotfix merge, and the final-gate recheck for the go-ahead",
+    check("the satisfiers shipped: the Hotfix and Rebalance ones, the production merge, a found merged release and a promotion for the hotfix merge, and the final-gate recheck for the go-ahead",
           satisfied == {"branch@1": ["hotfix-branch@1"], "build@1": ["hotfix-fix@1"], "plan-wire@1": ["rebalance-rewire@1"],
-                        "hotfix-merge@1": ["production-merge@1", "merged-release@1"], "owner-go-ahead@1": ["owner-go-ahead-recheck@1"]}, satisfied)
+                        "hotfix-merge@1": ["production-merge@1", "merged-release@1", "promote@1"], "owner-go-ahead@1": ["owner-go-ahead-recheck@1"]}, satisfied)
     standin = module.check_catalog(stand_in_catalog())
     check("the fixture catalog, where stand-in@1 satisfies build@1, is sound", standin == [], standin)
 

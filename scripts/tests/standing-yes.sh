@@ -71,13 +71,15 @@ TOWER=$'Tower: clear\nOn final: #42 release/26-01-15 (draft)\nWaiting: #43 relea
 base() {
   fresh
   PR=42 HEAD_ARG="$RELEASE" CLASS="RELEASE CLASS: LIGHT" CHECKS=green UNRESOLVED=0
-  PRESHIP="PRE-SHIP: PASS (2 ran, 0 waived)" PREMERGE="PRE-MERGE: CLEAR" PREV=0 DEV=not-applicable TOWER_ARG="$TOWER" NO_DEV="" REVIEWED=""
+  PRESHIP="PRE-SHIP: PASS (2 ran, 0 waived)" PREMERGE="PRE-MERGE: CLEAR" PREV=0 DEV=not-applicable TOWER_ARG="$TOWER" NO_DEV="" REVIEWED="" RELCOMMIT="" SHAPE=""
 }
 run() {
   local dev=(--dev-deploy "$DEV"); [ -n "$NO_DEV" ] && dev=()
   local reviewed=(); [ -n "${REVIEWED:-}" ] && reviewed=(--reviewed-head "$REVIEWED")
+  local promoted=(); [ -n "${RELCOMMIT:-}" ] && promoted=(--release-commit "$RELCOMMIT")
+  [ -n "${SHAPE:-}" ] && promoted+=(--shape "$SHAPE")
   (cd "$WORK/repo" && python3 "$HELPER" --pr "$PR" --head "$HEAD_ARG" --class "$CLASS" \
-    --checks "$CHECKS" --unresolved "$UNRESOLVED" --pre-ship "$PRESHIP" --pre-merge "$PREMERGE" --previous-release "$PREV" ${dev[@]+"${dev[@]}"} --tower "$TOWER_ARG" ${reviewed[@]+"${reviewed[@]}"} 2>&1)
+    --checks "$CHECKS" --unresolved "$UNRESOLVED" --pre-ship "$PRESHIP" --pre-merge "$PREMERGE" --previous-release "$PREV" ${dev[@]+"${dev[@]}"} --tower "$TOWER_ARG" ${reviewed[@]+"${reviewed[@]}"} ${promoted[@]+"${promoted[@]}"} 2>&1)
 }
 expect() { # label, expected exit, regex
   local out code; out="$(run)"; code=$?
@@ -286,5 +288,51 @@ fbase; expect "(F5d) a non-boolean full standingYes is off → ASK" 0 '^ASK the 
 fullgraph "$(printf '{"release": {"classifySkill": "c", "clearance": {"provider": "github"}, "lightRelease": {"standingYes": true}, "fullRelease": {"standingYes": true, "ownerDecision": "2026-11-07", "migrationGlobs": ["db/migrations/sql/*.sql"], "approvedMigrations": []}}}')"
 fbase; CLASS="RELEASE CLASS: LIGHT"; expect "(F6) both yeses on, both routes ask → the full reason first, then the light one" 0 '^ASK the migration .* has no owner approval .*\(light route: the head.s tree .* differs from the reviewed train tree'
 base; expect "(F6b) both on: a light release identical to its train → MERGE by the light route" 0 '^COMMENT Merged on the standing yes for light releases'
+
+# Scope single-hop: the release pull request is the train's, MERGED into the release source before
+# the go-ahead, and the answer is PROMOTE <release commit>, never MERGE.
+SH_LIGHT='{"release": {"classifySkill": "classify", "clearance": {"provider": "github", "scope": "single-hop"}, "lightRelease": {"standingYes": true}}}'
+hop_pr() { # state base head merge
+  printf '{"state": "%s", "title": "Release 26-01-15: two fixes", "baseRefName": "%s", "baseRefOid": "", "headRefOid": "%s", "isDraft": false, "mergeCommit": {"oid": "%s"}}' "$@" > "$WORK/prs/42.json"
+}
+SH_TOWER='Clearance: held by t on m since 2026-01-15T17:00:00Z, phase dev-deploy, heartbeat 1 min ago — release-train-snapshot #42'
+hbase() { base; hop_pr MERGED develop "$TRAIN" "$MERGE"; HEAD_ARG="$TRAIN" RELCOMMIT="$MERGE" TOWER_ARG="$SH_TOWER" DEV=not-applicable REVIEWED="$TRAIN"; }
+cfg "$SH_LIGHT"
+hbase; expect "(S1) single-hop: every condition holds → PROMOTE naming the release commit" 0 "^PROMOTE $MERGE\$"
+hbase; expect "(S1b) ...with the promotion comment" 0 '^COMMENT Promoted on the standing yes for light releases'
+hbase; RELCOMMIT="$FIXED"; expect "(S1c) a release commit carrying other work after the merge → ASK" 0 '^ASK [0-9a-f]{12}, between the merge of pull request #42 and the release commit, is not a sync of production'
+hbase; g branch -q -f master "$(g rev-list --max-parents=0 HEAD)"; g checkout -q master; echo h > "$WORK/repo/h"; g add h; g commit -q -m "a hotfix"
+g update-ref refs/remotes/origin/master master; g checkout -q -b synced "$MERGE"; g merge -q --no-ff -m "Sync production" master; SYNC="$(g rev-parse HEAD)"; g checkout -q develop
+RELCOMMIT="$SYNC"; expect "(S1d) a release commit after the merge that only syncs production (a hotfix's) → PROMOTE it" 0 "^PROMOTE $SYNC\$"
+g checkout -q -b viapr "$MERGE"; g merge -q --no-ff -m "Merge pull request: sync production" synced; VIAPR="$(g rev-parse HEAD)"
+g checkout -q -b extra "$MERGE"; echo x > "$WORK/repo/x"; g add x; g commit -q -m "unreviewed"; g merge -q --no-ff -m "Sync production" master
+g checkout -q viapr; g reset -q --hard "$MERGE"; g merge -q --no-ff -m "Merge pull request: sync production" extra; VIAEXTRA="$(g rev-parse HEAD)"; g checkout -q develop
+RELCOMMIT="$VIAPR"; expect "(S1f) ...or the sync pull request's merge of production → PROMOTE it" 0 "^PROMOTE $VIAPR\$"
+RELCOMMIT="$VIAEXTRA"; expect "(S1g) a sync pull request that carries other work too → ASK" 0 '^ASK [0-9a-f]{12}, between the merge'
+g branch -q -D viapr extra
+g update-ref -d refs/remotes/origin/master
+hbase; RELCOMMIT="$SYNC"; expect "(S1e) ...but production cannot be read → ASK" 0 '^ASK [0-9a-f]{12}, between the merge'
+g branch -q -D synced master
+hbase; hop_pr OPEN develop "$TRAIN" ""; expect "(S2) the release pull request has not merged → ASK" 0 '^ASK pull request #42 has not merged into develop'
+hbase; HEAD_ARG="$RELEASE"; expect "(S3) a head other than the one it merged at → ASK" 0 '^ASK pull request #42 merged at'
+hbase; RELCOMMIT="$STRAY"; expect "(S4) a release commit that does not hold the merge → ASK" 0 '^ASK the release commit [0-9a-f]{12} does not hold the merge'
+hbase; RELCOMMIT=""; expect "(S5) no release commit → ASK" 0 '^ASK no --release-commit as a full commit id'
+hbase; TOWER_ARG="$TOWER"; expect "(S6) the tower not held for this pull request → ASK" 0 '^ASK the tower is not held for pull request #42'
+hbase; hop_pr MERGED master "$TRAIN" "$MERGE"; expect "(S7) merged into production, not the release source → ASK" 0 '^ASK pull request #42 has not merged into develop'
+hbase; SHAPE=MERGED PRESHIP="PRE-SHIP: NOT APPLICABLE"; expect "(S8) an adopted release already merged (shape MERGED), its pre-ship checks not applicable in this run → PROMOTE" 0 "^PROMOTE $MERGE\$"
+hbase; PRESHIP="PRE-SHIP: NOT APPLICABLE"; expect "(S8b) pre-ship not applicable without shape MERGED → ASK" 0 '^ASK the pre-ship checks did not all pass unwaived \(PRE-SHIP: NOT APPLICABLE\)'
+# The source required an up-to-date head, so a same-tree merge of the source stood in for the
+# reviewed head and merged in its place.
+STANDIN="$(g commit-tree "$TRAIN^{tree}" -p "$TRAIN" -p "$(g rev-parse develop~3)" -m "Merge develop into the snapshot")"
+STANDMERGE="$(g commit-tree "$TRAIN^{tree}" -p "$(g rev-parse develop~3)" -p "$STANDIN" -m "Merge the train")"
+DRIFT="$(g commit-tree "$FIXED^{tree}" -p "$TRAIN" -m "a change after review")"
+DRIFTMERGE="$(g commit-tree "$FIXED^{tree}" -p "$(g rev-parse develop~3)" -p "$DRIFT" -m "Merge the train")"
+hbase; hop_pr MERGED develop "$STANDIN" "$STANDMERGE"; HEAD_ARG="$STANDIN" RELCOMMIT="$STANDMERGE"
+expect "(S9) the same-tree merge of the source merged in place of the reviewed head → PROMOTE" 0 "^PROMOTE $STANDMERGE\$"
+hbase; hop_pr MERGED develop "$DRIFT" "$DRIFTMERGE"; HEAD_ARG="$DRIFT" RELCOMMIT="$DRIFTMERGE"
+expect "(S9b) a head after the reviewed one with other files → ASK" 0 '^ASK the head [0-9a-f]{12} is not the reviewed head [0-9a-f]{12} \(or its same-tree re-trigger\)'
+hbase; REVIEWED=""; expect "(S9c) no reviewed head → ASK" 0 '^ASK no --reviewed-head as a full commit id: the single-hop light route needs'
+cfg '{"release": {"classifySkill": "classify", "clearance": {"provider": "github"}, "lightRelease": {"standingYes": true}}}'
+base; SHAPE=MERGED PRESHIP="PRE-SHIP: NOT APPLICABLE"; expect "(S8c) shape MERGED outside scope single-hop never stands in for the pre-ship checks → ASK" 0 '^ASK the pre-ship checks did not all pass unwaived'
 
 exit "$FAIL"

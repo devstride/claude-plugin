@@ -11,7 +11,8 @@ Usage:
   train_exclusions.py --config <ds-config.json> --source-before <sha> --head <ref>
                       [--train <branch>] [--repo <dir>]
 
-  --config         the repository's `.claude/ds-config.json`. Read: `release.releaseBranchFixExclusions`,
+  --config         the repository's `.claude/ds-config.json`. Read: `release.releaseBranchFixExclusions`
+                   (none under `release.clearance.scope` single-hop),
                    `release.releaseSource` (default `develop` only when the key is missing), `releaseTrain.branch` (the old name `supportTrain.branch`
                    when only that is present), `epicIntegrationBranches.pattern`, the optional
                    `planIntegrationBranches.pattern` and the optional
@@ -270,7 +271,7 @@ def merge_only_changes(repo, c, parents):
 
 def analyse(repo, config, source_before, head, train, start_on="source"):
     release = config.get("release") if isinstance(config.get("release"), dict) else {}
-    exclusions = release.get("releaseBranchFixExclusions") or []
+    exclusions = routing.fix_exclusions(release)  # none under scope single-hop
     source = release["releaseSource"] if "releaseSource" in release else "develop"
     epic_pattern = (config.get("epicIntegrationBranches") or {}).get("pattern")
     if not isinstance(exclusions, list) or not all(isinstance(x, str) for x in exclusions):

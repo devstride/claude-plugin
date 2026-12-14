@@ -16,9 +16,9 @@ fresh() {
 run() { OUT="$(bash "$S" "$@" 2>&1)"; RC=$?; }
 call() { python3 -c 'import json,sys; c=[json.loads(l) for l in open(sys.argv[1])]; print("\n".join(c[-1]))' "$FAKE_GH_STATE/calls.log"; }
 
-# Every case runs under BOTH gated scopes (cut-to-deploy and merge-and-deploy): the verdicts must be
+# Every case runs under each gated scope (cut-to-deploy, merge-and-deploy, single-hop): the verdicts must be
 # identical. The default scope (release) stays NOT GATED / SKIPPED in each pass.
-for GATED in cut-to-deploy merge-and-deploy; do
+for GATED in cut-to-deploy merge-and-deploy single-hop; do
 echo "  -- scope $GATED"
 fresh "$GATED"; run "$A" pending "release/26-11-04 by m5 / wt2-9f: post-deploy check running"
 C="$(call)"

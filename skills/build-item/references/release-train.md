@@ -30,7 +30,8 @@ with the train as the pull request's base.
   `routing.py`'s reason gives them, for the owner to run. Several other `train/*` branches → ask
   which one is live. An epic's release to the train resolves it the same way.
 - **One-offs touching deploy configuration or migrations never ride the train; a reviewed release unit may.** A one-off whose change touches a
-  path matching an entry of `release.releaseBranchFixExclusions` (absent → nothing is excluded;
+  path matching an entry of `release.releaseBranchFixExclusions` (absent, or `release.clearance.scope`
+  `single-hop`, where the train's merge deploys the staging stage before production → nothing is excluded;
   matching per `${CLAUDE_PLUGIN_ROOT}/skills/release/references/branch-patterns.md`) ships to
   `baseBranch` by the full pull-request ritual instead, announced with the matching paths. Decide it
   at step 0 from the validated spec, and check it again on the real diff (`git diff --name-only

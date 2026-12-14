@@ -8,8 +8,9 @@ the resume does is `${CLAUDE_PLUGIN_ROOT}/skills/release/references/release-pr.m
 cited, not copied.
 
 1. **Config wins.** Load `.claude/ds-config.json`: `preShipChecks`, `release.productionReview`.
-2. **Shape** (`${CLAUDE_PLUGIN_ROOT}/skills/release-steps/references/resume-rules.md`): `MERGED`
-   → `NO HOLD`.
+2. **Shape** (`${CLAUDE_PLUGIN_ROOT}/skills/release-steps/references/resume-rules.md`): `MERGED`,
+   or a single-hop run the catch-up sent back once its pull request merged ("A run the catch-up
+   sent back") → `NO HOLD`.
 3. **Was a hold declared?** Yes when `pre-ship release select` prints `PRE-SHIP SELECTED` (the
    review declared one whenever it does), and yes on the identical-tree path of
    `${CLAUDE_PLUGIN_ROOT}/skills/release/references/review-once.md`, which leaves the ready flip

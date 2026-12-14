@@ -1076,7 +1076,7 @@
       "requires": ["review@1", "local-checks@1", "risk-check@1"],
       "claimPhase": null,
       "shipIntentStage": null,
-      "satisfiedBy": ["production-merge@1", "merged-release@1"]
+      "satisfiedBy": ["production-merge@1", "merged-release@1", "promote@1"]
     },
     "deploy-approval@1": {
       "summary": "Approve the production deploy of one merge, only on the person's yes for that merge.",
@@ -2792,7 +2792,8 @@
       "result": {
         "required": ["state"],
         "types": {
-          "state": "string"
+          "state": "string",
+          "head": "string"
         }
       },
       "proof": {
@@ -3217,7 +3218,8 @@
       "result": {
         "required": ["state"],
         "types": {
-          "state": "string"
+          "state": "string",
+          "releaseCommit": "string"
         }
       },
       "proof": {
@@ -3480,7 +3482,8 @@
         "values": [
           { "value": "NONE", "detail": "none", "class": "continue" },
           { "value": "MERGED", "detail": "required", "class": "rewind:release-review@1", "detailName": "pr" },
-          { "value": "SAME TREE", "detail": "required", "class": "continue", "detailName": "sha" }
+          { "value": "SAME TREE", "detail": "required", "class": "continue", "detailName": "sha" },
+          { "value": "NOT SYNCED", "detail": "required", "class": "stop", "detailName": "reason" }
         ]
       },
       "result": {
@@ -3821,6 +3824,42 @@
       "requiresAfter": { "owner-go-ahead@1": ["tower-claim@1"] },
       "claimPhase": "Merge to production",
       "shipIntentStage": null
+    },
+    "promote@1": {
+      "summary": "Merge the release commit the staging deploy serves into production through the promotion workflow's own pull request, never a push; the result is production's merge commit and that pull request.",
+      "builtinSkill": "release-steps",
+      "payload": {
+        "scope": "context.scope?",
+        "startedBy": "context.startedBy?",
+        "shape": "result:release-shape@1?",
+        "tower": "result:tower-claim@1?",
+        "releaseReview": "result:release-review@1",
+        "preShipRelease": "result:pre-ship-release@1",
+        "ownerGoAhead": "result:owner-go-ahead@1",
+        "devDeploy": "result:dev-deploy-wait@1?"
+      },
+      "argument": null,
+      "verdict": {
+        "label": "PROMOTION",
+        "values": [
+          { "value": "PROMOTED", "detail": "required", "class": "continue", "detailName": "commit" },
+          { "value": "RUNNING", "detail": "required", "class": "redo:self", "detailName": "run" },
+          { "value": "HOTFIX LANDED", "detail": "required", "class": "rewind:hotfix-catch-up@1", "detailName": "commit" },
+          { "value": "REFUSED", "detail": "required", "class": "stop", "detailName": "reason" },
+          { "value": "UNKNOWN", "detail": "required", "class": "stop", "detailName": "reason" }
+        ]
+      },
+      "result": {
+        "required": ["sha", "pullRequest"],
+        "types": { "sha": "string", "pullRequest": "number|null" }
+      },
+      "proof": { "binding": "none" },
+      "requires": ["release-review@1", "pre-ship-release@1", "owner-go-ahead@1"],
+      "requiresAfter": { "owner-go-ahead@1": ["tower-claim@1"] },
+      "maxAutoRedo": 6,
+      "claimPhase": "Promote to production",
+      "shipIntentStage": null,
+      "since": "7.18.0"
     },
     "post-deploy-pending@1": {
       "summary": "Post the pending post-deploy status on the merge commit.",

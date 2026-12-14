@@ -278,7 +278,8 @@ K6. Infra-touching fixes never land on a release branch: a commit staging any pa
     <head> --pr <n> --base <train>` passes, whatever it changes; any other head changing such a
     path (new or old name, every page of its file list) never merges. No proof is a REFUSE naming
     the `post` command (the pull request is open), an unreadable proof an ERROR, and there
-    review's `NOT POSTED` is a stop, not degradation.
+    review's `NOT POSTED` is a stop, not degradation. Scope `single-hop`: no release branch, and
+    the list keeps nothing off the train (staging deploys such paths first).
 K7. One matching rule for `protectedBranches`, `releaseBranchPattern` and
     `releaseBranchFixExclusions`, anchored at both ends: `*` within one path segment, `**` across
     segments, `<YY-MM-DD>` two-digit date parts, trailing `[-n]` an optional `-<digits>`. A shell
@@ -301,7 +302,8 @@ K8. With `release.clearance` set, `release` CLAIMS clearance before the train or
     ADOPTED with the owner's yes, never taken silently; an unreadable record is cleared only by
     `release --force`; a hotfix NEVER claims and is never held; hotfix landings
     are DERIVED from GitHub, not recorded. The `release-tower` check is the floor, the commands
-    the speed bump. Opt-in `release.clearance.scope` `"cut-to-deploy"` claims just before the cut
+    the speed bump. Scope `single-hop` hands back once the promotion's deploy is confirmed, with
+    the post-deploy check owed: there is no sync and no branch to delete. Opt-in `release.clearance.scope` `"cut-to-deploy"` claims just before the cut
     and hands back once the deploy is confirmed; the documentation then the post-deploy check are the first owed items,
     posted as the `release/post-deploy` commit status, and the NEXT release's merge (never its
     cut, review or a hotfix) waits for that status to read success. A failure the owner accepts
@@ -440,6 +442,7 @@ M18. The production merge waits for the owner's in-the-moment yes unless `standi
      MERGE from the config at the release head: light (a LIGHT tree equal to its reviewed train) or
      full (the owner's written, dated yes; the exact reviewed head; every gate green; every
      migration it adds or changes approved by content, its blob id, on the owner's own words).
+     Scope `single-hop`: the yes is for the promotion, and the answer is `PROMOTE <release commit>`.
 M19. Every merge runs `skills/pr/scripts/merge-gate.py <n> <head>` and then exactly its `MERGE`
      line; `REFUSE` or `ERROR` stops. It merges only an open, non-draft pull request at the
      expected head, pinned with `--match-head-commit`, with every required check (rulesets,
@@ -458,7 +461,8 @@ M19. Every merge runs `skills/pr/scripts/merge-gate.py <n> <head>` and then exac
      is one (name, app, workflow) or one commit status; a same-name check elsewhere must pass too,
      and a rule's app restriction is kept. The printed command names `--repo`. No skill
      text carries its own `--admin` (`scripts/tests/merge-gate.sh` greps for one). A pull request
-     into the release train headed by a release unit also needs its review proof (K6).
+     into the release train headed by a release unit also needs its review proof (K6). Scope
+     `single-hop`: the production merge is the promotion workflow's, never this gate's.
 M20. The release backstop (`release.backstop`) never delays or caps a release: `backstop.py due`
      starts one only when the landing on the train with the smallest committer time waited over
      `maxWaitMinutes`, no release is in progress (no open release pull request by `gh`, always;

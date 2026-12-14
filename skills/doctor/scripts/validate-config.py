@@ -160,6 +160,16 @@ def auto_start_checks(v, config):
     clearance = release.get("clearance")
     if isinstance(clearance, dict) and clearance.get("scope") == "merge-and-deploy" and not release.get("releaseBranchPattern"):
         v.add("ERROR", "release.clearance.scope", "merge-and-deploy needs `release.releaseBranchPattern`: production is brought into the release branch when the release ahead merged, and without a pattern there is no release branch")
+    if isinstance(clearance, dict) and clearance.get("scope") == "single-hop":
+        train = next((config[k] for k in ("releaseTrain", "supportTrain") if isinstance(config.get(k), dict)), {})
+        if not train.get("branch") or release.get("mergeTrainBeforeCut") is not True:
+            v.add("ERROR", "release.clearance.scope", "single-hop needs `releaseTrain.branch` and `release.mergeTrainBeforeCut: true`: the release pull request is the train's")
+        if not isinstance(release.get("promotion"), dict):
+            v.add("ERROR", "release.clearance.scope", "single-hop needs a `release.promotion` block: production moves to the release commit only through the promotion workflow")
+        if not release.get("devDeployVerification"):
+            v.add("ERROR", "release.clearance.scope", "single-hop needs `release.devDeployVerification`: production is promoted only to the commit the staging stage is seen serving")
+        if not release.get("syncWorkflow"):
+            v.add("ERROR", "release.clearance.scope", "single-hop needs `release.syncWorkflow`: nothing else brings production's promotion merges and hotfixes back into the release source")
     light = release.get("lightRelease")
     if isinstance(light, dict) and light.get("standingYes") is True and not release.get("classifySkill"):
         v.add("WARN", "release.lightRelease.standingYes", "has no effect without `release.classifySkill`: no release is ever classified LIGHT")

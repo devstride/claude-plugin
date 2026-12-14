@@ -184,20 +184,22 @@
  ],
  "scripts": {
   "skills/release/scripts/auto-start.py": "9a83be791406c48bc3d3446f73ab7141c837cc0536f2190f32c02608d6af2ecb",
-  "skills/release/scripts/backstop.py": "2afc00c6c530d163d486930e83e8d7488d83adba241544aafda4e8b6a4310f87",
+  "skills/release/scripts/backstop.py": "ff498e316176b4ecaf81bab11213b47dcc2829885cf9b8786135e3cb51aa5066",
   "skills/release/scripts/clearance-devstride.sh": "3241f033fff4c9673c7ca6b50d45f57c81859e356ac4134db82f4fc6683dc940",
   "skills/release/scripts/clearance-github.sh": "4071b388ebc9cdd479e0f518a0207595e2bbdab9a5fb399e47098d440870571d",
-  "skills/release/scripts/clearance_core.py": "db2dcb5e3ae729672b3de544429aa177becb2588b16bb1dfa66d65fb081638bd",
+  "skills/release/scripts/clearance_core.py": "5fe5a47020b487bc09b8280fdc368c58efaa083fd63e4a39cd1de9e7b1fd43f6",
   "skills/release/scripts/estimate.py": "482bfe218d6308983c82a597a2fce66ac887b2a88070e59bd1f78c06755875ae",
   "skills/release/scripts/migration-approval.py": "5caac60961bbec4c52d911937b81e3573c8b0a54e56dd5f4f10cd50c86a0f9a5",
   "skills/release/scripts/post-deploy-status.sh": "96b5099e1a85e9f438002e44ff003ff1ecac2493a3be721e26ab306bf8d73eaa",
-  "skills/release/scripts/post_deploy_gate.py": "0995301434097b06d17818f048f93c4c06d6523f31c9554676f71eb76c5e6fb5",
+  "skills/release/scripts/post_deploy_gate.py": "d68a2c8c563419c01ae932048f4a7d2e8e473abf20e54df4417c0edb2925dcf1",
   "skills/release/scripts/previous-release-gate.sh": "e3f7fc6c942c2cb8838d26143ad87a052781defdbdcd18608066a03b2b8b91a3",
+  "skills/release/scripts/promote.py": "89297f712a20b2195e5a6c15b14836a35cb263a1f2ffacdbdf9d2fbb5c151f15",
+  "skills/release/scripts/promote.sh": "12604a3d0e7fbf6b88aca359447fa9baa7f09fcc8787fee634d6699226c17b75",
   "skills/release/scripts/release_checks.py": "8d3399265e681f6ad074e38717f0832e3b265477fe90d502a994075bfc91f40f",
   "skills/release/scripts/ship-plan.py": "bb3f909cafe6059752da52024cbe5a94edad797f8e0fe87d39432a7340f6f083",
-  "skills/release/scripts/standing-yes.py": "a9d25ba66f58892ba62c245d45d3b1b2b82858d4593224b61c755997b98dc968",
+  "skills/release/scripts/standing-yes.py": "566e3b4b8894e1c11bf8104987d744286a84f81b0bf6fe61e445247efb4aab00",
   "skills/release/scripts/tower-queue.py": "124b14d1bb3030a2f688a50af73ff69dd9127509d4110a46da99ad90ac643df8",
-  "skills/release/scripts/train_exclusions.py": "3f38fcb848d24f1fa4802be5f75e314ec01f4b4830a1cca4ae93f68d027126e8",
+  "skills/release/scripts/train_exclusions.py": "3239e848d7481813c46ba03afa659a0945b5f00350c68c3ae2d9f3af23b4e89e",
   "skills/release/scripts/train_receipts.py": "5af3a2559904b265ef2bf7bee1ec650ff8c049df253c97b4b9e938594d7cf387"
  }
 }

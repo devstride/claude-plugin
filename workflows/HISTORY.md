@@ -17,7 +17,9 @@ version marked *shipped unused* was published as data before any released plugin
 - [Release (clearance for merge and deploy) (`release-merge-and-deploy`)](#release-clearance-for-merge-and-deploy-release-merge-and-deploy): version 4
 - [Release: release notes only (`release-notes`)](#release-release-notes-only-release-notes): version 2
 - [Release: post-deploy only (`release-post-deploy`)](#release-post-deploy-only-release-post-deploy): version 2
-- [Step contracts](#step-contracts): 105 contracts
+- [Release (one pull request, then promotion) (`release-single-hop`)](#release-one-pull-request-then-promotion-release-single-hop): version 1
+- [Step contracts](#step-contracts): 106 contracts
+  - [7.18.0, 2026-12-13](#7180-2026-12-13)
   - [7.13.0, 2026-12-11](#7130-2026-12-11)
   - [7.0.0, 2026-12-07](#700-2026-12-07)
   - [6.12.0, 2026-12-07](#6120-2026-12-07)
@@ -134,11 +136,29 @@ Current version **2**, minimum plugin version **4.8.0**, 4 row(s) recorded.
 | 1 | 4.10.0 | 2026-11-23 | contract changed: `post-deploy-check` (post-deploy-check@1 → post-deploy-check-owed@1) | Every step of a release can be run, watched and re-run one at a time (shipped, not switched on yet). *Shipped unused: no released plugin could run it.* |
 | 1 | 4.8.0 | 2026-11-22 | first version: 4 steps | A partial release entry that runs only the post-deploy health check. *Shipped unused: no released plugin could run it.* |
 
+## Release (one pull request, then promotion) (`release-single-hop`)
+
+Current version **1**, minimum plugin version **7.2.0**, 1 row(s) recorded.
+
+| Version | Plugin release | Date | Steps changed | Note |
+| --- | --- | --- | --- | --- |
+| 1 | 7.18.0 | 2026-12-13 | first version: 43 steps | Version 1, first shipped in 7.18.0. |
+
 ## Step contracts
 
 Each contract is `name@major`. A major version only grows by additions; a *revision* is a
 later published content of the same major, and a *slip* is one that changed more than that
 without a new major.
+
+### 7.18.0, 2026-12-13
+
+| Contract | Note |
+| --- | --- |
+| `dev-deploy-wait@1` (revision) | Revised in 7.18.0. |
+| `hotfix-catch-up@1` (revision) | Revised in 7.18.0. |
+| `hotfix-merge@1` (revision) | Revised in 7.18.0. |
+| `promote@1` | A release can be one pull request. |
+| `train-merge@1` (revision) | Revised in 7.18.0. |
 
 ### 7.13.0, 2026-12-11
 

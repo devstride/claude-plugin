@@ -52,9 +52,10 @@ concurrent checks dedupe; once that landing ships, the key moves to the next old
 START or SHADOW only when ALL hold: the mode is live or shadow, a `claims` block is configured, the
 train holds work beyond the source (auto-start.py's `train_state`, one rule, reused), the oldest
 landing waited MORE than `maxWaitMinutes` (default 120), no release is in progress, and no release
-hold holds the release delta. Under `release.clearance.scope` `cut-to-deploy` or `merge-and-deploy`
-nothing below is read: a release there holds the tower only from its cut (or only for its merge and
-deploy) and hands the train claim on at the cut (or once its pull request is open), so an open
+hold holds the release delta. Under `release.clearance.scope` `cut-to-deploy`, `merge-and-deploy` or
+`single-hop` nothing below is read: a release there holds the tower only from its cut (or only for its
+merge and deploy) and hands the train claim on at the cut (or once its pull request is open, or, under
+single-hop, once its pull request has merged into the release source), so an open
 release pull request or a held tower is a release that has already left this waiting work behind, and the train claim the caller takes next alone decides. Otherwise a
 release is in progress when `gh pr list --repo HOST/OWNER/REPO`
 (all three read from the raw origin URL: an enterprise origin is listed on its own host, and an
@@ -96,7 +97,7 @@ DEFAULT_WAIT, MIN_WAIT, MAX_WAIT = 120, 15, 1440   # a claim lives at most a day
 PR_LIMIT = 200   # a list this long is truncated, never trusted
 ITEM = re.compile(r"(?<![0-9A-Za-z])I\d{2,}(?![0-9A-Za-z])")
 UTC = datetime.timezone.utc
-GATED_SCOPES = ("cut-to-deploy", "merge-and-deploy")   # release.clearance.scope values that hand the train claim on before the merge
+GATED_SCOPES = ("cut-to-deploy", "merge-and-deploy", "single-hop")   # release.clearance.scope values that hand the train claim on before the merge
 EXIT = {"START": 0, "SHADOW": 10, "SKIP": 11, "OFF": 12, "HOLDS": 13, "ERROR": 1}
 
 

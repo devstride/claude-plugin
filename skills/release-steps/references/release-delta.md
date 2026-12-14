@@ -41,6 +41,8 @@ read").
 7. Answer `ITEMS <n> at <sourceHead>`: the work items the delta carries (the merged pull requests
    when no merge names one, said so), then the full SHA. The runner keeps that line.
 
+**Scope `single-hop`:** the delta is the train snapshot against the production branch (`${CLAUDE_PLUGIN_ROOT}/skills/release/references/single-hop.md`); there is no cut point beyond it.
+
 ## Verdict
 
 `RELEASE DELTA: ITEMS <count> | NOTHING TO RELEASE | HELD <reason>`

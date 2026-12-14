@@ -8,8 +8,8 @@ load: contract
 release is open", cited, not copied.
 
 1. **Config wins.** Load `.claude/ds-config.json`: `release.productionBranch`,
-   `release.releaseBranchPattern`, `release.clearance`. No release branch pattern → `NONE`: there
-   is no release branch to bring production into.
+   `release.releaseBranchPattern`, `release.clearance`. Scope `single-hop` → step 7 instead. No
+   release branch pattern → `NONE`: there is no release branch to bring production into.
 2. **Which release, and its shape**
    (`${CLAUDE_PLUGIN_ROOT}/skills/release-steps/references/resume-rules.md`): the payload's `shape`
    pull request and branch when `ADOPTED`; when `NEW`, this run's own open release pull request
@@ -36,10 +36,21 @@ release is open", cited, not copied.
    the counters and the same pre-ship hold declaration, never a fresh cycle 1; then the pre-ship
    checks, the discharge and this step once more, which finds production already in (`NONE`).
    Any owner yes already given is void, and the go-ahead asks again.
+7. **Scope `single-hop`** (`${CLAUDE_PLUGIN_ROOT}/skills/release/references/single-hop.md` "A hotfix during a release"): `git fetch origin
+   <productionBranch> <releaseSource>`, then `"${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/promote.sh"
+   production <release commit>` (the last `dev-deploy-wait` result's `releaseCommit`): `CLEAR` or
+   `HOLDS` (production holds nothing it lacks; earlier promotions' merges change no file) → `NONE`;
+   `UNKNOWN` → no verdict line, naming it. `AHEAD` → wait for the hotfix's sync of
+   production into the release source, checking every 60 seconds and heartbeating the tower, at
+   most 45 minutes: once the same command on the source's tip (`git rev-parse
+   origin/<releaseSource>`, fetched each time) answers `CLEAR` → `MERGED <pr>`, naming
+   the hotfix pull request; the runner sends the run back to the review, the staging deploy of the
+   new release commit and the go-ahead. No sync in that time → `NOT SYNCED <reason>`: a stop for a
+   person. Never merge production into anything here.
 
 ## Verdict
 
-`HOTFIX CATCH-UP: NONE | MERGED <pr> | SAME TREE <sha>`
+`HOTFIX CATCH-UP: NONE | MERGED <pr> | SAME TREE <sha> | NOT SYNCED <reason>`
 
 ## Result
 

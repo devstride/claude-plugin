@@ -102,8 +102,8 @@ commands, answers and step agents). The loop has four duties the runner cannot d
 1. **Choose the definition.** A partial word picks its partial definition. Otherwise
    `release.clearance.scope`, read in either provider shape (`provider` or `commands`): absent, a
    null or absent `release.clearance`, or `"release"` → `workflows/release.json`;
-   `"cut-to-deploy"` → `workflows/release-cut-to-deploy.json`; `"merge-and-deploy"` →
-   `workflows/release-merge-and-deploy.json`; any other value: stop on it as a config error.
+   `"cut-to-deploy"`, `"merge-and-deploy"` or `"single-hop"` → `workflows/release-<scope>.json`;
+   any other value: stop on it as a config error.
 2. **The context**, which the steps read from their payloads: `item` null, `productionBranch` and
    `releaseSource` (config, else `master` and `develop`), `scope` (the value above, else
    `release`), `startedBy` (`auto` or `person`), `releaseNotes` (`false`, `true` or `draft`),
@@ -136,7 +136,7 @@ before, so a run on the runner and one followed by hand can adopt each other.
 
 **D. The next release, and the owed ones.** When `train-level-final` records `autoStart` `START`
 (a step agent quotes its result) and the run has reached the point its definition names —
-`merge-and-deploy`: after `write-release-notes`, its owed steps first; `release`: after
+`merge-and-deploy` and `single-hop`: after `write-release-notes`, its owed steps first; `release`: after
 `tower-hand-back`; `cut-to-deploy`: after `post-deploy-status`, each a later agent's `stop
 after` — keep
 the train claim, note the earlier `runId`, and start a NEW run (`beside` `true`, `started-by: auto`,

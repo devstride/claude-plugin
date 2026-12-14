@@ -30,13 +30,17 @@ exclusion check" and "Release holds"; all cited, not copied.
 6. **Answer** `MERGED`, with the pull request and the merge commit. One-offs that landed on the
    live train after the snapshot ship in the next release.
 
+**Scope `single-hop`:** the train's pull request is the release, and it merges only once `tower-claim` holds the clearance, at the review's `reviewedHead` (`${CLAUDE_PLUGIN_ROOT}/skills/release/references/single-hop.md` "The release pull request"); its merge commit is the release commit. Before step 5, `git fetch origin +refs/heads/<releaseSource>:refs/remotes/origin/<releaseSource>`, then compare `git merge-tree --write-tree origin/<releaseSource> <reviewedHead>` with `git rev-parse <reviewedHead>^{tree}`. They differ (the source holds a change the snapshot lacks: a hotfix's sync reached it during the review) → `REFUSED source moved`, a stop: the source is merged into the snapshot as `${CLAUDE_PLUGIN_ROOT}/skills/release/references/branch-patterns.md` "Protected and merge-only heads" says, and the release run again settles the review and CI on that NEW head, which is the `reviewedHead` that merges. The same tree (the source did not move, or moved only by merges that change no file, such as the sync of production after each promotion) → merge as it stands: the merge commit holds exactly the tested files. Where the source requires a pull request to be up to date (the gate's `REFUSE` says the head is behind), bring the source in as a same-tree merge exactly as `${CLAUDE_PLUGIN_ROOT}/skills/release-steps/references/hotfix-catch-up.md` steps 4 and 5 do (`gh pr ready --undo` before the push, `git merge --no-ff origin/<releaseSource>`, the new head's tree checked equal to `<reviewedHead>`'s, then `review` in PRE-SHIP RESUME mode to settle CI there with no review cycle); that new head stands in for `<reviewedHead>` and step 5 runs again. A merge whose files differ from its tested head never happens: promotion refuses it. A run the catch-up sent back once this pull request merged answers `MERGED` for that merge, with no source-moved check (`${CLAUDE_PLUGIN_ROOT}/skills/release-steps/references/resume-rules.md` "A run the catch-up sent back").
+
 ## Verdict
 
 `TRAIN MERGE: MERGED <pr> | REFUSED <reason> | ERROR <reason> | NOT APPLICABLE`
 
 ## Result
 
-`state`: `merged`, `refused`, `error` or `not-applicable`.
+`state`: `merged`, `refused`, `error` or `not-applicable`; `head`: on every `merged` (a merge made
+now or one already made), the head that merged (the `reviewedHead`, or under scope `single-hop`
+the same-tree head that stood in for it).
 
 ## Cited by
 

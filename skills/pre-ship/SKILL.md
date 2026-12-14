@@ -9,7 +9,7 @@ Read `${CLAUDE_PLUGIN_ROOT}/skills/release/references/step-skills.md` first: the
 
 Arguments: $ARGUMENTS — `pr|release|train` (`train`: no class), `select|run`, the final diff's base and head SHAs, and:
 
-- `release run`: the class `classify-release` printed for THIS head (none → `full`).
+- `release run`: THIS head's `classify-release` class (none, `not-applicable` → `full`).
 - `--only <names>`: re-run just those selected entries (review 7.1b's re-run, or `rerunAtMerge`,
   `clearance.md`).
 - `--ran-at-train <names>@<sha>` (`release`): those `runAt: train` entries passed at `<sha>`; skipped only if `<sha>` is the commit the release branch was cut from or has the head's tree.

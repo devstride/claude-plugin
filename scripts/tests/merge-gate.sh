@@ -521,6 +521,8 @@ code, out, err = gate(onto_train(), "{not json")
 say(code == 1 and out[0].startswith("ERROR ") and "cannot be read" in out[0], "(33n) a config that cannot be parsed -> ERROR", "rc=%d %r" % (code, out))
 code, out, err = gate(onto_train(), {"releaseTrain": {"branch": "train/release"}, "release": {"releaseBranchFixExclusions": "db/**"}})
 say(code == 1 and "must be a list" in out[0], "(33o) exclusions that are not a list -> ERROR", "rc=%d %r" % (code, out))
+code, out, err = gate(onto_train(headRefName="kim/26-01-15/I1-fix"), dict(TRAIN, release=dict(TRAIN["release"], clearance={"provider": "github", "scope": "single-hop"})))
+say(code == 0 and out[0].startswith("MERGE"), "(33sh) scope single-hop: a one-off with a migration is not kept off the train -> MERGE", "rc=%d %r %r" % (code, out, err))
 code, out, err = gate(onto_train(), dict(TRAIN, supportTrain={"branch": "x"}))
 say(code == 1 and out[0].startswith("ERROR ") and "Traceback" not in err, "(33p) both train names set -> ERROR, never a crash", "rc=%d %r %r" % (code, out, err))
 json.dump(onto_train(), open(os.path.join(work, "scenario.json"), "w"))
@@ -723,9 +725,14 @@ FAIL=0; echo "$OUT" | grep -q '^FAIL' && FAIL=1
 [ "$(echo "$OUT" | grep -c '^ok')" -ge 101 ] || { echo "  FAIL too few cases ran"; FAIL=1; }
 
 # The shipped text: a merge is the gate's printed command, never a skill's own --admin.
-# The invariants catalogue describes the rule and is never run, so it is the one file excluded.
+# The invariants catalogue describes the rule and is never run, so it is excluded. So is the
+# promotion workflow template: it runs in a repository's CI, never in a session, and its own gate
+# (promotion-checks.py checks, tested in promotion-checks.sh) passes --admin only when every
+# required check passed on the pull request, no approval would be skipped and the head reads
+# behind only by earlier promotions' merges, which change no file.
 BARE="$(grep -rn -- '--admin' "$ROOT/skills" "$ROOT/hooks" | grep -v 'skills/pr/scripts/merge-gate.py' \
-  | grep -v 'skills/review/references/delivery-loop-invariants.md' | grep -vi 'merge-gate' || true)"
+  | grep -v 'skills/review/references/delivery-loop-invariants.md' \
+  | grep -v 'skills/setup/references/ci-templates/promote-production.yaml:' | grep -vi 'merge-gate' || true)"
 [ -z "$BARE" ] && echo "  ok   (30) no shipped text merges with its own --admin" || { echo "  FAIL (30) a bare --admin: $BARE"; FAIL=1; }
 for site in skills/release-steps/references/production-merge.md skills/release/references/release-branch.md skills/release/references/auto-start.md \
             skills/merge-story/references/merge-paths.md skills/build-item/references/epic-release-steps.md; do

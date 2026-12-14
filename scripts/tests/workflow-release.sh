@@ -69,17 +69,28 @@ PINNED = {
         ("go-ahead", w("hotfix-catch-up previous-release-gate pre-merge-check go-ahead queue-final tower-claim previous-release-recheck stamp-verify pre-merge-recheck rerun-at-merge go-ahead-recheck stamp-verify-final merge-confirmations production-merge")),
         ("deploy", w("post-pending-status approve-deploy confirm-deploy score-estimates hand-back-after-deploy")),
         ("close-out", w("update-docs sync-knowledge-base post-deploy-check post-deploy-status sync-production delete-release-branch train-level-final post-deploy-close-out write-release-notes release-recap auto-start-next"))],
+    "release-single-hop": [
+        ("start", w("train-claim ground-truth release-shape ci-hold-proof")),
+        ("train", w("train-finish-earlier ship-plan train-snapshot release-delta classify-release open-release-pr")),
+        ("review", w("release-review train-pre-ship classify-at-pre-ship pre-ship-release discharge-hold pre-merge-check docs-plan")),
+        ("merge", w("tower-claim train-merge train-close-out train-level train-claim-hand-on")),
+        ("dev-deploy", w("dev-deploy-wait")),
+        ("go-ahead", w("hotfix-catch-up previous-release-gate pre-merge-recheck rerun-at-merge go-ahead")),
+        ("promote", w("promote post-pending-status approve-deploy confirm-deploy score-estimates hand-back-after-deploy")),
+        ("close-out", w("update-docs sync-knowledge-base post-deploy-check post-deploy-status train-level-final post-deploy-close-out write-release-notes release-recap auto-start-next"))],
     "release-post-deploy": [("find", w("merged-release confirm-deploy")), ("close-out", w("post-deploy-check post-deploy-status"))],
     "release-docs": [("find", w("merged-release confirm-deploy")), ("docs", w("update-docs sync-knowledge-base"))],
     "release-notes": [("find", w("merged-release confirm-deploy")), ("notes", w("write-release-notes"))],
 }
 PHASE_NAMES = {"start": "Claim and orient", "train": "Merge the release train", "cut": "Cut the release branch",
                "checks": "Check before claiming the tower", "review": "Review and settle", "go-ahead": "Owner go-ahead",
-               "deploy": "Deploy and hand back", "close-out": "Health check and close-out"}
+               "deploy": "Deploy and hand back", "close-out": "Health check and close-out",
+               "merge": "Merge into the release source", "dev-deploy": "Wait for the staging deploy",
+               "promote": "Promote to production"}
 # Safety steps no ordering may drop or move past the production merge.
 REQUIRED = ["release-review", "pre-ship-release", "go-ahead", "merge-confirmations"]
 
-check("(1) --check is clean on the committed files", gen("--check")[:2], (0, "RELEASE WORKFLOWS: clean (6 files)"))
+check("(1) --check is clean on the committed files", gen("--check")[:2], (0, "RELEASE WORKFLOWS: clean (7 files)"))
 for ident, phases in PINNED.items():
     document = json.load(open(os.path.join(root, "workflows", ident + ".json"), encoding="utf-8"))
     got = [(p["id"], [s["id"] for s in p["steps"]]) for p in document["phases"]]
@@ -94,7 +105,12 @@ for ident, phases in PINNED.items():
           sorted(set((s["kind"], s["run"]["source"], json.dumps(s["when"], sort_keys=True), s["onFail"]) for s in steps)),
           [("step", "builtin", json.dumps({"condition": None, "mode": "always"}, sort_keys=True), "stop")])
     ids = [s["id"] for s in steps]
-    if "production-merge" in ids:
+    if "promote" in ids:
+        before = ids[:ids.index("promote")]
+        check("(6) %s: review, pre-ship, the staging deploy and the go-ahead all come before the promotion, the merge after the review" % ident,
+              ([r for r in ("release-review", "pre-ship-release", "dev-deploy-wait", "go-ahead") if r not in before],
+               ids.index("tower-claim") < ids.index("train-merge"), ids.index("pre-ship-release") < ids.index("train-merge")), ([], True, True))
+    elif "production-merge" in ids:
         before = ids[:ids.index("production-merge")]
         check("(6) %s: review, pre-ship, the go-ahead and the merge confirmations all come before the production merge" % ident,
               [r for r in REQUIRED if r not in before], [])
@@ -104,7 +120,7 @@ for ident, phases in PINNED.items():
 # After the hand-back the health check never stops the run, so the status step always posts its
 # outcome; under scope release it comes before the sync, and FAIL stops there.
 catalog = json.load(open(os.path.join(root, "schemas", "step-contracts.json"), encoding="utf-8"))["contracts"]
-for ident in ("release", "release-cut-to-deploy", "release-merge-and-deploy", "release-post-deploy"):
+for ident in ("release", "release-cut-to-deploy", "release-merge-and-deploy", "release-single-hop", "release-post-deploy"):
     steps = [s for p in json.load(open(os.path.join(root, "workflows", ident + ".json"), encoding="utf-8"))["phases"] for s in p["steps"]]
     at = [s["id"] for s in steps].index("post-deploy-check")
     classes = dict((v["value"], v["class"]) for v in catalog[steps[at]["contract"]]["verdict"]["values"])
@@ -115,12 +131,12 @@ for ident in ("release", "release-cut-to-deploy", "release-merge-and-deploy", "r
               (sorted(set(classes.values()) - {"continue", "skipped"}), steps[at + 1]["id"]), ([], "post-deploy-status"))
 source = json.load(open(os.path.join(root, "scripts", "release-workflow-source.json"), encoding="utf-8"))
 versions = set(json.load(open(os.path.join(root, "workflows", i + ".json"), encoding="utf-8"))["minPluginVersion"] for i in PINNED)
-check("(7) one minPluginVersion, from the source, for all six", versions, {source["minPluginVersion"]})
+check("(7) one minPluginVersion, from the source, for all seven", versions, {source["minPluginVersion"]})
 own = dict((i, json.load(open(os.path.join(root, "workflows", i + ".json"), encoding="utf-8"))["version"]) for i in PINNED)
 check("(7b) a definition's version is its own when the source names one, else the source's", own,
       dict((i, source["definitions"][i].get("version", source["version"])) for i in PINNED))
-check("(7c) the three full releases are at version 4, the partial entries at the source's",
-      [own[i] for i in PINNED], [4, 4, 4, source["version"], source["version"], source["version"]])
+check("(7c) the three full releases are at version 4, single-hop at 1, the partial entries at the source's",
+      [own[i] for i in PINNED], [4, 4, 4, 1, source["version"], source["version"], source["version"]])
 
 # a hand edit of a generated file fails --check, naming the file
 copy = os.path.join(tmp, "copy")
@@ -160,7 +176,7 @@ check("(14) no release block gives release", select({}), (0, "DEFINITION: workfl
 check("(15) no clearance block gives release", select({"release": {"releaseSource": "develop"}}), (0, "DEFINITION: workflows/release.json"))
 check("(16) a null clearance gives release", select({"release": {"clearance": None}}), (0, "DEFINITION: workflows/release.json"))
 check("(17) a clearance block with no scope gives release", select({"release": {"clearance": {"provider": "github"}}}), (0, "DEFINITION: workflows/release.json"))
-for scope, ident in (("release", "release"), ("cut-to-deploy", "release-cut-to-deploy"), ("merge-and-deploy", "release-merge-and-deploy")):
+for scope, ident in (("release", "release"), ("cut-to-deploy", "release-cut-to-deploy"), ("merge-and-deploy", "release-merge-and-deploy"), ("single-hop", "release-single-hop")):
     check("(18) scope %s gives %s (provider shape)" % (scope, ident),
           select({"release": {"clearance": {"provider": "github", "scope": scope}}}), (0, "DEFINITION: workflows/%s.json" % ident))
     check("(19) scope %s gives %s (commands shape)" % (scope, ident),
@@ -168,7 +184,7 @@ for scope, ident in (("release", "release"), ("cut-to-deploy", "release-cut-to-d
 rc, out = select({"release": {"clearance": {"provider": "github", "scope": "everything"}}})
 check("(20) an unknown scope is a config error naming the key", (rc, out.startswith("CONFIG ERROR: release.clearance.scope"), "everything" in out), (2, True, True))
 check("(21) unreadable configuration is a config error", select("{not json")[0], 2)
-for scope, ident in (("release", "release"), ("cut-to-deploy", "release-cut-to-deploy"), ("merge-and-deploy", "release-merge-and-deploy")):
+for scope, ident in (("release", "release"), ("cut-to-deploy", "release-cut-to-deploy"), ("merge-and-deploy", "release-merge-and-deploy"), ("single-hop", "release-single-hop")):
     check("(22) the selected file for %s exists and is generated" % scope, ident in PINNED and os.path.isfile(os.path.join(root, "workflows", ident + ".json")))
 # --- text parity: every sentence of the old release page lives in exactly one place --------------
 # The old page is read at a PINNED base, the last release before the split: the page as that
@@ -726,13 +742,16 @@ check("(53) M posts the pending status right after the merge", M[M.index("produc
 # Tower heartbeats: phases only from RELEASE_PHASES (the tower provider's one list of release
 # phases, which a phase budget is looked up by), each sent by the step the map in resume-rules.md
 # names, in the release's order; under merge-and-deploy none before the final claim.
-RELEASE_PHASES = ["claimed", "train", "cut", "pr", "review", "pre-ship", "final", "merging", "deploy", "close-out"]
+RELEASE_PHASES = ["claimed", "train", "cut", "pr", "review", "pre-ship", "final", "merging", "deploy", "close-out", "dev-deploy", "promote"]
 ALL = set(SCOPES)
 PHASE_MAP = [("train", "train-finish-earlier", {"release"}), ("cut", "cut-branch", {"release", "cut-to-deploy"}),
              ("pr", "open-release-pr", {"release", "cut-to-deploy"}), ("review", "release-review", ALL),
              ("pre-ship", "pre-ship-release", ALL), ("final", "go-ahead", ALL), ("final", "tower-claim", {"merge-and-deploy"}),
              ("merging", "merge-confirmations", ALL), ("deploy", "production-merge", ALL), ("close-out", "update-docs", {"release"}),
-             ("close-out", "sync-production", {"release", "cut-to-deploy"})]
+             ("close-out", "sync-production", {"release", "cut-to-deploy"}),
+             # scope single-hop: the tower is held from just before the merge into the release source
+             ("merging", "tower-claim", {"single-hop"}), ("dev-deploy", "dev-deploy-wait", {"single-hop"}),
+             ("promote", "promote", {"single-hop"}), ("deploy", "promote", {"single-hop"})]
 flat = lambda p: " ".join(open(os.path.join(root, p), encoding="utf-8").read().split())
 rules = flat("skills/release-steps/references/resume-rules.md")
 segment = rules[rules.index("Phases come only from this map:"):rules.index("**The train claim**")]
@@ -749,7 +768,7 @@ for m, f in TEXT.items():
     for a, b in re.findall(r"`heartbeat ([a-z-]+)|[Hh]eartbeat `([a-z-]+)", open(os.path.join(root, f), encoding="utf-8").read()):
         sent.setdefault(a or b, set()).add(m)
 check("(55) every tower heartbeat a step's text sends is among RELEASE_PHASES", sorted(p for p in sent if p not in RELEASE_PHASES), [])
-mode = dict((s["id"], s["contract"].split("@")[0]) for i in SCOPES.values()
+mode = dict((s["id"], s["contract"].split("@")[0]) for i in list(SCOPES.values()) + ["release-single-hop"]
             for p in json.load(open(os.path.join(root, "workflows", i + ".json"), encoding="utf-8"))["phases"] for s in p["steps"])
 wrong = sorted("%s sent by %s" % (p, sorted(m)) for p, m in sent.items() for x in m
                if not any(p == q and mode[sid] == x for q, sid, _ in PHASE_MAP))
@@ -939,6 +958,10 @@ SECOND = ["hotfix-merged-mid-review", "hotfix-same-tree", "hotfix-landed-at-go-a
           "notes-drafted", "notes-published", "notes-failed", "partial-post-deploy", "partial-docs", "partial-notes", "partial-none"]
 present = set(f[:-5] for f in os.listdir(fixtures) if f.endswith(".json"))
 check("(80) the second set of replay scenarios is all there (%d)" % len(SECOND), [s for s in SECOND if s not in present], [])
+SINGLE_HOP = ["single-hop-" + s for s in ("light-standing-yes", "full-migration", "dev-deploy-failed", "hotfix-catch-up",
+              "hotfix-not-synced", "promotion-refused", "promotion-running", "adopt-new", "adopt-merged", "adopt-promoted",
+              "previous-release-pending", "late-arrival", "health-accepted")]
+check("(80b) the single-hop replay scenarios are all there (%d)" % len(SINGLE_HOP), [s for s in SINGLE_HOP if s not in present], [])
 
 # A hotfix landing mid-review. The tree changed: the run goes back to the review, and the review,
 # the pre-ship checks and the discharge run again before the recap, the yes and the merge; the

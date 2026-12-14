@@ -46,6 +46,8 @@ In this order, after the yes and before the merge:
    now ahead, back to `release-review`), the pre-merge check, every `rerunAtMerge` entry and the standing
    yes again, in that order (§ Scope `merge-and-deploy`); the `checks` phase already ran the dev deploy wait.
 2. **The dev deploy wait**, when it applies (a standing yes ran it before the decision instead).
+   **Scope `single-hop`**: the release pull request has already merged and the staging stage
+   already serves the release commit; the yes is followed by `promote`, which merges the release commit through the promotion workflow's own pull request, never by `production-merge` (`${CLAUDE_PLUGIN_ROOT}/skills/release/references/single-hop.md`).
 
 Then confirm:
 

@@ -27,7 +27,7 @@ Optional argument: $ARGUMENTS
   `${CLAUDE_PLUGIN_ROOT}/skills/setup/references/ci-cost-patterns.md` each pull-request
   workflow carries; show the **exact diff** per mechanic missing OR present-but-inert; apply
   only accepted diffs — nothing else rewritten. Write `ci.expectedRunsPerPullRequest` if absent.
-  With `release.clearance` set, offer the fifth mechanic too, **release ordering** (§E). **Draft-gate diffs accepted while the three
+  `release.clearance` set → offer §E (release ordering); `release.promotion` → §F. **Draft-gate diffs accepted while the three
   `review.*` CI-ordering booleans are `false` → propose flipping them `true` in the same
   change.** Run Phase G's CI checks; offer `/devstride:ci-audit` first.
 - **`agents`** — Active Agents, which writes to DevStride: A1, then

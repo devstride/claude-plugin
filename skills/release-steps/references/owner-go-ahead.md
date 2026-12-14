@@ -18,7 +18,9 @@ answered in the session; it is never an approval gate somewhere else.
    `release.devDeployVerification`, `release.deployApproval`, `needsYou.label`.
 2. **Shape** (`${CLAUDE_PLUGIN_ROOT}/skills/release-steps/references/resume-rules.md`): `MERGED`
    → `YES (already merged)`, naming the pull request. Nothing is asked and nothing is merged: the
-   merge already happened on a yes given then. On a release branch (none without
+   merge already happened on a yes given then (never under scope `single-hop`, where `MERGED` is
+   merged into the release source only: production has not moved, so the yes is asked as for any
+   release). On a release branch (none without
    `release.releaseBranchPattern`), a production branch (fetched) no longer an ancestor of its
    head → `HOTFIX LANDED <pr>` (the hotfix pull request), whatever the `answer`: the runner goes
    back to the catch-up, a yes given on the old recap is void, and this step asks again. Read the
@@ -66,6 +68,8 @@ answered in the session; it is never an approval gate somewhere else.
    was started `auto` sends ONE push notification where there is one and, with `needsYou.label`
    set, queues one notice (`${CLAUDE_PLUGIN_ROOT}/skills/build-item/references/needs-you.md`); no
    reply to that notice can start the merge. Under `merge-and-deploy` the wait holds nothing.
+
+**Scope `single-hop`:** the standing yes is asked with the release pull request, `--head` the `head` of the last `train-merge` result (the head that merged: the `reviewedHead`, or the same-tree head that stood in for it; a result naming none: the `reviewedHead`, and the helper still checks it is the head that merged) and `--reviewed-head` the `reviewedHead`, `--release-commit` the `releaseCommit` of the last `dev-deploy-wait` result, `--dev-deploy` its exit and, when the shape is `MERGED` or the run reads as `MERGED` (`resume-rules.md` "A run the catch-up sent back"; either way its pre-ship checks ran before the merge and answer `NOT APPLICABLE` here, those marked to run again at the merge having run), `--shape MERGED`, the class line being the answer of the class taken before the pre-ship checks (`classify-at-pre-ship`, which classifies again at the head that merged when the catch-up sent the run back), never the train phase's preliminary class; `NOT APPLICABLE` there (a release adopted after its merge): the owner decides; its `PROMOTE <commit>` stands for the yes, and a yes names the release commit `promote` merges into production (`${CLAUDE_PLUGIN_ROOT}/skills/release/references/single-hop.md`).
 
 ## Verdict
 

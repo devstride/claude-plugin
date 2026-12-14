@@ -213,6 +213,13 @@ retarget line. **Making it required on the production branch's ruleset is the ow
 to be made once the check has posted green on one real release pull request; say so when writing
 the files. GitHub only: a repository on another provider gets no equivalent, said plainly.
 
+## F. Promotion (`release.promotion`, opt-in)
+
+Write `promote-production.yaml` to `.github/workflows/<release.promotion.workflow>` and
+`promotion-checks.py` to `.github/scripts/`, both verbatim from the same directory, as E writes;
+then name the owner's steps (the release skill's `promotion.md`) and run
+`"${CLAUDE_PLUGIN_ROOT}/skills/release/scripts/promote.sh" doctor`, reporting each GAP.
+
 ## The loop rules these mechanics pair with
 
 - **CI last is a profile floor, not a rigor knob.** Every profile holds expensive workflows until

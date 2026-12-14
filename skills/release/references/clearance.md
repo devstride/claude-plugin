@@ -25,7 +25,8 @@ shown, and `release` runs exactly as before.** Nothing ever blocks a hotfix.
   `"ref"` (github; default `refs/clearance/release`), `"credentialsFile"` (devstride), `"staleMinutes"`
   (default `20`), `"waitMinutes"` (default `180`, how long `claim --wait` polls),
   `"phaseBudgetMinutes"` (phase → minutes over the defaults `{ "pre-ship": 120, "deploy": 60,
-  "close-out": 45 }`; `0` or `null` switches a phase's alarm off, an unnamed phase has none — `review`
+  "close-out": 45 }`, and under scope `single-hop` also `"merging": 15, "dev-deploy": 60, "promote":
+  135`, that scope's own phases (`promote` waits for the development deploy and production's checks); `0` or `null` switches a phase's alarm off, an unnamed phase has none — `review`
   and `train` wait on people and CI; a block that is not an object, or a value that is not a number,
   is ignored with a `status` warning, never an error that could stop a heartbeat or a hand-back).
 - **`{ "commands": { "claim": "…", "status": "…", "heartbeat": "…", "release": "…", "adopt": "…" } }`**
@@ -35,8 +36,10 @@ shown, and `release` runs exactly as before.** Nothing ever blocks a hotfix.
   identity` answers, by the same holder rule. A block with BOTH keys is a
   config error (`doctor` and `setup validate` report it); so is a `provider` other than `github` or
   `devstride`.
-- **`"scope"`** — `"release"` (default), `"cut-to-deploy"` (§ Scope `cut-to-deploy`) or
-  `"merge-and-deploy"` (§ Scope `merge-and-deploy`), in either shape; any other value is a config error.
+- **`"scope"`** — `"release"` (default), `"cut-to-deploy"` (§ Scope `cut-to-deploy`),
+  `"merge-and-deploy"` (§ Scope `merge-and-deploy`) or `"single-hop"` (one pull request per release,
+  then promotion: `${CLAUDE_PLUGIN_ROOT}/skills/release/references/single-hop.md`), in either shape;
+  any other value is a config error.
 - **`releaseTower`** — read by the `release-tower` check and the built-in `status`: `overrideLabel`
   passes a pull request an owner approved by hand; `hotfixPattern` names hotfix heads (the
   branch-patterns rule, `${CLAUDE_PLUGIN_ROOT}/skills/release/references/branch-patterns.md`).
@@ -370,6 +373,16 @@ without one there is none (doctor ERRORs; the release STOPs at `release-shape` n
   ONE `PushNotification` naming that session and the fix (`release` in it, or the owner's `release
   --force`). The STUCK alarm on `final` is the floor.
 
+## Scope `single-hop`
+
+One pull request per release, then promotion (`${CLAUDE_PLUGIN_ROOT}/skills/release/references/single-hop.md`). The tower is claimed right before the release
+pull request merges into the release source (`claim --wait --branch <snapshot> --pr <n>`, then
+`heartbeat merging`), held through the staging deploy wait (`dev-deploy`), the go-ahead (`final`)
+and the promotion (`promote`), and handed back once the deploy is confirmed, with no sync or branch
+deletion owed. The previous-release gate (`post_deploy_gate.py gate`) reads production's
+first-parent history for the previous release's status, and `post-deploy-status.sh` posts on
+production's merge commit of the release commit. No queue runs: the train claim admits one release run and the tower one merge.
+
 ## The floor: the `release-tower` check
 
 `/devstride:setup ci` offers, when `release.clearance` is set, the template
@@ -404,4 +417,4 @@ hand merge cannot deploy beside it.
 - `skills/setup/references/statusline-segments.md` — the `release` segment.
 - `skills/branch-hotfix/SKILL.md` — a hotfix never claims.
 - `skills/release/scripts/post-deploy-status.sh`, `previous-release-gate.sh` — scopes `cut-to-deploy`
-  and `merge-and-deploy`; `release_checks.py`, `tower-queue.py` — scope `merge-and-deploy`.
+  and `merge-and-deploy`, `single-hop`; `release_checks.py`, `tower-queue.py` — scope `merge-and-deploy`.

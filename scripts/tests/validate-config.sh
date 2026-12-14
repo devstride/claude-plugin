@@ -302,10 +302,18 @@ cfg '{"release": {"releaseBranchPattern": "release/<YY-MM-DD>[-n]", "clearance":
 expect "(49b) scope merge-and-deploy with a release branch pattern is clean" 0 "$CLEAN"
 cfg '{"release": {"clearance": {"commands": {"claim": "c", "status": "s", "heartbeat": "h", "release": "r", "adopt": "a"}, "scope": "merge-and-deploy"}}}'
 expect "(49c) scope merge-and-deploy without a release branch pattern is an ERROR" 1 "^CONFIG: 1 error(s)" '^ERROR release.clearance.scope: merge-and-deploy needs `release.releaseBranchPattern`'
+cfg '{"releaseTrain": {"branch": "train/release"}, "release": {"mergeTrainBeforeCut": true, "promotion": {}, "devDeployVerification": "verify-dev", "syncWorkflow": "sync.yaml", "clearance": {"provider": "github", "scope": "single-hop"}}}'
+expect "(49d) scope single-hop with the train, a promotion block, the staging wait and the sync workflow is clean" 0 "$CLEAN"
+cfg '{"releaseTrain": {"branch": "train/release"}, "release": {"mergeTrainBeforeCut": true, "promotion": {}, "syncWorkflow": "sync.yaml", "clearance": {"provider": "github", "scope": "single-hop"}}}'
+expect "(49f) scope single-hop with no staging wait is an ERROR" 1 "^CONFIG: 1 error(s)" '^ERROR release.clearance.scope: single-hop needs `release.devDeployVerification`'
+cfg '{"releaseTrain": {"branch": "train/release"}, "release": {"mergeTrainBeforeCut": true, "promotion": {}, "devDeployVerification": "verify-dev", "clearance": {"provider": "github", "scope": "single-hop"}}}'
+expect "(49g) scope single-hop with no sync workflow is an ERROR" 1 "^CONFIG: 1 error(s)" '^ERROR release.clearance.scope: single-hop needs `release.syncWorkflow`'
+cfg '{"release": {"clearance": {"provider": "github", "scope": "single-hop"}}}'
+expect "(49e) scope single-hop with no train, no promotion block, no staging wait and no sync workflow is four ERRORs" 1 "^CONFIG: 4 error(s)" '^ERROR release.clearance.scope: single-hop needs `releaseTrain.branch`'
 cfg '{"release": {"clearance": {"provider": "github", "scope": "release"}}}'
 expect "(50) a provider clearance with scope release is clean" 0 "$CLEAN"
 cfg '{"release": {"clearance": {"provider": "github", "scope": "deploy-only"}}}'
-expect "(51) any other scope is an ERROR" 1 "^CONFIG: 1 error(s)" '^ERROR release.clearance.scope: "deploy-only" is not one of "release", "cut-to-deploy", "merge-and-deploy"$'
+expect "(51) any other scope is an ERROR" 1 "^CONFIG: 1 error(s)" '^ERROR release.clearance.scope: "deploy-only" is not one of "release", "cut-to-deploy", "merge-and-deploy", "single-hop"$'
 
 # (52)-(56) release.autoStart needs a claims block; the standing yes without a classify skill is a WARN
 cfg '{"claims": {"provider": "devstride", "expiryMinutes": {"release-train": 30}}, "release": {"autoStart": {"enabled": true}, "classifySkill": "classify", "clearance": {"provider": "github"}, "lightRelease": {"standingYes": true}}}'

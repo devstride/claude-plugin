@@ -35,7 +35,14 @@ and anyone can run it alone as `/devstride:<name>` — for example to re-run one
   `shape` (the payload's `shape`; `pre-ship`'s `--shape`,
   `${CLAUDE_PLUGIN_ROOT}/skills/release-steps/references/resume-rules.md`): `MERGED`, and for
   `pre-ship train` also `ADOPTED`, → `NOT APPLICABLE` (`PRE-SHIP`, `PRE-MERGE`, `RELEASE CLASS`),
-  the hook not invoked and nothing run. Any other shape, or none, changes nothing.
+  the hook not invoked and nothing run, except under scope `single-hop`, where the release pull
+  request is the train's: `ADOPTED` still runs `pre-ship train`, and `MERGED` means merged into the
+  release source only, so the steps at the merge (`rerun-at-merge`, `pre-merge-recheck`) run again
+  while the ones before it answer `NOT APPLICABLE`; a run the catch-up sent back once its pull
+  request merged reads as `MERGED` (`resume-rules.md`, "A run the catch-up sent back"), but for
+  the class before the pre-ship checks (`classify-at-pre-ship`), which classifies again at the head
+  that merged. `pre-ship release run` given the class `not-applicable` (no reviewed class: a
+  release adopted after its merge) runs as `full`. Any other shape, or none, changes nothing.
 - **The tower heartbeat.** `pre-ship release run` without `--only` (the release's own pre-ship
   step) first sends the tower `heartbeat pre-ship`, only when this session holds the tower (its
   local clearance record shows it held, `resume-rules.md` "Heartbeats"); no record sends nothing.

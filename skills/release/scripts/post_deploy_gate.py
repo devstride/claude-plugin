@@ -32,8 +32,9 @@ import time
 
 CONTEXT = "release/post-deploy"
 STATES = ("pending", "success", "failure", "error")
-SCOPES = ("release", "cut-to-deploy", "merge-and-deploy")
-GATED_SCOPES = ("cut-to-deploy", "merge-and-deploy")
+SCOPES = ("release", "cut-to-deploy", "merge-and-deploy", "single-hop")
+GATED_SCOPES = ("cut-to-deploy", "merge-and-deploy", "single-hop")
+HISTORY = 30  # production's newest first-parent commits read for a promoted release (single-hop)
 DESCRIPTION_LIMIT = 140  # GitHub's own limit for a commit status description
 
 
@@ -86,7 +87,7 @@ def scope():
     if value is None:
         return "release"
     if value not in SCOPES:
-        fail("release.clearance.scope is %r; it must be \"release\", \"cut-to-deploy\" or \"merge-and-deploy\"" % (value,))
+        fail("release.clearance.scope is %r; it must be \"release\", \"cut-to-deploy\", \"merge-and-deploy\" or \"single-hop\"" % (value,))
     return value
 
 
@@ -186,6 +187,36 @@ def previous_release(name):
     return None
 
 
+def git_lines(args):
+    done = subprocess.run(["git"] + args, capture_output=True, text=True)
+    if done.returncode != 0:
+        raise GhError("git %s failed: %s" % (" ".join(args), (done.stderr or "").strip()[:200]))
+    return done.stdout.split()
+
+
+def promoted_release(name):
+    """Scope single-hop: production takes a commit of the release source through a promotion pull
+    request, so the previous release is the newest of production's first-parent commits that
+    carries the status or is a promotion's merge (its second parent on the source's first-parent
+    history); a hotfix merge is neither."""
+    production = RELEASE.get("productionBranch") or "master"
+    source = RELEASE.get("releaseSource") or "develop"
+    git_lines(["fetch", "-q", "origin", production, source])
+    promoted = set(git_lines(["rev-list", "--first-parent", "origin/%s" % source]))
+    done = subprocess.run(["git", "rev-list", "--first-parent", "--parents", "--max-count=%d" % HISTORY,
+                           "origin/%s" % production], capture_output=True, text=True)
+    if done.returncode != 0:
+        raise GhError("git rev-list origin/%s failed: %s" % (production, (done.stderr or "").strip()[:200]))
+    for line in done.stdout.splitlines():
+        ids = line.split()
+        if not ids:
+            continue
+        state, description = read_status(name, ids[0])
+        if state is not None or (len(ids) >= 3 and ids[2] in promoted):
+            return {"headRefName": "release " + ids[0][:12], "number": "promoted", "mergeCommit": {"oid": ids[0]}}
+    return None
+
+
 def read_status(name, sha):
     combined = json.loads(gh(["api", "repos/%s/commits/%s/status?per_page=100" % (name, sha)]) or "{}")
     for entry in combined.get("statuses") or []:
@@ -208,7 +239,7 @@ def cmd_gate(argv):
         fail("POST_DEPLOY_POLL_SECONDS and POST_DEPLOY_WAIT_MINUTES must be numbers")
     try:
         name = repo()
-        pr = previous_release(name)
+        pr = promoted_release(name) if scope() == "single-hop" else previous_release(name)
         if pr is None:
             print("PREVIOUS RELEASE: NONE — no earlier release merge into the production branch")
             return 0

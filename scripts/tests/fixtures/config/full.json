@@ -84,6 +84,7 @@
     "holdTimeZone": "America/Chicago",
     "holdChecks": {"catalog": {"command": "./scripts/catalog-ready.sh", "passLine": "CATALOG: READY"}},
     "releaseSource": "develop",
+    "promotion": {"workflow": "promote-production.yaml", "tokenSecret": "PROMOTION_TOKEN", "environment": "promotion", "devDeployWaitMinutes": 45, "testedTreeScript": "./scripts/tested-tree.sh"},
     "autoDeployOnMerge": "Merging to main deploys production.",
     "releaseBranchPattern": "release/<YY-MM-DD>[-n]",
     "releaseBranchFixExclusions": ["db/migrations/**"],

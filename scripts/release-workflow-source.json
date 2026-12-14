@@ -1,5 +1,5 @@
 {
-  "_readme": "Hand-edited source of the six built-in release workflow definitions. Run python3 scripts/build-release-workflows.py --write after editing; never edit workflows/release*.json by hand.",
+  "_readme": "Hand-edited source of the seven built-in release workflow definitions. Run python3 scripts/build-release-workflows.py --write after editing; never edit workflows/release*.json by hand.",
   "schema": 1,
   "minPluginVersion": "7.2.0",
   "version": 2,
@@ -9,7 +9,10 @@
     "cut": "Cut the release branch",
     "checks": "Check before claiming the tower",
     "review": "Review and settle",
+    "merge": "Merge into the release source",
+    "dev-deploy": "Wait for the staging deploy",
     "go-ahead": "Owner go-ahead",
+    "promote": "Promote to production",
     "deploy": "Deploy and hand back",
     "close-out": "Health check and close-out",
     "find": "Find the merged release",
@@ -149,6 +152,13 @@
       "contract": "production-in-branch@1",
       "skill": "release-steps"
     },
+    "single-hop-release-pr": {
+      "id": "open-release-pr",
+      "name": "Open the release pull request",
+      "summary": "Open the release pull request into the release source as a draft.",
+      "contract": "release-pr@1",
+      "skill": "release-steps"
+    },
     "open-release-pr": {
       "name": "Open the release pull request",
       "summary": "Open the release pull request into production as a draft.",
@@ -225,6 +235,13 @@
       "name": "Plan the documentation",
       "summary": "Plan which documentation hooks run after the deploy is confirmed.",
       "contract": "release-docs-plan@1",
+      "skill": "release-steps"
+    },
+    "single-hop-hotfix-catch-up": {
+      "id": "hotfix-catch-up",
+      "name": "Catch up with any hotfix",
+      "summary": "Wait for a hotfix that reached production to be synced into the release source.",
+      "contract": "hotfix-catch-up@1",
       "skill": "release-steps"
     },
     "hotfix-catch-up": {
@@ -418,6 +435,12 @@
       "name": "Find the merged release",
       "summary": "Find the newest merged release and recompute its delta.",
       "contract": "merged-release@1",
+      "skill": "release-steps"
+    },
+    "promote": {
+      "name": "Promote to production",
+      "summary": "Merge the release commit the staging deploy serves into production through the promotion workflow's own pull request, never a push.",
+      "contract": "promote@1",
       "skill": "release-steps"
     }
   },
@@ -699,6 +722,96 @@
             "post-deploy-status",
             "sync-production",
             "delete-release-branch",
+            "train-level-final",
+            "post-deploy-close-out",
+            "write-release-notes",
+            "release-recap",
+            "auto-start-next"
+          ]
+        }
+      ],
+      "unattended": true
+    },
+    "release-single-hop": {
+      "name": "Release (one pull request, then promotion)",
+      "version": 1,
+      "phases": [
+        {
+          "id": "start",
+          "steps": [
+            "train-claim",
+            "ground-truth",
+            "release-shape",
+            "ci-hold-proof"
+          ]
+        },
+        {
+          "id": "train",
+          "steps": [
+            "train-finish-earlier",
+            "ship-plan",
+            "train-snapshot",
+            "release-delta",
+            "classify-release",
+            "single-hop-release-pr"
+          ]
+        },
+        {
+          "id": "review",
+          "steps": [
+            "release-review",
+            "train-pre-ship",
+            "classify-at-pre-ship",
+            "pre-ship-release",
+            "discharge-hold",
+            "pre-merge-check",
+            "docs-plan"
+          ]
+        },
+        {
+          "id": "merge",
+          "steps": [
+            "tower-claim",
+            "train-merge",
+            "train-close-out",
+            "train-level",
+            "train-claim-hand-on"
+          ]
+        },
+        {
+          "id": "dev-deploy",
+          "steps": [
+            "dev-deploy-wait"
+          ]
+        },
+        {
+          "id": "go-ahead",
+          "steps": [
+            "single-hop-hotfix-catch-up",
+            "previous-release-gate",
+            "pre-merge-recheck",
+            "rerun-at-merge",
+            "go-ahead"
+          ]
+        },
+        {
+          "id": "promote",
+          "steps": [
+            "promote",
+            "post-pending-status",
+            "approve-deploy",
+            "confirm-deploy",
+            "score-estimates",
+            "hand-back-after-deploy"
+          ]
+        },
+        {
+          "id": "close-out",
+          "steps": [
+            "update-docs",
+            "sync-knowledge-base",
+            "post-deploy-check-owed",
+            "post-deploy-status",
             "train-level-final",
             "post-deploy-close-out",
             "write-release-notes",

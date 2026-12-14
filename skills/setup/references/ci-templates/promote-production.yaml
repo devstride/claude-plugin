@@ -1,0 +1,220 @@
+name: Promote to production
+
+# Merges a release commit that is already on the release source (develop by default) into the
+# production branch, after checking that commit, through a pull request the repository's merging
+# identity merges. This replaces the second, reviewed pull request of a release: the release's one
+# pull request into the release source is reviewed and tested once, and promotion only proves the
+# commit it merged as is the one that ships. Production gets a merge commit holding exactly that
+# commit's files.
+#
+# Written by `/devstride:setup ci` from the devstride plugin's template, verbatim, beside
+# `.github/scripts/promotion-checks.py`. Every value is read at run time from
+# `.claude/ds-config.json` (`release.releaseSource`, `release.productionBranch`,
+# `release.devDeployVerification`, `release.promotion`); the plugin's release skill dispatches it
+# (`skills/release/scripts/promote.sh`), and a person may too, from the Actions tab. Only a run
+# started (or run again) by someone with the admin or maintain role on the repository goes on.
+#
+# Two jobs, so the long wait for the development deploy holds nothing: `check` proves the commit
+# (it may wait up to release.promotion.devDeployWaitMinutes for the development environment to
+# serve it); `promote` checks the commit again on a fresh checkout, points the promotion ref
+# `promote/<first 12 of the commit>` at it, opens (or reuses) the pull request from that ref into
+# production, waits for every check production's rules require to pass on it, merges it with
+# `gh pr merge --merge --match-head-commit <commit>`, proves the merge commit holds exactly the
+# commit's files, and deletes the ref.
+#
+# The ref, the pull request and the merge use the token in the Actions secret named by
+# release.promotion.tokenSecret: the token of the identity allowed to merge into production (an
+# administrator whose merge production's rules let through). Never the workflow's own token: a
+# pull request it opens runs no checks, and a merge it makes starts no workflow, so production
+# would never deploy. With release.promotion.environment set, the merging job runs in that
+# environment and the token is its environment secret, so only a run on a branch the environment
+# admits (the release source alone) can read it; unset, it is a repository or organization secret,
+# which a workflow pushed to any branch could read. The plugin's
+# `skills/release/scripts/promote.sh doctor` names what is missing.
+#
+# What it never does: push to the production branch, force anything, or merge a commit other than
+# the checked one (--match-head-commit).
+#
+# Inputs are passed through env:, never interpolated into a script.
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: The release commit on the release source (full 40-character id)
+        required: true
+        type: string
+      release:
+        description: The release's name, for the run title
+        required: false
+        type: string
+        default: ""
+      override_post_deploy:
+        description: The previous release's post-deploy check failed and the owner accepted it in words
+        required: false
+        type: boolean
+        default: false
+
+run-name: Promote ${{ inputs.release }} (${{ inputs.commit }})
+
+permissions:
+  contents: read
+  statuses: read
+  checks: read
+  actions: read
+  pull-requests: read
+
+concurrency:
+  group: promote-production
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Check the release commit
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    outputs:
+      already: ${{ steps.ancestry.outputs.already }}
+      production: ${{ steps.ancestry.outputs.production }}
+      token_secret: ${{ steps.ancestry.outputs.token_secret }}
+      environment: ${{ steps.ancestry.outputs.environment }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Running from the release source, started by an administrator or maintainer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF: ${{ github.ref }}
+          REPO: ${{ github.repository }}
+          ACTOR: ${{ github.triggering_actor }}
+        run: python3 .github/scripts/promotion-checks.py source --ref "$REF" --repo "$REPO" --actor "$ACTOR"
+
+      - name: On the release source, with production holding nothing it lacks
+        id: ancestry
+        env:
+          COMMIT: ${{ inputs.commit }}
+        run: |
+          set +e
+          python3 .github/scripts/promotion-checks.py ancestry --commit "$COMMIT"
+          code=$?
+          # 3: production already holds the commit, so there is nothing to merge.
+          [ "$code" = 3 ] && exit 0
+          exit "$code"
+
+      - name: Tested as it is
+        if: steps.ancestry.outputs.already != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ inputs.commit }}
+          REPO: ${{ github.repository }}
+        run: python3 .github/scripts/promotion-checks.py tested --commit "$COMMIT" --repo "$REPO"
+
+      - name: Served by the development environment
+        if: steps.ancestry.outputs.already != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ inputs.commit }}
+        run: python3 .github/scripts/promotion-checks.py dev-deploy --commit "$COMMIT"
+
+      - name: The previous release's post-deploy check
+        if: steps.ancestry.outputs.already != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          OVERRIDE: ${{ inputs.override_post_deploy }}
+        run: |
+          if [ "$OVERRIDE" = true ]; then
+            python3 .github/scripts/promotion-checks.py post-deploy --repo "$REPO" --override
+          else
+            python3 .github/scripts/promotion-checks.py post-deploy --repo "$REPO"
+          fi
+
+  promote:
+    name: Merge into production
+    needs: check
+    if: needs.check.outputs.already != 'true'
+    # release.promotion.environment (empty: none). Set, the token is read from that environment's
+    # secrets, and only a run on a branch the environment admits (the release source) reaches it.
+    environment: ${{ needs.check.outputs.environment }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check again on a fresh checkout
+        env:
+          REF: ${{ github.ref }}
+          COMMIT: ${{ inputs.commit }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          ACTOR: ${{ github.triggering_actor }}
+          OVERRIDE: ${{ inputs.override_post_deploy }}
+        run: |
+          set -e
+          python3 .github/scripts/promotion-checks.py source --ref "$REF" --repo "$REPO" --actor "$ACTOR"
+          # Production may have moved while the first job waited: a hotfix makes this a refusal,
+          # and production already holding the commit (exit 3) a refusal here too, since `check` saw it without.
+          python3 .github/scripts/promotion-checks.py ancestry --commit "$COMMIT"
+          # The development deploy wait may have taken long: what staging serves and how the
+          # previous release fared are read again, right before the pull request opens.
+          python3 .github/scripts/promotion-checks.py dev-deploy --commit "$COMMIT"
+          if [ "$OVERRIDE" = true ]; then
+            python3 .github/scripts/promotion-checks.py post-deploy --repo "$REPO" --override
+          else
+            python3 .github/scripts/promotion-checks.py post-deploy --repo "$REPO"
+          fi
+
+      - name: Open the promotion pull request
+        id: open
+        env:
+          GH_TOKEN: ${{ secrets[needs.check.outputs.token_secret] }}
+          COMMIT: ${{ inputs.commit }}
+          RELEASE: ${{ inputs.release }}
+          REPO: ${{ github.repository }}
+        run: python3 .github/scripts/promotion-checks.py open --commit "$COMMIT" --repo "$REPO" --release "$RELEASE"
+
+      - name: Wait for the checks production requires
+        id: checks
+        env:
+          GH_TOKEN: ${{ secrets[needs.check.outputs.token_secret] }}
+          COMMIT: ${{ inputs.commit }}
+          PR: ${{ steps.open.outputs.pr }}
+          REPO: ${{ github.repository }}
+        run: python3 .github/scripts/promotion-checks.py checks --commit "$COMMIT" --pr "$PR" --repo "$REPO"
+
+      - name: Merge the promotion pull request
+        env:
+          GH_TOKEN: ${{ secrets[needs.check.outputs.token_secret] }}
+          COMMIT: ${{ inputs.commit }}
+          PR: ${{ steps.open.outputs.pr }}
+          ADMIN: ${{ steps.checks.outputs.admin }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          admin=()
+          [ "$ADMIN" = true ] && admin=(--admin)
+          # A merge commit, never a squash or rebase, and only while the head is still the checked commit.
+          if ! gh pr merge "$PR" --repo "$REPO" --merge --match-head-commit "$COMMIT" "${admin[@]}"; then
+            echo "::error title=promotion::merge: pull request #${PR} did not merge; read it on GitHub"
+            exit 1
+          fi
+
+      - name: Production holds exactly the checked files
+        env:
+          GH_TOKEN: ${{ secrets[needs.check.outputs.token_secret] }}
+          COMMIT: ${{ inputs.commit }}
+          PR: ${{ steps.open.outputs.pr }}
+          PRODUCTION: ${{ needs.check.outputs.production }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/promotion-checks.py merged --commit "$COMMIT" --pr "$PR" --repo "$REPO"
+          line="PROMOTION: PROMOTED ${PRODUCTION} holds ${COMMIT:0:12} through pull request #${PR}"
+          echo "$line"
+          echo "- $line" >> "$GITHUB_STEP_SUMMARY"

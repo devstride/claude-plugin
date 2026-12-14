@@ -6318,6 +6318,13 @@
    "detail": "some detail"
   },
   {
+   "contract": "hotfix-catch-up@1",
+   "output": "HOTFIX CATCH-UP: NOT SYNCED some detail\n",
+   "class": "stop",
+   "value": "NOT SYNCED",
+   "detail": "some detail"
+  },
+  {
    "contract": "previous-release@1",
    "output": "PREVIOUS RELEASE: SUCCESS\n",
    "class": "continue",
@@ -6574,6 +6581,41 @@
    "output": "PRODUCTION MERGE: ERROR some detail\n",
    "class": "stop",
    "value": "ERROR",
+   "detail": "some detail"
+  },
+  {
+   "contract": "promote@1",
+   "output": "PROMOTION: PROMOTED some detail\n",
+   "class": "continue",
+   "value": "PROMOTED",
+   "detail": "some detail"
+  },
+  {
+   "contract": "promote@1",
+   "output": "PROMOTION: RUNNING some detail\n",
+   "class": "redo:self",
+   "value": "RUNNING",
+   "detail": "some detail"
+  },
+  {
+   "contract": "promote@1",
+   "output": "PROMOTION: HOTFIX LANDED some detail\n",
+   "class": "rewind:hotfix-catch-up@1",
+   "value": "HOTFIX LANDED",
+   "detail": "some detail"
+  },
+  {
+   "contract": "promote@1",
+   "output": "PROMOTION: REFUSED some detail\n",
+   "class": "stop",
+   "value": "REFUSED",
+   "detail": "some detail"
+  },
+  {
+   "contract": "promote@1",
+   "output": "PROMOTION: UNKNOWN some detail\n",
+   "class": "stop",
+   "value": "UNKNOWN",
    "detail": "some detail"
   },
   {

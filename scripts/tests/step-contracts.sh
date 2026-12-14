@@ -253,7 +253,7 @@ RELEASE_PUBLISHED = {
     'pre-ship-release@1': ('pre-ship', 'PRE-SHIP: PASS=continue | FAIL=stop | HEAD MOVED=rewind:release-review@1 | NOTHING TO RUN=continue | NOT APPLICABLE=continue', 'none', ['release-review@1'], 'Pre-ship checks', None),
     'pre-ship-resume@1': ('release-steps', 'PRE-SHIP HOLD: DISCHARGED=continue | NO HOLD=skipped | PRODUCTION MOVED=skipped | STILL HELD=stop', 'none', [], 'Discharge the pre-ship hold', None),
     'release-docs-plan@1': ('release-steps', 'DOCS PLAN: HOOKS=continue | NONE REGISTERED=continue | SUPPRESSED=continue', 'none', [], 'Plan the documentation', None),
-    'hotfix-catch-up@1': ('release-steps', 'HOTFIX CATCH-UP: NONE=continue | MERGED=rewind:release-review@1 | SAME TREE=continue', 'none', [], 'Catch up with a hotfix', None),
+    'hotfix-catch-up@1': ('release-steps', 'HOTFIX CATCH-UP: NONE=continue | MERGED=rewind:release-review@1 | SAME TREE=continue | NOT SYNCED=stop', 'none', [], 'Catch up with a hotfix', None),
     'previous-release@1': ('release-steps', 'PREVIOUS RELEASE: SUCCESS=continue | PENDING=stop | FAILED=ask | NOT GATED=continue | UNREADABLE=ask', 'none', [], 'Check the previous release', None),
     'pre-merge-check@1': ('pre-merge-check', 'PRE-MERGE: CLEAR=continue | HOLD=stop | NOT RUN=confirm | NOT CONFIGURED=skipped | NOT APPLICABLE=skipped', 'none', [], 'Pre-merge check', None),
     'pre-merge-recheck@1': ('pre-merge-check', 'PRE-MERGE: CLEAR=continue | HOLD=stop | NOT RUN=confirm | NOT CONFIGURED=skipped | NOT APPLICABLE=skipped', 'none', [], 'Pre-merge recheck', None),
@@ -263,6 +263,7 @@ RELEASE_PUBLISHED = {
     'rerun-at-merge@1': ('pre-ship', 'PRE-SHIP: PASS=continue | FAIL=stop | NOTHING TO RUN=skipped | NOT APPLICABLE=skipped', 'none', [], 'Re-run checks at the merge', None),
     'merge-confirmations@1': ('release-steps', 'MERGE CONFIRMED: HEAD=continue | HEAD MOVED=rewind:release-review@1 | NOT CONFIRMED=stop', 'none', ['release-review@1', 'pre-ship-release@1', 'owner-go-ahead@1'], 'Confirm the merge', None),
     'production-merge@1': ('release-steps', 'PRODUCTION MERGE: MERGED=continue | HOTFIX LANDED=rewind:hotfix-catch-up@1 | REFUSED=stop | ERROR=stop', 'none', ['release-review@1', 'pre-ship-release@1', 'owner-go-ahead@1', 'merge-confirmations@1'], 'Merge to production', None),
+    'promote@1': ('release-steps', 'PROMOTION: PROMOTED=continue | RUNNING=redo:self | HOTFIX LANDED=rewind:hotfix-catch-up@1 | REFUSED=stop | UNKNOWN=stop', 'none', ['release-review@1', 'pre-ship-release@1', 'owner-go-ahead@1'], 'Promote to production', None),
     'post-deploy-pending@1': ('release-steps', 'POST-DEPLOY STATUS: PENDING POSTED=continue | NOT APPLICABLE=skipped', 'none', [], 'Post the pending status', None),
     'estimates-score@1': ('release-steps', 'ESTIMATES: SCORED=continue | NONE=continue | NOTED FAILURE=continue', 'none', [], 'Score estimates', None),
     'tower-hand-back@1': ('release-steps', 'TOWER: HANDED BACK=continue | KEPT=stop | NOT APPLICABLE=skipped', 'none', [], 'Hand back the tower', None),
@@ -312,7 +313,7 @@ RELEASE_LINES = {
     'pre-ship-release@1': 'PRE-SHIP: PASS [<counts>] | FAIL [<names>] | HEAD MOVED [<head>] | NOTHING TO RUN | NOT APPLICABLE',
     'pre-ship-resume@1': 'PRE-SHIP HOLD: DISCHARGED | NO HOLD | PRODUCTION MOVED | STILL HELD <why>',
     'release-docs-plan@1': 'DOCS PLAN: HOOKS <hooks> | NONE REGISTERED | SUPPRESSED',
-    'hotfix-catch-up@1': 'HOTFIX CATCH-UP: NONE | MERGED <pr> | SAME TREE <sha>',
+    'hotfix-catch-up@1': 'HOTFIX CATCH-UP: NONE | MERGED <pr> | SAME TREE <sha> | NOT SYNCED <reason>',
     'previous-release@1': 'PREVIOUS RELEASE: SUCCESS | PENDING | FAILED <release> | NOT GATED | UNREADABLE',
     'pre-merge-check@1': 'PRE-MERGE: CLEAR | HOLD | NOT RUN | NOT CONFIGURED | NOT APPLICABLE',
     'pre-merge-recheck@1': 'PRE-MERGE: CLEAR | HOLD | NOT RUN | NOT CONFIGURED | NOT APPLICABLE',
@@ -322,6 +323,7 @@ RELEASE_LINES = {
     'rerun-at-merge@1': 'PRE-SHIP: PASS [<counts>] | FAIL [<names>] | NOTHING TO RUN | NOT APPLICABLE',
     'merge-confirmations@1': 'MERGE CONFIRMED: HEAD <head> | HEAD MOVED <head> | NOT CONFIRMED <which>',
     'production-merge@1': 'PRODUCTION MERGE: MERGED <pr> | HOTFIX LANDED <pr> | REFUSED <reason> | ERROR <reason>',
+    'promote@1': 'PROMOTION: PROMOTED <commit> | RUNNING <run> | HOTFIX LANDED <commit> | REFUSED <reason> | UNKNOWN <reason>',
     'post-deploy-pending@1': 'POST-DEPLOY STATUS: PENDING POSTED | NOT APPLICABLE',
     'estimates-score@1': 'ESTIMATES: SCORED <count> | NONE | NOTED FAILURE',
     'tower-hand-back@1': 'TOWER: HANDED BACK <owed> | KEPT <why> | NOT APPLICABLE',
@@ -350,7 +352,7 @@ RELEASE_RESULTS = {
     'train-pr@1': (['state'], {'state': 'string'}),
     'train-review@1': (['state'], {'state': 'string'}),
     'train-pre-ship@1': (['state'], {'state': 'string', 'ranAtTrain': 'string'}),
-    'train-merge@1': (['state'], {'state': 'string'}),
+    'train-merge@1': (['state'], {'state': 'string', 'head': 'string'}),
     'train-close-out@1': (['state'], {'state': 'string'}),
     'train-level@1': (['state'], {'state': 'string', 'autoStart': 'string'}),
     'release-delta@1': (['state'], {'state': 'string', 'sourceHead': 'string', 'productionHead': 'string'}),
@@ -363,7 +365,7 @@ RELEASE_RESULTS = {
     'release-tip@1': (['state'], {'state': 'string', 'head': 'string', 'productionTip': 'string'}),
     'classify-at-checks@1': (['state'], {'state': 'string'}),
     'pre-ship-at-checks@1': (['state'], {'state': 'string'}),
-    'dev-deploy-wait@1': (['state'], {'state': 'string'}),
+    'dev-deploy-wait@1': (['state'], {'state': 'string', 'releaseCommit': 'string'}),
     'pre-merge-at-checks@1': (['state'], {'state': 'string', 'answer': 'string'}),
     'release-stamp@1': (['state'], {'state': 'string'}),
     'release-review@1': (['state', 'reviewedHead'], {'state': 'string', 'reviewedHead': 'string'}),
@@ -381,6 +383,7 @@ RELEASE_RESULTS = {
     'rerun-at-merge@1': (['state'], {'state': 'string'}),
     'merge-confirmations@1': (['state'], {'state': 'string'}),
     'production-merge@1': (['sha', 'pullRequest'], {'sha': 'string', 'pullRequest': 'number|null'}),
+    'promote@1': (['sha', 'pullRequest'], {'sha': 'string', 'pullRequest': 'number|null'}),
     'post-deploy-pending@1': (['state'], {'state': 'string'}),
     'estimates-score@1': (['state'], {'state': 'string'}),
     'tower-hand-back@1': (['state'], {'state': 'string'}),
@@ -441,6 +444,7 @@ RELEASE_PAYLOADS = {
     'rerun-at-merge@1': ({'base': 'result:release-delta@1.productionHead?', 'head': 'result:release-review@1.reviewedHead?', 'releaseClass': 'result:classify-at-pre-ship@1.state?', 'rerunNames': 'context.rerunAtMerge?', 'shape': 'result:release-shape@1.shape?', 'answer': 'step.answer?'}, 'release run {base} {head} {releaseClass} --only {rerunNames} --shape {shape}'),
     'merge-confirmations@1': ({'scope': 'context.scope?', 'startedBy': 'context.startedBy?', 'shape': 'result:release-shape@1?', 'tower': 'result:tower-claim@1?', 'releaseReview': 'result:release-review@1', 'preShipRelease': 'result:pre-ship-release@1', 'ownerGoAhead': 'result:owner-go-ahead@1'}, None),
     'production-merge@1': ({'scope': 'context.scope?', 'startedBy': 'context.startedBy?', 'shape': 'result:release-shape@1?', 'tower': 'result:tower-claim@1?', 'releaseReview': 'result:release-review@1', 'preShipRelease': 'result:pre-ship-release@1', 'ownerGoAhead': 'result:owner-go-ahead@1', 'mergeConfirmations': 'result:merge-confirmations@1'}, None),
+    'promote@1': ({'scope': 'context.scope?', 'startedBy': 'context.startedBy?', 'shape': 'result:release-shape@1?', 'tower': 'result:tower-claim@1?', 'releaseReview': 'result:release-review@1', 'preShipRelease': 'result:pre-ship-release@1', 'ownerGoAhead': 'result:owner-go-ahead@1', 'devDeploy': 'result:dev-deploy-wait@1?'}, None),
     'post-deploy-pending@1': ({'scope': 'context.scope?', 'startedBy': 'context.startedBy?', 'shape': 'result:release-shape@1?', 'tower': 'result:tower-claim@1?'}, None),
     'estimates-score@1': ({'scope': 'context.scope?', 'startedBy': 'context.startedBy?', 'shape': 'result:release-shape@1?', 'tower': 'result:tower-claim@1?'}, None),
     'tower-hand-back@1': ({'scope': 'context.scope?', 'startedBy': 'context.startedBy?', 'shape': 'result:release-shape@1?', 'tower': 'result:tower-claim@1?'}, None),
@@ -456,7 +460,7 @@ RELEASE_PAYLOADS = {
     'release-recap@1': ({'scope': 'context.scope?', 'startedBy': 'context.startedBy?', 'shape': 'result:release-shape@1?', 'tower': 'result:tower-claim@1?'}, None),
     'auto-start@1': ({'scope': 'context.scope?', 'startedBy': 'context.startedBy?', 'shape': 'result:release-shape@1?', 'tower': 'result:tower-claim@1?'}, None),
 }
-OWN = {"Build": 13, "Hotfix": 10, "Release": 57}
+OWN = {"Build": 13, "Hotfix": 10, "Release": 58}
 check("each workflow's own contracts are pinned: %d Build, %d Hotfix, %d Release" % (OWN["Build"], OWN["Hotfix"], OWN["Release"]),
       (len(PUBLISHED), len(RELEASE_PUBLISHED)) == (OWN["Build"] + OWN["Hotfix"], OWN["Release"]), (len(PUBLISHED), len(RELEASE_PUBLISHED)))
 # The approval gate's contract: no skill (the reserved built-in reference gate runs it), and the
@@ -470,7 +474,7 @@ PUBLISHED.update(RELEASE_PUBLISHED)
 PUBLISHED.update(GATE_PUBLISHED)
 check("the catalog holds exactly the published contracts (the Build ones, then the Hotfix ones, then the Release ones, then the gate and the checkpoint), in order", list(contracts) == list(PUBLISHED), list(contracts))
 STAMP = r"^(unreleased|[0-9]+\.[0-9]+\.[0-9]+)$"
-NEW = ["behaviors-covered@1", "owner-go-ahead-recheck@1", "post-deploy-check-owed@1", "approval@1", "checkpoint@1"]  # every contract added since since was written
+NEW = ["behaviors-covered@1", "owner-go-ahead-recheck@1", "promote@1", "post-deploy-check-owed@1", "approval@1", "checkpoint@1"]  # every contract added since since was written
 check("approval@1 and checkpoint@1 are the only contracts with a park verdict, and each contract added since carries since: unreleased until a release stamps it",
       [n for n, e in all_contracts.items() if any(v["class"] == "park" for v in e["verdict"]["values"])] == ["approval@1", "checkpoint@1"]
       and all(re.match(STAMP, str(all_contracts[n].get("since"))) is not None for n in NEW)
@@ -716,18 +720,19 @@ check("the proof values each kind of local check and review may give, and the ve
       and not any("proof" in v for n, e in contracts.items() if n != "local-checks@1" for v in e["verdict"]["values"]))
 check("a count is a count: the risk check's verifiers and the review's cycles",
       contracts["risk-check@1"]["proof"]["types"]["verifiers"] == "count" and contracts["review@1"]["result"]["types"]["cycles"] == "count")
-check("the satisfiers shipped: hotfix-branch for branch, hotfix-fix for build, the production merge and a found merged release for the hotfix merge the deploy steps read, and the final-gate recheck for the go-ahead",
+check("the satisfiers shipped: hotfix-branch for branch, hotfix-fix for build, the production merge, a found merged release and a promotion for the hotfix merge the deploy steps read, and the final-gate recheck for the go-ahead",
       dict((n, e["satisfiedBy"]) for n, e in contracts.items() if "satisfiedBy" in e) ==
-      {"branch@1": ["hotfix-branch@1"], "build@1": ["hotfix-fix@1"], "hotfix-merge@1": ["production-merge@1", "merged-release@1"],
+      {"branch@1": ["hotfix-branch@1"], "build@1": ["hotfix-fix@1"], "hotfix-merge@1": ["production-merge@1", "merged-release@1", "promote@1"],
        "owner-go-ahead@1": ["owner-go-ahead-recheck@1"]})
-check("the merge confirmations and the production merge need the go-ahead after the tower claim, and no other contract orders a requirement",
+check("the merge confirmations, the production merge and the promotion need the go-ahead after the tower claim, and no other contract orders a requirement",
       dict((n, e["requiresAfter"]) for n, e in contracts.items() if "requiresAfter" in e) ==
-      {"merge-confirmations@1": {"owner-go-ahead@1": ["tower-claim@1"]}, "production-merge@1": {"owner-go-ahead@1": ["tower-claim@1"]}})
+      {"merge-confirmations@1": {"owner-go-ahead@1": ["tower-claim@1"]}, "production-merge@1": {"owner-go-ahead@1": ["tower-claim@1"]},
+       "promote@1": {"owner-go-ahead@1": ["tower-claim@1"]}})
 check("the production merge requires review, pre-ship, the go-ahead and the merge confirmations",
       contracts["production-merge@1"]["requires"] == ["release-review@1", "pre-ship-release@1", "owner-go-ahead@1", "merge-confirmations@1"])
 check("the raised automatic re-issue caps, and no other",
       dict((n, e["maxAutoRedo"]) for n, e in contracts.items() if "maxAutoRedo" in e) ==
-      {"release-review@1": 8, "train-review@1": 8, "hotfix-catch-up@1": 6, "production-in-branch@1": 6, "pre-ship-release@1": 6})
+      {"release-review@1": 8, "train-review@1": 8, "hotfix-catch-up@1": 6, "production-in-branch@1": 6, "pre-ship-release@1": 6, "promote@1": 6})
 
 # run-workflow: the entry skill and its reference
 faults = skill_faults(root, "run-workflow", None, 15, 1200)

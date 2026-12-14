@@ -34,6 +34,8 @@ beforehand; the git history is the record.
      <subject>", after closing the rest. Never guess a number. The run carries on, and the list
      is said.
 
+**Scope `single-hop`:** the pull request it closes out is the release pull request (`${CLAUDE_PLUGIN_ROOT}/skills/release/references/single-hop.md`).
+
 ## Verdict
 
 `TRAIN CLOSE-OUT: CLOSED <count> | NONE | PARTIAL <skipped> | NOT APPLICABLE`

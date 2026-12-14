@@ -1426,6 +1426,61 @@
         },
         "note": "Version 2, first shipped in 6.5.0."
       }
+    ],
+    "release-single-hop": [
+      {
+        "version": 1,
+        "pluginVersion": "7.18.0",
+        "releasedAt": "2026-12-13",
+        "sha256": "9ab0707bc49d3afe983f8e979279a267e362a5390d777cbc29c5078d5d505a36",
+        "minPluginVersion": "7.2.0",
+        "steps": {
+          "approve-deploy": "deploy-approval@1",
+          "auto-start-next": "auto-start@1",
+          "ci-hold-proof": "ci-hold-proof@1",
+          "classify-at-pre-ship": "classify-at-pre-ship@1",
+          "classify-release": "classify-release@1",
+          "confirm-deploy": "deploy-confirm@1",
+          "dev-deploy-wait": "dev-deploy-wait@1",
+          "discharge-hold": "pre-ship-resume@1",
+          "docs-plan": "release-docs-plan@1",
+          "go-ahead": "owner-go-ahead@1",
+          "ground-truth": "ground-truth@1",
+          "hand-back-after-deploy": "tower-hand-back@1",
+          "hotfix-catch-up": "hotfix-catch-up@1",
+          "open-release-pr": "release-pr@1",
+          "post-deploy-check": "post-deploy-check-owed@1",
+          "post-deploy-close-out": "release-close-out@1",
+          "post-deploy-status": "post-deploy-result@1",
+          "post-pending-status": "post-deploy-pending@1",
+          "pre-merge-check": "pre-merge-check@1",
+          "pre-merge-recheck": "pre-merge-recheck@1",
+          "pre-ship-release": "pre-ship-release@1",
+          "previous-release-gate": "previous-release@1",
+          "promote": "promote@1",
+          "release-delta": "release-delta@1",
+          "release-recap": "release-recap@1",
+          "release-review": "release-review@1",
+          "release-shape": "release-shape@1",
+          "rerun-at-merge": "rerun-at-merge@1",
+          "score-estimates": "estimates-score@1",
+          "ship-plan": "ship-plan@1",
+          "sync-knowledge-base": "release-kb-sync@1",
+          "tower-claim": "tower-claim@1",
+          "train-claim": "train-claim@1",
+          "train-claim-hand-on": "train-claim-hand-on@1",
+          "train-close-out": "train-close-out@1",
+          "train-finish-earlier": "train-finish@1",
+          "train-level": "train-level@1",
+          "train-level-final": "train-level@1",
+          "train-merge": "train-merge@1",
+          "train-pre-ship": "train-pre-ship@1",
+          "train-snapshot": "train-snapshot@1",
+          "update-docs": "release-docs@1",
+          "write-release-notes": "release-notes@1"
+        },
+        "note": "Version 1, first shipped in 7.18.0."
+      }
     ]
   },
   "contracts": {
@@ -1664,6 +1719,13 @@
         "releasedAt": "2026-11-22",
         "sha256": "d284034526c88d46bd605acad2fed52077ec9bc2f299959b05300f86e6abfc2f",
         "note": "Wait for the staging deploy of the release commit to be serving (first published for the Release workflow)."
+      },
+      {
+        "major": 1,
+        "pluginVersion": "7.18.0",
+        "releasedAt": "2026-12-13",
+        "sha256": "d6dabee134b91205f2dc2b86a6d7d10bf25315fffd6bb6cd1e4dbfa63b475fef",
+        "note": "Revised in 7.18.0."
       }
     ],
     "estimates-score": [
@@ -1707,6 +1769,13 @@
         "releasedAt": "2026-11-23",
         "sha256": "339dafda38ced2dfe66f834254181d1a43a461cafe99f070e3f56588cb1551e7",
         "note": "Every step of a release can be run, watched and re-run one at a time (shipped, not switched on yet)."
+      },
+      {
+        "major": 1,
+        "pluginVersion": "7.18.0",
+        "releasedAt": "2026-12-13",
+        "sha256": "e54ca174ced78305d697f2f8b93bcc1fc6bf0bf2a4026cd7f5782311da490aba",
+        "note": "Revised in 7.18.0."
       }
     ],
     "hotfix-close": [
@@ -1750,6 +1819,13 @@
         "releasedAt": "2026-11-22",
         "sha256": "d9bee96f11cff45da1552d4b46313c720ca776bbe5477f071b153a7b6a404fce",
         "note": "Merge the reviewed hotfix pull request into the production branch, only on the person's yes (first published for the Hotfix workflow)."
+      },
+      {
+        "major": 1,
+        "pluginVersion": "7.18.0",
+        "releasedAt": "2026-12-13",
+        "sha256": "0f2c3f65767d963e40622a0e592847144e3be3f0782c1bbd36b89163f5f2dc3a",
+        "note": "Revised in 7.18.0."
       }
     ],
     "hotfix-preflight": [
@@ -2193,6 +2269,15 @@
         "releasedAt": "2026-11-25",
         "sha256": "14cb20deb6db375c6338031fc0f23e231ada357d1e62fb8169e979cd397fc33e",
         "note": "Revised in 4.12.0."
+      }
+    ],
+    "promote": [
+      {
+        "major": 1,
+        "pluginVersion": "7.18.0",
+        "releasedAt": "2026-12-13",
+        "sha256": "77daf67f978f03cb074b872de24e109ca306148f816a79574016f07dcadec1fc",
+        "note": "A release can be one pull request."
       }
     ],
     "rationalize-gantt": [
@@ -2718,6 +2803,13 @@
         "releasedAt": "2026-11-22",
         "sha256": "c9d5619360ac14f53b6c9b092f13ad7810c890683f445678f58074119ab8c0dc",
         "note": "Merge the train pull request through the merge gate, never a push (first published for the Release workflow)."
+      },
+      {
+        "major": 1,
+        "pluginVersion": "7.18.0",
+        "releasedAt": "2026-12-13",
+        "sha256": "6fb844b1e66e0d7acbc4ee4d21f508f022f5e02c65888e4006aaff76cd1467b1",
+        "note": "Revised in 7.18.0."
       }
     ],
     "train-pr": [

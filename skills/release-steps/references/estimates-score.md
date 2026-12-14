@@ -27,6 +27,8 @@ never blocks or delays a release: every answer continues.
    could not be written → no comment for that quote, said once on the evidence line →
    `NOTED FAILURE` (when nothing else was scored).
 
+**Scope `single-hop`:** the merge commit is `promote`'s `sha` (`${CLAUDE_PLUGIN_ROOT}/skills/release/references/single-hop.md`).
+
 ## Verdict
 
 `ESTIMATES: SCORED <count> | NONE | NOTED FAILURE`

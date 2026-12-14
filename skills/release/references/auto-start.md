@@ -38,7 +38,8 @@ Three rules, each opt-in. With no `claims` block, `release.autoStart`,
   the release branch while this run holds the tower (scope `merge-and-deploy`, which claims no tower
   before `go-ahead`: once `open-release-pr` has opened the release pull request and the train is level, since that
   open pull request is what queues every later release behind it), so the next train phase runs
-  during the deploy, but ONLY with `release.clearance` and `release.releaseBranchPattern` both set (`train-level-final`
+  during the deploy, but ONLY with `release.clearance` and `release.releaseBranchPattern` both set (scope
+  `single-hop`: `release.clearance` alone; it has no release branch) (`train-level-final`
   later re-claims it, `release-branch.md` §5 step 3); without either, the
   release pull request has no tower or its own branch to protect it, so the claim is held until the
   run ends. A train with nothing to ship changes neither point: the claim waits for the cut (or, held,

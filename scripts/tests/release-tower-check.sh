@@ -118,4 +118,32 @@ if grep -q 'pull_request_target:' "$T" && [ "$(grep -c '{{PRODUCTION_BRANCH}}' "
   ok "(12) release-tower.yaml: pull_request_target + dispatch, the production placeholder (trigger and dispatch base), both jobs, first attempt only, limit 500, runs from the API, no head checkout"
 else bad "(12) the workflow template drifted from the checker"; fi
 
+# (SH) scope single-hop: a release reaches production by promotion, so only a hotfix or the
+# override label passes; a release-branch or release-source head is refused
+cp "$W/config.json" "$W/plain.json"
+python3 -c 'import json,sys; c=json.load(open(sys.argv[1])); c["release"]["clearance"]={"provider":"github","scope":"single-hop"}; json.dump(c,open(sys.argv[1],"w"))' "$W/config.json"
+check release/26-10-18 3981; A="$RC:$OUT"
+check develop 3999; B="$RC:$OUT"
+check phil/hotfix/26-10-18/I3-fix 3998; D="$RC:$OUT"
+check develop 3999 release-tower-override; E="$RC:$OUT"
+# The promotion workflow's own pull request: promote/<12> whose head is the commit the name abbreviates.
+P=0123456789abcdef0123456789abcdef01234567
+promo() { OUT="$(node "$C" check --head "$1" --head-sha "$2" --base master --number 4001 --config "$W/config.json" --open-prs "$W/open.json" 2>&1)"; RC=$?; }
+promo "promote/${P:0:12}" "$P"; F="$RC:$OUT"
+promo "promote/${P:0:12}" fedcba9876543210fedcba9876543210fedcba98; G="$RC:$OUT"
+OUT="$(node "$C" check --head "promote/${P:0:12}" --base master --number 4001 --config "$W/config.json" --open-prs "$W/open.json" 2>&1)"; H="$?:$OUT"
+cp "$W/plain.json" "$W/config.json"
+promo "promote/${P:0:12}" "$P"; I="$RC:$OUT"
+if [ "${A%%:*}" = 1 ] && printf '%s' "$A" | grep -q 'BLOCKED: Under release.clearance.scope single-hop a release reaches master by promotion' \
+   && [ "${B%%:*}" = 1 ] && [ "${D%%:*}" = 0 ] && [ "${E%%:*}" = 0 ]; then
+  ok "(SH) single-hop: release heads into production are refused; a hotfix and the override label pass"; else bad "(SH) a=$A b=$B d=$D e=$E"; fi
+if [ "${F%%:*}" = 0 ] && printf '%s' "$F" | grep -q "ALLOWED: promote/${P:0:12} is the promotion of ${P:0:12}" \
+   && [ "${G%%:*}" = 1 ] && printf '%s' "$G" | grep -q "BLOCKED: promote/${P:0:12} is named for ${P:0:12}, but its head is fedcba987654" \
+   && [ "${H%%:*}" = 1 ] && printf '%s' "$H" | grep -q 'but its head is unknown' && [ "${I%%:*}" = 1 ]; then
+  ok "(SH-promote) single-hop: the promotion pull request passes only at the commit its branch names; outside single-hop it is any other head"
+else bad "(SH-promote) f=$F g=$G h=$H i=$I"; fi
+if grep -q 'HEAD_SHA: ${{ github.event.pull_request.head.sha }}' "$ROOT/skills/setup/references/ci-templates/release-tower.yaml" \
+   && grep -q -- '--head-sha "$HEAD_SHA"' "$ROOT/skills/setup/references/ci-templates/release-tower.yaml"; then
+  ok "(SH-yaml) the workflow template passes the head commit through env: to the check"; else bad "(SH-yaml) the template does not pass --head-sha"; fi
+
 exit $FAIL

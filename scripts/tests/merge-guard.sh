@@ -196,6 +196,10 @@ scenario "{\"pr\":$OTHER_PR,\"files\":[\"migrations/001.sql\"],\"statuses\":$PRO
 expect_deny "(12f) the same is refused even with a review proof, as the merge gate does" "through its own pull request" "gh pr merge 8 --merge"
 scenario "{\"pr\":$OTHER_PR,\"files\":[\"src/a.txt\"]}"
 expect_allow "(12g) a non-unit changing nothing excluded passes without a proof" "gh pr merge 8 --merge"
+cfg "$(python3 -c 'import json,sys; c=json.loads(sys.argv[1]); c["release"]["clearance"]={"provider":"github","scope":"single-hop"}; print(json.dumps(c))' "$BASE_CFG")"
+scenario "{\"pr\":$OTHER_PR,\"files\":[\"migrations/001.sql\"],\"statuses\":[]}"
+expect_allow "(12h) scope single-hop: a non-unit changing a releaseBranchFixExclusions path rides the train" "gh pr merge 8 --merge"
+cfg "$BASE_CFG"
 
 # (13) gh pr ready over a failed check
 scenario '{"pr":{"baseRefName":"develop","url":"https://github.com/acme/widgets/pull/5","statusCheckRollup":[{"__typename":"CheckRun","name":"lint","workflowName":"ci","conclusion":"FAILURE","startedAt":"2026-01-01T00:00:00Z"},{"__typename":"CheckRun","name":"tests","workflowName":"ci","conclusion":"SUCCESS","startedAt":"2026-01-01T00:00:00Z"}]}}'

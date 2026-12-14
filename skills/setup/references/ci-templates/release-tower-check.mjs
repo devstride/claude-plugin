@@ -10,6 +10,9 @@
 //   base is not the production branch          → ALLOWED (this check guards production only)
 //   the override label is on the pull request  → ALLOWED, naming the label
 //   the head matches the hotfix pattern        → ALLOWED (nothing ever blocks a hotfix)
+//   scope single-hop, and the head is a promotion: its branch `promote/<12 hex>` and its head
+//   commit the one that name abbreviates          → ALLOWED (the promotion workflow's own pull request)
+//   scope single-hop, anything else            → BLOCKED (a release reaches production by promotion)
 //   the head is a release head                 → ALLOWED when it is the OLDEST open release pull
 //                                                request (lowest number), else BLOCKED: that one
 //                                                is on final and this release waits
@@ -20,7 +23,8 @@
 // one segment, `**` across segments, `<YY-MM-DD>`, a trailing `[-n]`).
 //
 //   node release-tower-check.mjs check --head <ref> --base <ref> --number <n> [--labels a,b]
-//        --config <path> --open-prs <path>       one line, exit 0 ALLOWED / 1 BLOCKED / 2 usage
+//        [--head-sha <sha>] --config <path> --open-prs <path>
+//                                                one line, exit 0 ALLOWED / 1 BLOCKED / 2 usage
 //   node release-tower-check.mjs reruns --event-head <ref> --number <n> --config <path>
 //        --open-prs <path> --runs <path>         one run id per line: the newest finished
 //                                                release-tower run of each OTHER open release
@@ -77,6 +81,7 @@ export function readTowerConfig(raw) {
   const config = record(raw, 'the file');
   const release = record(config.release, 'release');
   const tower = config.releaseTower === undefined ? {} : record(config.releaseTower, 'releaseTower');
+  const clearance = release.clearance !== null && typeof release.clearance === 'object' ? release.clearance : {};
   return {
     productionBranch: text(release.productionBranch, 'release.productionBranch', 'master'),
     releaseSource: text(release.releaseSource, 'release.releaseSource', 'develop'),
@@ -84,6 +89,7 @@ export function readTowerConfig(raw) {
     releaseBranchPattern: typeof release.releaseBranchPattern === 'string' && release.releaseBranchPattern ? release.releaseBranchPattern : null,
     overrideLabel: text(tower.overrideLabel, 'releaseTower.overrideLabel', 'release-tower-override'),
     hotfixPattern: text(tower.hotfixPattern, 'releaseTower.hotfixPattern', '*/hotfix/**'),
+    singleHop: clearance.scope === 'single-hop',
   };
 }
 
@@ -95,16 +101,32 @@ export function isHotfixHead(head, config) {
   return patternToRegExp(config.hotfixPattern).test(head);
 }
 
+/** The promotion workflow's branch: `promote/` and the first 12 characters of the commit it promotes. */
+const PROMOTION_HEAD = /^promote\/([0-9a-f]{12})$/;
+
 /**
  * The verdict for one pull request. `openPullRequests` are the open pull requests into the
  * production branch ({ number, headRefName }); this pull request may or may not be among them.
  */
-export function checkReleaseTower({ head, base, number, labels, config, openPullRequests }) {
+export function checkReleaseTower({ head, headSha = '', base, number, labels, config, openPullRequests }) {
   const allow = (reason) => ({ allowed: true, line: `ALLOWED: ${reason}` });
   const block = (reason) => ({ allowed: false, line: `BLOCKED: ${reason}` });
   if (base !== config.productionBranch) return allow(`base is ${base}, not ${config.productionBranch} (this check guards ${config.productionBranch} only)`);
   if (labels.includes(config.overrideLabel)) return allow(`override label ${config.overrideLabel} present`);
   if (isHotfixHead(head, config)) return allow(`${head} is a hotfix (${config.hotfixPattern}); a hotfix is never held`);
+  if (config.singleHop) {
+    const promotion = PROMOTION_HEAD.exec(head);
+    if (promotion && /^[0-9a-f]{40}$/.test(headSha) && headSha.startsWith(promotion[1])) {
+      return allow(`${head} is the promotion of ${headSha.slice(0, 12)}, the release commit its name names; the promotion workflow checked it and merges it`);
+    }
+    if (promotion) {
+      return block(`${head} is named for ${promotion[1]}, but its head is ${headSha ? headSha.slice(0, 12) : 'unknown'}: only the promotion workflow's own pull request, at the commit it names, merges into ${config.productionBranch}.`);
+    }
+    return block(
+      `Under release.clearance.scope single-hop a release reaches ${config.productionBranch} by promotion, never by a pull request; ` +
+        `only a hotfix branch (${config.hotfixPattern}) or the promotion workflow (promote/<commit>) opens one. An owner-approved exception asks for the ${config.overrideLabel} label.`
+    );
+  }
   if (isReleaseHead(head, config)) {
     const releases = openPullRequests
       .filter((pr) => Number.isInteger(pr.number) && typeof pr.headRefName === 'string' && isReleaseHead(pr.headRefName, config))
@@ -183,7 +205,7 @@ export function run(argv, read = readJson) {
   const mode = argv[0];
   try {
     if (mode === 'check') {
-      const args = parseArgs(argv.slice(1), ['--head', '--base', '--number', '--labels', '--config', '--open-prs']);
+      const args = parseArgs(argv.slice(1), ['--head', '--head-sha', '--base', '--number', '--labels', '--config', '--open-prs']);
       for (const key of ['head', 'base', 'number', 'config', 'open-prs']) {
         if (!args[key]) return { lines: [`ERROR: --${key} is required`], code: 2 };
       }
@@ -195,7 +217,7 @@ export function run(argv, read = readJson) {
       if (openPullRequests.length >= PR_LIST_LIMIT) {
         return { lines: [`ERROR: ${openPullRequests.length} open pull requests into ${config.productionBranch} — the list may be truncated, so the order cannot be proven`], code: 2 };
       }
-      const verdict = checkReleaseTower({ head: args.head, base: args.base, number, labels: parseLabels(args.labels), config, openPullRequests });
+      const verdict = checkReleaseTower({ head: args.head, headSha: args['head-sha'] ?? '', base: args.base, number, labels: parseLabels(args.labels), config, openPullRequests });
       return { lines: [verdict.line], code: verdict.allowed ? 0 : 1 };
     }
     if (mode === 'reruns') {

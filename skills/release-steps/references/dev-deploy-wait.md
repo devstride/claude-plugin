@@ -11,9 +11,11 @@ for scope `merge-and-deploy`, `${CLAUDE_PLUGIN_ROOT}/skills/release/references/c
 all cited, not copied.
 
 1. **Config wins.** Load `.claude/ds-config.json`. No `release.devDeployVerification` →
-   `NOT APPLICABLE`. The payload's `shape` is `MERGED` → `NOT APPLICABLE`.
+   `NOT APPLICABLE`. The payload's `shape` is `MERGED` → `NOT APPLICABLE`, except under scope
+   `single-hop`, where a merged release has still to be served before it is promoted.
 2. **Whether this position waits:**
-   - `dev-deploy-wait` (scope `merge-and-deploy`, in the checks): every release.
+   - `dev-deploy-wait` (scope `merge-and-deploy`, in the checks; scope `single-hop`, after the
+     merge): every release.
    - `dev-deploy-before-decision` (scopes `release`, `cut-to-deploy`): only when a standing yes is
      configured (`${CLAUDE_PLUGIN_ROOT}/skills/release/references/auto-start.md` "The standing
      yes"), whatever the delta.
@@ -26,8 +28,11 @@ all cited, not copied.
 3. **`RELEASE_COMMIT`**: with a release branch, ALWAYS the cut `<sourceHead>`, on every round
    (`${CLAUDE_PLUGIN_ROOT}/skills/release-steps/references/release-branch.md` "Where the cut point
    is read"): the source never deploys a release branch's own commits until the sync, so a later
-   round passes the first round's exit through. Without one, `<reviewedHead>`.
-4. **Wait**: run it through `${CLAUDE_PLUGIN_ROOT}/skills/run-workflow/references/long-command.md`
+   round passes the first round's exit through. Without one, `<reviewedHead>`. Under scope
+   `single-hop`, the release commit (`${CLAUDE_PLUGIN_ROOT}/skills/release/references/single-hop.md` "The release commit"): the release pull request's merge
+   commit, or, after a hotfix catch-up, the first commit on the release source's first-parent line
+   that holds both it and production.
+4. **Wait** (scope `single-hop`: `heartbeat dev-deploy` first, the tower being held): run it through `${CLAUDE_PLUGIN_ROOT}/skills/run-workflow/references/long-command.md`
    with `releaseCommit` that commit; each retry with `fresh: true`. Exit `0` → `SERVING`.
    Exit `2` (not deployed yet) → again every 60 seconds, heartbeating the train claim while the
    run holds it (`${CLAUDE_PLUGIN_ROOT}/skills/release-steps/references/resume-rules.md`
@@ -42,7 +47,8 @@ all cited, not copied.
 
 ## Result
 
-`state`: `serving`, `failed`, `timed-out` or `not-applicable`.
+`state`: `serving`, `failed`, `timed-out` or `not-applicable`; `releaseCommit`: the commit waited
+for (scope `single-hop`, which `promote` merges into production).
 
 ## Cited by
 

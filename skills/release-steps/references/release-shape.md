@@ -37,6 +37,8 @@ as `shape` (`${CLAUDE_PLUGIN_ROOT}/skills/release-steps/references/resume-rules.
    shows a stale clearance still holding — → `MERGED`: the run carries on at the deploy
    confirmation and the close-out. Otherwise `NEW`.
 
+**Scope `single-hop`:** the release pull request is the train's, found by its range marker (`${CLAUDE_PLUGIN_ROOT}/skills/release/references/single-hop.md` "Adopting a release"): open → `ADOPTED`; merged and never closed out (step 5's rule) → `MERGED`; merged and closed out (the previous, finished release, usually) or none → `NEW`; there is no release branch to read and no fix-exclusion check.
+
 ## Verdict
 
 `RELEASE SHAPE: NEW | ADOPTED <pr> | MERGED <pr> | CONFLICT <prs> | REFUSED <files>`

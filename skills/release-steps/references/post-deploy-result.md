@@ -69,6 +69,8 @@ it", cited, not copied.
    a provider without `commands.owed`; the owed file is advisory, so this never fails). Under
    `FAIL` it is settled too: the check ran and its result is recorded.
 
+**Scope `single-hop`:** the merge commit is `promote`'s `sha` and the comment goes on the release pull request (`${CLAUDE_PLUGIN_ROOT}/skills/release/references/single-hop.md`).
+
 ## Verdict
 
 `POST-DEPLOY STATUS: SUCCESS POSTED | FAILURE POSTED | ERROR POSTED | NEEDS DECISION <question> | NOT POSTED <verdict> | RECHECK | NOT APPLICABLE`

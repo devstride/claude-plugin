@@ -53,7 +53,8 @@ for c in fixtures["branchName"]:
     req = dict(c, config=config); req.pop("branch")
     check("branch-name %s" % c["branch"], "branch-name", req, {"branch": c["branch"]})
 for c in fixtures["excluded"]:
-    check("excluded %s" % c["files"], "excluded", {"config": config, "files": c["files"]}, {"excluded": c["excluded"]})
+    check("excluded %s%s" % (c["files"], " (%s)" % c["name"] if "name" in c else ""), "excluded",
+          {"config": merge(config, c.get("config", {})), "files": c["files"]}, {"excluded": c["excluded"]})
 for c in fixtures["target"]:
     req = dict(fixtures["targetDefaults"])
     req.update({k: v for k, v in c.items() if k not in ("name", "config", "expect", "error")})

@@ -68,6 +68,24 @@ restating it. The clearance contract itself is
   (`${CLAUDE_PLUGIN_ROOT}/skills/pre-merge-check/SKILL.md`) and the release class
   (`${CLAUDE_PLUGIN_ROOT}/skills/classify-release/SKILL.md`), which answer `NOT APPLICABLE`
   without running anything.
+- **Scope `single-hop`** (`${CLAUDE_PLUGIN_ROOT}/skills/release/references/single-hop.md`): the
+  train's pull request is the release, so the train modes are not skipped as above. `ADOPTED`
+  skips only `train-finish`, `ship-plan`, `train-snapshot` and `release-pr` (which answers
+  `ADOPTED`); the adopted pull request is reviewed, merged, closed out and levelled. `MERGED`
+  (merged into the release source, never production) skips the review and the pre-ship steps;
+  `train-merge` reports the merge already made, and every step after it runs as for a release not
+  yet promoted, the `MERGED` rule above notwithstanding: the staging deploy wait, the catch-up, the
+  previous-release gate, the pre-merge check and pre-ship run again at the merge, the go-ahead and
+  `promote`. **A run the catch-up sent back** (`hotfix-catch-up` answered `MERGED` after this run's
+  own `train-merge` answered `MERGED`) has a merged release pull request, so from the review on it
+  reads as `MERGED` whatever the payload's `shape` says, a step telling it by that pull request's
+  state (its head is the head it is handed): `release-review` answers `SETTLED` at the head that
+  merged (`state` `already-merged`); `classify-at-pre-ship` classifies again at that head (the
+  run's step status keeps only a step's newest answer, and the go-ahead and the checks at the merge
+  are given the reviewed class); `train-pre-ship`, `pre-ship-release` and `pre-merge-check` answer
+  `NOT APPLICABLE`; the discharge answers `NO HOLD`; `train-merge`
+  answers `MERGED` for the merge already made, with no source-moved check; then the steps after it
+  run as above, at the new release commit.
 - **Always run**, whatever the shape (each settles only what is still owed):
   `${CLAUDE_PLUGIN_ROOT}/skills/release-steps/references/train-claim.md`,
   `${CLAUDE_PLUGIN_ROOT}/skills/release-steps/references/tower-claim.md`,
@@ -75,6 +93,8 @@ restating it. The clearance contract itself is
   `${CLAUDE_PLUGIN_ROOT}/skills/release-steps/references/release-shape.md`,
   `${CLAUDE_PLUGIN_ROOT}/skills/release-steps/references/ci-hold-proof.md`,
   `${CLAUDE_PLUGIN_ROOT}/skills/release-steps/references/merged-release.md`,
+  `${CLAUDE_PLUGIN_ROOT}/skills/release-steps/references/promote.md` (scope `single-hop`: production
+  already holding the release commit answers `PROMOTED` with no run),
   `${CLAUDE_PLUGIN_ROOT}/skills/release-steps/references/post-deploy-pending.md`,
   `${CLAUDE_PLUGIN_ROOT}/skills/release-steps/references/estimates-score.md`,
   `${CLAUDE_PLUGIN_ROOT}/skills/release-steps/references/tower-hand-back.md`,
@@ -110,7 +130,9 @@ Two different things are heartbeated, and a step sends both itself.
   in `release-review`; `pre-ship` in the release's pre-ship step; `final` in `owner-go-ahead`, and
   right after the final claim under `merge-and-deploy`; `merging` after `merge-confirmations`;
   `deploy` after `production-merge` merges; `close-out` in `release-docs` (`release`) and
-  `release-sync` (`release`, `cut-to-deploy`).
+  `release-sync` (`release`, `cut-to-deploy`). Scope `single-hop`: `merging` right after the
+  tower claim; `dev-deploy` in `dev-deploy-wait`; `promote` in `promote`, then `deploy` once it
+  has promoted; `final` as above.
 - **The train claim** (kind `release-train`, `auto-start.md`). The loop that runs the workflow
   heartbeats it at every step transition while the run holds it, with the phase the runner
   returns. A step heartbeats it itself through every wait — the queue, the ship plan, the tower

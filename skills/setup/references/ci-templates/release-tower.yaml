@@ -4,7 +4,9 @@ name: Release tower
 # production branch passes `release-tower` when it is a hotfix, or the OLDEST open
 # release pull request (the lowest number); a second release pull request is held
 # with "<head> (#n) is on final; this release waits" and turns green by itself when
-# the first merges or closes; any other head gets a one-line retarget. The
+# the first merges or closes; any other head gets a one-line retarget. Under
+# release.clearance.scope single-hop only a hotfix and the promotion workflow's own
+# pull request (branch promote/<12 characters of its head commit>) pass. The
 # `release-tower-override` label (releaseTower.overrideLabel) passes a pull request
 # an owner has approved by hand. The clearance a session claims before it starts a
 # release (release.clearance, the plugin's release skill) is the speed bump; this
@@ -24,7 +26,7 @@ name: Release tower
 # moment these files reach that branch (where production is not the default
 # branch, a release pull request's own copy of them never runs). NEVER check out
 # or execute the pull request head here — the verdict needs only the head's NAME,
-# its number and the labels, passed through env:, never interpolated into a
+# its number, its head commit's id and the labels, passed through env:, never interpolated into a
 # script (branch names and labels are user-controlled).
 #
 # It runs on drafts too (it costs seconds). `edited` covers a pull request
@@ -77,6 +79,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           BASE_REF: ${{ github.event.pull_request.base.ref }}
           NUMBER: ${{ github.event.pull_request.number }}
           LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
@@ -86,7 +89,7 @@ jobs:
             --json number,headRefName > open-prs.json
           set +e
           verdict="$(node .github/scripts/release-tower-check.mjs check \
-            --head "$HEAD_REF" --base "$BASE_REF" --number "$NUMBER" --labels "$LABELS" \
+            --head "$HEAD_REF" --head-sha "$HEAD_SHA" --base "$BASE_REF" --number "$NUMBER" --labels "$LABELS" \
             --config .claude/ds-config.json --open-prs open-prs.json)"
           code=$?
           set -e

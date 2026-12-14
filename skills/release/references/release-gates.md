@@ -22,6 +22,12 @@ entry and workflow job are added together and the `preShipChecks` entry dropped 
 runs twice. `release-review` declares the pre-ship hold because the order matters too: flipping the pull
 request ready first would let a pre-ship fix reach production past no reviewer.
 
+Scope `single-hop` runs them on the release pull request itself, before it merges into the
+release source: the commit promoted is that merge, deployed to the staging stage first. After a
+hotfix's catch-up the commit promoted is the sync merge of production into the source instead,
+which the pre-ship checks never saw: the sync pull request's CI covers it, through the promotion
+workflow's `tested` check (`${CLAUDE_PLUGIN_ROOT}/skills/release/references/single-hop.md`).
+
 Scope `merge-and-deploy` runs these checks outside the tower, at the release branch head once it
 holds production's tip (the release ahead's merge brought in first), and still tests what merges: a
 merge into production is a function of the head's tree and production's tip, so the check stamp

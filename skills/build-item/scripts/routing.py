@@ -31,7 +31,8 @@ one-off, the NEAREST release-unit ancestor's integration branch when `epicIntegr
 (one on origin → reuse; several → ask; none, but one in an older naming → ask; else create) → for a
 one-off, the release train when `releaseTrain.branch` (or, by its old name, `supportTrain.branch`) is set AND `release.mergeTrainBeforeCut` is
 true, unless a changed file matches `release.releaseBranchFixExclusions` (then the base branch, by
-its own pull request) → `baseBranch`. `create: true` means: create it on origin off `baseBranch`.
+its own pull request; never under `release.clearance.scope` `single-hop`, where the release pull
+request into the release source deploys the staging stage before production) → `baseBranch`. `create: true` means: create it on origin off `baseBranch`.
 
 A configured train that is not on origin is created only when no other `train/*` branch is. Exactly
 one other → that branch, `create: false`: a rename not yet cut over, and a second train beside it
@@ -314,6 +315,15 @@ def cmd_small(req):
 
 # ── subcommands ──
 
+def fix_exclusions(release):
+    """The paths that never ride the release train; none under scope single-hop, where the train's
+    pull request is the release and the staging deploy of its merge comes before production."""
+    clearance = release.get("clearance") if isinstance(release.get("clearance"), dict) else {}
+    if clearance.get("scope") == "single-hop":
+        return []
+    return release.get("releaseBranchFixExclusions") or []
+
+
 def cmd_target(req):
     config = req.get("config")
     if not isinstance(config, dict):
@@ -339,10 +349,11 @@ def cmd_target(req):
     train = train_section(config).get("branch")
     where = resolve_train(train, heads) if train else {}
     trains = {train, where.get("branch")} - {None}
-    blocked = [f for f in files if first_match(f, release.get("releaseBranchFixExclusions") or [])]
+    blocked = [f for f in files if first_match(f, fix_exclusions(release))]
 
     def landing(kind, branch, create, reason):
-        # Deploy configuration and migrations never ride the train, however the train was chosen.
+        # Deploy configuration and migrations never ride the train, however the train was chosen
+        # (none is excluded under scope single-hop: fix_exclusions).
         if branch in trains and blocked:
             return {"kind": "base", "branch": base, "create": False,
                     "reason": "it touches %s, which never rides the release train" % ", ".join(blocked)}
@@ -542,7 +553,7 @@ def main():
         out = {"branch": feature_branch(config, need(req.get("item"), "item"), slug,
                                         need(req.get("prefix"), "prefix"), need(req.get("date"), "date"))}
     elif command == "excluded":
-        exclusions = section(req.get("config") or {}, "release").get("releaseBranchFixExclusions") or []
+        exclusions = fix_exclusions(section(req.get("config") or {}, "release"))
         files = req.get("files") or []
         if not isinstance(files, list):
             fail("excluded: files must be a list")

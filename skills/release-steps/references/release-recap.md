@@ -33,6 +33,8 @@ both cited, not copied. It changes nothing in git, on GitHub or in the tower.
 5. **Memory.** Update any project memory that tracks release state (epics now in production, the
    date, documentation and notes). None kept → say nothing.
 
+**Scope `single-hop`:** `PROMOTION: PROMOTED` counts as merged, and the recap names the release commit production took and its promotion pull request (`${CLAUDE_PLUGIN_ROOT}/skills/release/references/single-hop.md`).
+
 ## Verdict
 
 `RELEASE RECAP: MERGED <pr> | STOPPED AT <step> | NOTHING TO RELEASE`

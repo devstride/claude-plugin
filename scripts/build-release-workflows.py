@@ -33,7 +33,7 @@ STEP_KEYS = ("id", "name", "summary", "contract", "kind", "run", "when", "onFail
 
 # release.clearance.scope to the full-release definition it runs; absent (or no clearance block) is release.
 SCOPE_DEFINITIONS = {"release": "release", "cut-to-deploy": "release-cut-to-deploy",
-                     "merge-and-deploy": "release-merge-and-deploy"}
+                     "merge-and-deploy": "release-merge-and-deploy", "single-hop": "release-single-hop"}
 
 
 class SourceError(Exception):

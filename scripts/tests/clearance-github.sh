@@ -481,6 +481,19 @@ if printf '%s' "$A" | grep -q '^0:Clearance: held by bob on m9 .* — STUCK in d
   ok "(26) past budget → STUCK in <phase> for <n> min (budget <b>), session + machine; --short '· STUCK'; --json stuck/phaseMinutes/budgets; under budget, unbudgeted, unstamped or STALE (not alive) → not STUCK"
 else bad "(26) a=$A b=$B j=$J c=$C d=$D e=$E g=$G"; fi
 
+# (26b) the merging, dev-deploy and promote budgets are scope single-hop's alone
+fresh hopbudgets; mkdir -p .claude
+held claude:other merging release/26-10-18 3990 2026-10-18T10:04:00Z 2026-10-18T09:30:00Z; run status --short; A="$OUT"
+printf '{"release":{"clearance":{"provider":"github","scope":"single-hop"}}}' > .claude/ds-config.json
+run status --short; B="$OUT"
+# promote waits up to devDeployWaitMinutes plus 85 for its run: 94 minutes in is not stuck, 154 is
+held claude:other promote release/26-10-18 3990 2026-10-18T10:04:00Z 2026-10-18T08:30:00Z; run status --short; C="$OUT"
+held claude:other promote release/26-10-18 3990 2026-10-18T10:04:00Z 2026-10-18T07:30:00Z; run status --short; D="$OUT"; rm -rf .claude
+if [ "$A" = "release/26-10-18 · bob · merging" ] && [ "$B" = "release/26-10-18 · bob · merging · STUCK" ] \
+   && [ "$C" = "release/26-10-18 · bob · promote" ] && [ "$D" = "release/26-10-18 · bob · promote · STUCK" ]; then
+  ok "(26b) merging past 15 min is STUCK under scope single-hop only; promote only past 135 min"
+else bad "(26b) a=$A b=$B c=$C d=$D"; fi
+
 # (27) release.clearance.phaseBudgetMinutes overrides the defaults per phase; 0 switches one off
 fresh budgets; mkdir -p .claude
 printf '{"release":{"clearance":{"provider":"github","phaseBudgetMinutes":{"deploy":90,"review":30,"pre-ship":0,"close-out":"45m"}}}}' > .claude/ds-config.json

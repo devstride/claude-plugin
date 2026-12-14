@@ -32,6 +32,8 @@ pending post) and "Scope `merge-and-deploy`" (posted at the merge), cited, not c
      recovery. Nothing is posted by hand around the script.
 5. Safe to re-run: posting `pending` again on the same commit replaces the same status.
 
+**Scope `single-hop`:** the status is posted on `promote`'s `sha`, production's merge commit of the release commit; `<release>` is the release pull request's title name (`${CLAUDE_PLUGIN_ROOT}/skills/release/references/single-hop.md`).
+
 ## Verdict
 
 `POST-DEPLOY STATUS: PENDING POSTED | NOT APPLICABLE`

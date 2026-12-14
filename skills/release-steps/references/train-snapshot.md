@@ -53,6 +53,8 @@ runs, so the release never reviews or merges the live branch. The procedure is
 8. **Answer** `CUT`, naming the snapshot branch, with `<sourceBefore>` and `<trainSnapshot>` on
    evidence lines of their own: the next step writes them into the pull request's range marker.
 
+**Scope `single-hop`:** the snapshot is the release itself (`${CLAUDE_PLUGIN_ROOT}/skills/release/references/single-hop.md`): no fix-exclusion check, since deploy configuration and migrations ride the train and reach the staging stage before production.
+
 ## Verdict
 
 `TRAIN SNAPSHOT: CUT <branch> | ADOPTED <pr> | NOTHING TO SHIP | HELD <reason> | REFUSED <files> | OTHER HOLDER <pr> | CONFLICT <files> | NOT APPLICABLE`

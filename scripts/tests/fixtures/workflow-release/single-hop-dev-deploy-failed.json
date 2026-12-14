@@ -1,0 +1,215 @@
+{
+  "about": "Scope single-hop: the staging deploy of the merged release fails, so the run stops before any production step.",
+  "definition": "workflows/release-single-hop.json",
+  "context": {
+    "item": null,
+    "productionBranch": "main",
+    "releaseSource": "develop",
+    "scope": "single-hop",
+    "startedBy": "auto",
+    "releaseNotes": "false",
+    "noDocs": false,
+    "profile": {
+      "name": "extended",
+      "source": "config"
+    }
+  },
+  "script": [
+    {
+      "step": "train-claim",
+      "output": "TRAIN CLAIM: WON\nevidence line\n```json\n{\"state\": \"won\"}\n```\n"
+    },
+    {
+      "step": "ground-truth",
+      "output": "GROUND TRUTH: READ\nevidence line\n```json\n{\"state\": \"read\"}\n```\n"
+    },
+    {
+      "step": "release-shape",
+      "output": "RELEASE SHAPE: NEW\nevidence line\n```json\n{\"shape\": \"NEW\", \"pullRequest\": null, \"branch\": null}\n```\n"
+    },
+    {
+      "step": "ci-hold-proof",
+      "output": "CI HOLD: PROVEN\nevidence line\n```json\n{\"state\": \"proven\"}\n```\n"
+    },
+    {
+      "step": "train-finish-earlier",
+      "output": "EARLIER TRAIN: NONE\nevidence line\n```json\n{\"state\": \"none\"}\n```\n"
+    },
+    {
+      "step": "ship-plan",
+      "output": "SHIP PLAN: GO\nevidence line\n```json\n{\"state\": \"go\"}\n```\n"
+    },
+    {
+      "step": "train-snapshot",
+      "output": "TRAIN SNAPSHOT: CUT release-train-snapshot\nevidence line\n```json\n{\"state\": \"cut\", \"head\": \"00000000000000000000000000000000000000c3\", \"sourceBefore\": \"00000000000000000000000000000000000000a1\"}\n```\n"
+    },
+    {
+      "step": "release-delta",
+      "output": "RELEASE DELTA: ITEMS 3\nevidence line\n```json\n{\"state\": \"items\", \"sourceHead\": \"00000000000000000000000000000000000000c3\", \"productionHead\": \"00000000000000000000000000000000000000a1\"}\n```\n"
+    },
+    {
+      "step": "classify-release",
+      "output": "RELEASE CLASS: LIGHT\nevidence line\n```json\n{\"state\": \"light\"}\n```\n"
+    },
+    {
+      "step": "open-release-pr",
+      "output": "RELEASE PR: OPENED 42\nevidence line\n```json\n{\"state\": \"opened\", \"pullRequest\": 42}\n```\n"
+    },
+    {
+      "step": "release-review",
+      "output": "RELEASE REVIEW: SETTLED 00000000000000000000000000000000000000c3\nevidence line\n```json\n{\"state\": \"settled\", \"reviewedHead\": \"00000000000000000000000000000000000000c3\"}\n```\n"
+    },
+    {
+      "step": "train-pre-ship",
+      "output": "PRE-SHIP: PASS\nevidence line\n```json\n{\"state\": \"pass\", \"ranAtTrain\": \"--ran-at-train e2e@00000000000000000000000000000000000000c3\"}\n```\n"
+    },
+    {
+      "step": "classify-at-pre-ship",
+      "output": "RELEASE CLASS: LIGHT\nevidence line\n```json\n{\"state\": \"light\"}\n```\n"
+    },
+    {
+      "step": "pre-ship-release",
+      "output": "PRE-SHIP: PASS\nevidence line\n```json\n{\"state\": \"pass\"}\n```\n"
+    },
+    {
+      "step": "discharge-hold",
+      "output": "PRE-SHIP HOLD: DISCHARGED\nevidence line\n```json\n{\"state\": \"discharged\"}\n```\n"
+    },
+    {
+      "step": "pre-merge-check",
+      "output": "PRE-MERGE: CLEAR\nevidence line\n```json\n{\"state\": \"clear\"}\n```\n"
+    },
+    {
+      "step": "docs-plan",
+      "output": "DOCS PLAN: HOOKS 2\nevidence line\n```json\n{\"state\": \"hooks\"}\n```\n"
+    },
+    {
+      "step": "tower-claim",
+      "output": "TOWER CLAIM: CLEARED\nevidence line\n```json\n{\"state\": \"cleared\", \"adopted\": false}\n```\n"
+    },
+    {
+      "step": "train-merge",
+      "output": "TRAIN MERGE: MERGED 42\nevidence line\n```json\n{\"state\": \"merged\"}\n```\n"
+    },
+    {
+      "step": "train-close-out",
+      "output": "TRAIN CLOSE-OUT: CLOSED 2\nevidence line\n```json\n{\"state\": \"closed\"}\n```\n"
+    },
+    {
+      "step": "train-level",
+      "output": "TRAIN LEVEL: FAST-FORWARDED\nevidence line\n```json\n{\"state\": \"fast-forwarded\"}\n```\n"
+    },
+    {
+      "step": "train-claim-hand-on",
+      "output": "TRAIN CLAIM: HANDED ON\nevidence line\n```json\n{\"state\": \"handed-on\"}\n```\n"
+    },
+    {
+      "step": "dev-deploy-wait",
+      "output": "DEV DEPLOY: FAILED the staging deploy run failed\nevidence line\n```json\n{\"state\": \"failed\"}\n```\n"
+    }
+  ],
+  "answers": [],
+  "expect": {
+    "order": [
+      [
+        "train-claim",
+        1
+      ],
+      [
+        "ground-truth",
+        1
+      ],
+      [
+        "release-shape",
+        1
+      ],
+      [
+        "ci-hold-proof",
+        1
+      ],
+      [
+        "train-finish-earlier",
+        1
+      ],
+      [
+        "ship-plan",
+        1
+      ],
+      [
+        "train-snapshot",
+        1
+      ],
+      [
+        "release-delta",
+        1
+      ],
+      [
+        "classify-release",
+        1
+      ],
+      [
+        "open-release-pr",
+        1
+      ],
+      [
+        "release-review",
+        1
+      ],
+      [
+        "train-pre-ship",
+        1
+      ],
+      [
+        "classify-at-pre-ship",
+        1
+      ],
+      [
+        "pre-ship-release",
+        1
+      ],
+      [
+        "discharge-hold",
+        1
+      ],
+      [
+        "pre-merge-check",
+        1
+      ],
+      [
+        "docs-plan",
+        1
+      ],
+      [
+        "tower-claim",
+        1
+      ],
+      [
+        "train-merge",
+        1
+      ],
+      [
+        "train-close-out",
+        1
+      ],
+      [
+        "train-level",
+        1
+      ],
+      [
+        "train-claim-hand-on",
+        1
+      ],
+      [
+        "dev-deploy-wait",
+        1
+      ]
+    ],
+    "outcome": "stopped",
+    "stops": [
+      "dev-deploy-wait"
+    ],
+    "stopReasons": [
+      "the staging deploy run failed"
+    ]
+  }
+}

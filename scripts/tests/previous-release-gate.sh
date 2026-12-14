@@ -116,4 +116,27 @@ fresh "$GATED"; prs "$TWO"; printf success > "$FAKE_GH_STATE/flip-$A"; printf 2 
 [ "$RC" = 0 ] && printf '%s' "$OUT" | grep -q 'could not read the status' && printf '%s' "$OUT" | grep -q '^PREVIOUS RELEASE: SUCCESS' \
   && ok "(20) a failed read WHILE waiting is retried, not reported" || bad "(20) rc=$RC: $OUT"
 done
+
+# Scope single-hop: production takes a commit of the release source through a promotion pull
+# request, whose merge commit carries the status, so the previous release is read from production's
+# first-parent history, not from merged pull requests.
+echo "  -- scope single-hop"
+hop() { # hop — a repository whose origin has develop and master, scope single-hop; M promotes P1
+  fresh single-hop; git init -q -b develop . && git config user.email t@example.com && git config user.name t
+  git commit -q --allow-empty -m base && P0="$(git rev-parse HEAD)"
+  git commit -q --allow-empty -m "release one" && P1="$(git rev-parse HEAD)"
+  git checkout -q -b prod "$P0" && git merge -q --no-ff develop -m "Promote release one" && M="$(git rev-parse HEAD)"
+  git checkout -q develop
+  git init -q --bare "$FAKE_GH_STATE/origin.git" && git remote add origin "$FAKE_GH_STATE/origin.git"
+  git push -q origin develop prod:master
+}
+hop; status $M success; run
+[ "$RC" = 0 ] && printf '%s' "$OUT" | grep -q "^PREVIOUS RELEASE: SUCCESS release ${M:0:12}" && ok "(21) single-hop: the promotion merge's success → 0" || bad "(21) rc=$RC: $OUT"
+hop; status $M failure; run
+[ "$RC" = 1 ] && printf '%s' "$OUT" | grep -q '^PREVIOUS RELEASE: FAILED' && ok "(22) single-hop: its failure → 1" || bad "(22) rc=$RC: $OUT"
+hop; run
+[ "$RC" = 3 ] && printf '%s' "$OUT" | grep -q "^PREVIOUS RELEASE: NO STATUS release ${M:0:12}" && ok "(23) single-hop: a promotion merge with no status → 3, never a pass" || bad "(23) rc=$RC: $OUT"
+hop; git checkout -q -b master origin/master && git checkout -q -b fix && git commit -q --allow-empty -m fix
+git checkout -q master && git merge -q --no-ff fix -m "hotfix merge" && git push -q origin master; status $M success; run
+[ "$RC" = 0 ] && [ "$(git rev-parse origin/master^2)" = "$(git rev-parse fix)" ] && printf '%s' "$OUT" | grep -q "SUCCESS release ${M:0:12}" && ok "(24) single-hop: a newer hotfix merge on production is passed over" || bad "(24) rc=$RC: $OUT"
 exit $FAIL

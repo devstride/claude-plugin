@@ -10,7 +10,10 @@ yes, anything else goes to the owner exactly as before.
                   --checks green|red --unresolved <count> --pre-ship "<PRE-SHIP verdict line>"
                   --pre-merge "<PRE-MERGE verdict line>" --previous-release <gate exit> --dev-deploy <exit>|not-applicable --tower "<status output>"
                   [--reviewed-head <sha>]   (the head release step 2 settled on: the full route)
+                  [--release-commit <sha>]  (scope single-hop: the commit production moves to)
+                  [--shape MERGED]          (scope single-hop: an adopted release already merged into the source)
       MERGE <head sha>          exit 0   (merge only that exact head, through skills/pr/scripts/merge-gate.py)
+      PROMOTE <release commit>  exit 0   (scope single-hop, in place of MERGE: promote only that commit)
       COMMENT <text>                     (second line after MERGE: the one comment to post on the pull request)
       ASK <reason>              exit 0   (the first condition that fails, in the order below)
       ERROR <reason>            exit 1   (bad arguments or an unreadable config: treat as ASK)
@@ -67,6 +70,23 @@ gate green, any class) needs, in this order:
       The helper cannot tell who wrote an entry: provenance is the owner's words, the entry's own
       commit and the recap and comment that name every approved migration a release carries. The same content under a new number (a renumber) stays
       approved; any change to the content needs a new approval.
+
+Under `release.clearance.scope` `single-hop` (the release pull request is the train's, into the
+release source, and has merged before the go-ahead; production then moves to the release commit by
+promotion, `skills/release/references/single-hop.md`) both routes read three conditions
+differently, and answer PROMOTE in place of MERGE:
+  3 / F3. the pull request MERGED into `release.releaseSource` (default develop) with --head its
+      head, and --release-commit is a full commit id that is its merge commit or a descendant of it
+      (the source's tip after a hotfix's sync); no train comparison: the train's pull request IS
+      the release, reviewed whole; the light route reads F4 too, so a head that merged in place of
+      the reviewed one (a same-tree merge of the source) stands for it;
+  9. the tower status's `Clearance: held by` line names `#<pr>`: the release holds the tower, as
+      it has since before its merge (no pull request into production is ever On final);
+  F6. the migrations are read against `origin/<productionBranch>` itself (there is no live base).
+  6. with `--shape MERGED` (an adopted release whose pull request merged in an earlier run, so its
+      pre-ship checks ran before that merge and this run's answer `PRE-SHIP: NOT APPLICABLE`), the
+      pre-ship line may also be `PRE-SHIP: NOT APPLICABLE`; the entries marked to run again at the
+      merge ran in this run, and a failure there stopped it before this check.
 """
 import argparse
 import datetime
@@ -98,7 +118,7 @@ def load_config(head):
 def pr_view(number):
     """`gh pr view <n>`: the live record of one pull request, or None."""
     try:
-        done = subprocess.run(["gh", "pr", "view", str(number), "--json", "state,title,baseRefName,baseRefOid,headRefOid,isDraft"],
+        done = subprocess.run(["gh", "pr", "view", str(number), "--json", "state,title,baseRefName,baseRefOid,headRefOid,isDraft,mergeCommit"],
                               capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
     except (OSError, subprocess.TimeoutExpired):
         return None
@@ -198,13 +218,63 @@ def open_at_head(number, head, production):
     return found
 
 
+def single_hop(release):
+    clearance = release.get("clearance")
+    return isinstance(clearance, dict) and clearance.get("scope") == "single-hop"
+
+
+def synced_production(ids, production):
+    """A first-parent merge `ids` (commit, parents) that brings in only production: its second parent
+    is on production, or is the sync pull request's own merge of production onto source history the
+    merge's first parent already holds."""
+    if is_ancestor(ids[2], production):
+        return True
+    parents = subprocess.run(["git", "rev-list", "--parents", "-n", "1", ids[2]],
+                             capture_output=True, text=True, encoding="utf-8", errors="replace").stdout.split()
+    return (len(parents) == 3 and is_ancestor(parents[2], production)
+            and is_ancestor(parents[1], ids[1]))
+
+
+def merged_at_head(a, head, release):
+    """Scope single-hop: the pull request MERGED into the release source at `head`, and the release
+    commit is that merge or follows it only by production's syncs (first-parent merges whose second
+    parent production holds, or the sync pull request's merge of production), so it carries nothing this release's review and checks never read;
+    Ask otherwise."""
+    source = release.get("releaseSource") or "develop"
+    found = pr_view(a.pr)
+    ask(found, "pull request #%d cannot be read" % a.pr)
+    ask(found.get("state") == "MERGED" and found.get("baseRefName") == source,
+        "pull request #%d has not merged into %s (%s into %s)" % (a.pr, source, found.get("state"), found.get("baseRefName")))
+    live = str(found.get("headRefOid") or "").strip()
+    ask(live == head, "pull request #%d merged at %s, not the head %s this check was given" % (a.pr, live[:12], head[:12]))
+    merge = str((found.get("mergeCommit") or {}).get("oid") or "").strip()
+    ask(merge, "the merge commit of pull request #%d cannot be read" % a.pr)
+    given = (a.release_commit or "").strip()
+    ask(SHA.match(given), "no --release-commit as a full commit id: under scope single-hop the yes names the commit production moves to")
+    ask(full_sha(given) == given, "the release commit %s cannot be read" % given[:12])
+    ask(given == merge or is_ancestor(merge, given),
+        "the release commit %s does not hold the merge %s of pull request #%d" % (given[:12], merge[:12], a.pr))
+    production = full_sha("origin/%s" % (release.get("productionBranch") or "master"))
+    after = subprocess.run(["git", "rev-list", "--first-parent", "--parents", "%s..%s" % (merge, given)],
+                           capture_output=True, text=True, encoding="utf-8", errors="replace")
+    ask(after.returncode == 0, "the commits between the merge and the release commit cannot be read")
+    for line in after.stdout.splitlines():
+        ids = line.split()
+        ask(production and len(ids) >= 3 and synced_production(ids, production),
+            "%s, between the merge of pull request #%d and the release commit, is not a sync of production: "
+            "work it carries was never reviewed or checked with this release" % (ids[0][:12], a.pr))
+    return found
+
+
 def gates(a, release):
     """Conditions 4 to 9: the evidence release step 4 gathered, the same for both routes."""
     ask(a.checks == "green", "a required check on the head is not green")
     ask(a.unresolved == 0, "%d review thread(s) unresolved" % a.unresolved)
     pre = a.pre_ship.strip()
     passed = re.match(r"^PRE-SHIP: PASS \((\d+) ran, (\d+) waived\)$", pre)
-    ask(pre == "PRE-SHIP: NOTHING TO RUN" or (passed and passed.group(2) == "0"),
+    adopted_merged = single_hop(release) and (a.shape or "").strip() == "MERGED"
+    ask(pre == "PRE-SHIP: NOTHING TO RUN" or (passed and passed.group(2) == "0")
+        or (adopted_merged and pre == "PRE-SHIP: NOT APPLICABLE"),
         "the pre-ship checks did not all pass unwaived (%s)" % (pre or "no verdict"))
     merge_check = a.pre_merge.strip()
     allowed = ("PRE-MERGE: CLEAR",) if release.get("preMergeSkill") is not None else ("PRE-MERGE: CLEAR", "PRE-MERGE: NOT CONFIGURED")
@@ -214,6 +284,11 @@ def gates(a, release):
     configured = release.get("devDeployVerification") is not None
     ask(not (dev == "not-applicable" and configured), "release.devDeployVerification is configured: run the dev-deploy wait and pass its exit")
     ask(dev in ("0", "not-applicable"), "the dev-deploy wait answered %s, not 0" % (dev or "nothing"))
+    if single_hop(release):
+        held = [line for line in a.tower.splitlines() if line.startswith("Clearance: held by ")]
+        ask(len(held) == 1 and re.search(r"(?:^| )#%d(?: |$)" % a.pr, held[0].split(" — ", 1)[-1] if " — " in held[0] else ""),
+            "the tower is not held for pull request #%d" % a.pr)
+        return
     finals = [line for line in a.tower.splitlines() if line.startswith("On final:")]
     parsed = re.match(r"^On final: #(\d+)\s+\S", finals[0]) if len(finals) == 1 else None
     ask(parsed and int(parsed.group(1)) == a.pr, "pull request #%d is not the one release On final in the tower status" % a.pr)
@@ -223,6 +298,12 @@ def light_route(a, head, release):
     classifier = release.get("classifySkill")
     ask(isinstance(classifier, str) and classifier.strip(), "no release.classifySkill is configured, so nothing has shown this release is light")
     ask(a.klass.strip() == "RELEASE CLASS: LIGHT", "not a light release (%s)" % (a.klass.strip() or "no class line"))
+    if single_hop(release):
+        merged_at_head(a, head, release)
+        at_reviewed_head(a, head, "the single-hop light route")
+        gates(a, release)
+        return ("Promoted on the standing yes for light releases: the release pull request was the reviewed "
+                "train (release.lightRelease.standingYes).")
     open_at_head(a.pr, head, release.get("productionBranch") or "master")
     source = release.get("releaseSource") or "develop"
     train = latest_train(source)
@@ -327,6 +408,18 @@ def migrations(head, production, full, live_base):
     return shipped
 
 
+def at_reviewed_head(a, head, route):
+    """--reviewed-head is a full commit id and --head is it, or a same-tree descendant of it (review's
+    empty re-trigger, or under single-hop the same-tree merge of the source that merged in its
+    place); Ask otherwise."""
+    given = (a.reviewed_head or "").strip()
+    ask(SHA.match(given), "no --reviewed-head as a full commit id: %s needs the exact head release step 2 settled on, never a ref" % route)
+    reviewed = full_sha(given)
+    ask(reviewed == given, "the reviewed head %s cannot be read" % given[:12])
+    ask(reviewed == head or (is_ancestor(reviewed, head) and tree_of(reviewed) == tree_of(head)),
+        "the head %s is not the reviewed head %s (or its same-tree re-trigger)" % (head[:12], reviewed[:12]))
+
+
 def full_route(a, head, release, full):
     decided = a_date(full.get("ownerDecision"))
     ask(decided and decided <= datetime.date.today(),
@@ -336,17 +429,17 @@ def full_route(a, head, release, full):
         "release.fullRelease.migrationGlobs must list the migration file patterns: without it no migration can be told apart")
     ask(a.klass.strip() in ("RELEASE CLASS: LIGHT", "RELEASE CLASS: FULL"), "no release class (%s)" % (a.klass.strip() or "no class line"))
     production = release.get("productionBranch") or "master"
-    found = open_at_head(a.pr, head, production)
-    ask(found.get("isDraft") is False, "pull request #%d is still a draft: CI has not run on the reviewed head" % a.pr)
-    given = (a.reviewed_head or "").strip()
-    ask(SHA.match(given), "no --reviewed-head as a full commit id: the full route needs the exact head release step 2 settled on, never a ref")
-    reviewed = full_sha(given)
-    ask(reviewed == given, "the reviewed head %s cannot be read" % given[:12])
-    ask(reviewed == head or (is_ancestor(reviewed, head) and tree_of(reviewed) == tree_of(head)),
-        "the head %s is not the reviewed head %s (or its same-tree re-trigger)" % (head[:12], reviewed[:12]))
+    if single_hop(release):
+        merged_at_head(a, head, release)
+        found = {"baseRefOid": full_sha("origin/%s" % production)}
+    else:
+        found = open_at_head(a.pr, head, production)
+        ask(found.get("isDraft") is False, "pull request #%d is still a draft: CI has not run on the reviewed head" % a.pr)
+    at_reviewed_head(a, head, "the full route")
     gates(a, release)
     shipped = migrations(head, production, full, str(found.get("baseRefOid") or "").strip())
-    return ("Merged on the owner's written standing yes for releases with every gate green "
+    verb = "Promoted" if single_hop(release) else "Merged"
+    return (verb + " on the owner's written standing yes for releases with every gate green "
             "(release.fullRelease.standingYes, owner decision %s). Migrations: %s." % (full["ownerDecision"], "; ".join(shipped) or "none"))
 
 
@@ -364,6 +457,8 @@ def main():
     parser.add_argument("--dev-deploy", required=True)
     parser.add_argument("--tower", required=True)
     parser.add_argument("--reviewed-head")
+    parser.add_argument("--release-commit")
+    parser.add_argument("--shape")
     a = parser.parse_args()
 
     head = full_sha(a.head)
@@ -380,16 +475,17 @@ def main():
     if not usable_clearance(release.get("clearance")):
         say("ASK no usable release.clearance is configured, so no tower can show this release On final")
     reason = None
+    verdict = "PROMOTE %s" % (a.release_commit or "").strip() if single_hop(release) else "MERGE %s" % head
     if light_on and (a.klass.strip() == "RELEASE CLASS: LIGHT" or not full_on):
         try:
             comment = light_route(a, head, release)
-            say("MERGE %s\nCOMMENT %s" % (head, comment))
+            say("%s\nCOMMENT %s" % (verdict, comment))
         except Ask as why:
             reason = str(why)
     if full_on:
         try:
             comment = full_route(a, head, release, full)
-            say("MERGE %s\nCOMMENT %s" % (head, comment))
+            say("%s\nCOMMENT %s" % (verdict, comment))
         except Ask as why:
             reason = str(why) if reason is None else "%s (light route: %s)" % (why, reason)
     say("ASK %s" % reason)

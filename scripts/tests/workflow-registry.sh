@@ -101,6 +101,9 @@ def plugin_copy(name, with_git=True, before_switch_on=False):
         with open(path, "w", encoding="utf-8") as handle:
             json.dump(catalog, handle, indent=2)
         reg = json.load(open(os.path.join(root, "workflows/registry.json"), encoding="utf-8"))
+        # single-hop came after the switch-on: the copy as it stood then has no such definition
+        reg["workflows"].pop("release-single-hop", None)
+        os.remove(os.path.join(root, "workflows", "release-single-hop.json"))
         for wid in RELEASE_IDS:
             reg["workflows"][wid] = [r for r in reg["workflows"][wid] if r.get("dormant")]
             definition = os.path.join(root, "workflows", wid + ".json")

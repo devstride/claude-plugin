@@ -28,7 +28,8 @@ Two modes, both registered in hooks/hooks.json through hooks/python.sh:
               migration-approval.py decides);
             - gh pr merge into the release train of a pull request whose head is not an epic or
               plan integration branch and that changes a `release.releaseBranchFixExclusions`
-              path (never, review proof or not: it goes to the base by its own pull request), and
+              path (never, review proof or not: it goes to the base by its own pull request; no
+              path is excluded under `release.clearance.scope` single-hop), and
               of a release unit (an epic or plan integration branch) without a settled review
               proof or not pinned to its reviewed head (skills/review/scripts/reviewed-status.py
               verify decides);
@@ -298,8 +299,10 @@ def load_config(root):
         "hotfix_pattern": text(section(raw, "releaseTower").get("hotfixPattern")) or "*/hotfix/**",
         "ignored_repositories": [str(n).lower() for n in guard.get("ignoredRepositories") or []]
         if isinstance(guard.get("ignoredRepositories"), list) else [],
+        # none under scope single-hop: the train's pull request is the release, staged before production
         "fix_exclusions": [x for x in release.get("releaseBranchFixExclusions") or [] if text(x)]
-        if isinstance(release.get("releaseBranchFixExclusions"), list) else [],
+        if isinstance(release.get("releaseBranchFixExclusions"), list)
+        and not (clearance and clearance.get("scope") == "single-hop") else [],
         "epic_pattern": epic,
         "plan_pattern": plan,
         "units": [p for p in (epic, plan) if p],

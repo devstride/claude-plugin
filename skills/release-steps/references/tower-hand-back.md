@@ -29,7 +29,7 @@ load: contract
    - `docs` and `knowledge-base` when the documentation plan (`docs-plan`'s `DOCS PLAN: HOOKS`
      line) names those hooks and the run did not say `no docs`; when they already
      ran in this run (scope `release`), only what they left owed (`docs-hooks.md`'s table);
-   - `post-deploy-check` (scopes `cut-to-deploy` and `merge-and-deploy`), then `sync`
+   - `post-deploy-check` (scopes `cut-to-deploy`, `merge-and-deploy` and `single-hop`), then `sync`
      (`merge-and-deploy` only: §5 steps 1–3 run after the hand-back);
    - `release-notes` when the plan names the notes hook;
    - `close-out` when the health check printed `CLOSE-OUT OWED: …` (scope `release`). Under the
@@ -44,6 +44,8 @@ load: contract
    owner's command.
 5. Every later owed step settles its item with the provider's `owed --done <item> --pr <n>`, `<n>`
    this run's release pull request: a session holding two releases settles the right one.
+
+**Scope `single-hop`:** once the deploy is confirmed the tower is handed back with no sync and no branch deletion owed: the release source already holds the release commit (`${CLAUDE_PLUGIN_ROOT}/skills/release/references/single-hop.md`).
 
 ## Verdict
 

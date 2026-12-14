@@ -26,6 +26,8 @@ DEFAULT_HOTFIX_PATTERN = "*/hotfix/**"
 # Minutes a phase may run before status calls it STUCK. Only phases that should finish in a
 # bounded time have one: review and train wait on people and CI, so they have none by default.
 DEFAULT_PHASE_BUDGETS = {"pre-ship": 120, "deploy": 60, "close-out": 45}
+# Scope single-hop's own phases; under any other scope these names keep no alarm by default.
+SINGLE_HOP_PHASE_BUDGETS = {"merging": 15, "dev-deploy": 60, "promote": 135}
 PR_LIMIT = 200  # a list this long is reported as truncated rather than trusted
 SHELLS = {"sh", "bash", "zsh", "dash", "fish", "ksh", "python3", "python", "perl", "env", "timeout",
           "nohup", "script", "sandbox-exec", "caffeinate", "sudo", "su", "login", "tmux", "screen"}
@@ -144,6 +146,8 @@ def phase_budgets():
     that is not an object is IGNORED with a warning, never an error: an alarm's settings must not
     stop a release from heartbeating or handing its clearance back."""
     budgets = dict(DEFAULT_PHASE_BUDGETS)
+    if CLEARANCE.get("scope") == "single-hop":
+        budgets.update(SINGLE_HOP_PHASE_BUDGETS)
     layers = [("release.clearance.phaseBudgetMinutes", CLEARANCE.get("phaseBudgetMinutes"))]
     raw = os.environ.get("CLEARANCE_PHASE_BUDGETS")
     if raw:
