@@ -46,7 +46,8 @@ secret goes only into the pending and credential files and to the DevStride API 
                    (%APPDATA%\\devstride-plugin\\devstride-plugin-supervisor.task.xml) registered as the
                    scheduled task DevStridePluginSupervisor-<user> (started at the person's sign-in, with
                    their own rights), else, where Windows refuses a task, a start-at-sign-in entry
-                   (HKCU\\...\\Run, DevStridePluginSupervisor) and a start now, else one line saying it
+                   (HKCU\\...\\Run, DevStridePluginSupervisor) and a start now (from a terminal run as
+                   administrator, no start: it waits for the next sign-in), else one line saying it
                    could not be set up and a declined marker; every Windows outcome exits 0. --dry-run
                    prints every file it would write and every command it would run and changes nothing
                    (--platform picks the system it prints for). --notify (the hook's) also leaves the line for the next hook event.
@@ -63,6 +64,7 @@ from the API host by devstride_connection.app_base. DEVSTRIDE_ENROLL_POLL (secon
 exists for the tests only.
 """
 import os
+import re
 import subprocess
 import sys
 import time
@@ -449,10 +451,32 @@ WATCHDOG_START = "2000-01-01T00:00:00"
 # and reg are run by their full path in the system folder, so a stand-in on the path is never reached).
 TEST_PROGRAMS = {"schtasks": "DEVSTRIDE_TEST_SCHTASKS", "reg": "DEVSTRIDE_TEST_REG"}
 TEST_PYTHONW = "DEVSTRIDE_TEST_PYTHONW"
-# This session's own values, never handed to a launcher the plugin starts itself (unattended.FOREIGN's list).
-LAUNCHER_DROPS = ("CLAUDE_CODE_SESSION_ID", "CLAUDE_PID", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_PROJECT_DIR",
-                  "CLAUDE_PLUGIN_ROOT", "CLAUDE_ENV_FILE", "CLAUDECODE", "CODEX_THREAD_ID")
+# What a launcher the plugin starts itself takes from this session (launcher_env): Windows' own per-sign-in
+# values (folders, the computer and the person's names, PATH) and the folders SERVICE_ENV records; then
+# every value a sign-in gives from the registry (saved_environment), a proxy or certificates the person
+# saved included, never one set only in this terminal. Names are compared in capitals, as Windows treats them.
+LAUNCHER_ENV = frozenset((
+    "ALLUSERSPROFILE", "APPDATA", "COMMONPROGRAMFILES", "COMMONPROGRAMFILES(X86)", "COMMONPROGRAMW6432",
+    "COMPUTERNAME", "COMSPEC", "HOME", "HOMEDRIVE", "HOMEPATH", "LOCALAPPDATA", "LOGONSERVER",
+    "NUMBER_OF_PROCESSORS", "OS", "PATH", "PATHEXT", "PROCESSOR_ARCHITECTURE", "PROCESSOR_IDENTIFIER",
+    "PROCESSOR_LEVEL", "PROCESSOR_REVISION", "PROGRAMDATA", "PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMW6432",
+    "PSMODULEPATH", "PUBLIC", "SYSTEMDRIVE", "SYSTEMROOT", "TEMP", "TMP", "USERDOMAIN", "USERDOMAIN_ROAMINGPROFILE",
+    "USERNAME", "USERPROFILE", "WINDIR", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "CLAUDE_CONFIG_DIR"))
+# The folders install records (SERVICE_ENV): the session's win over saved ones, so the launcher keeps its
+# files where the record, and `supervisor remove`, look for them
+RECORDED_FOLDERS = ("XDG_CONFIG_HOME", "XDG_CACHE_HOME", "CLAUDE_CONFIG_DIR")
+# Never handed on, even when saved: this session's own values (unattended.FOREIGN's list), a DevStride key or
+# address set for one project (the address DevStride uses comes from supervisor.json, as for the scheduled
+# task), and the plugin's test and override values.
+LAUNCHER_DROPS = frozenset(("CLAUDE_CODE_SESSION_ID", "CLAUDE_PID", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_PROJECT_DIR",
+                            "CLAUDE_PLUGIN_ROOT", "CLAUDE_ENV_FILE", "CLAUDECODE", "CODEX_THREAD_ID")
+                           + connection.CREDENTIAL_NAMES)
+LAUNCHER_DROP_PREFIXES = ("DEVSTRIDE_PLUGIN_TEST", "DEVSTRIDE_TEST_")
 SYSTEMS = ("darwin", "linux", "windows")
+ELEVATED = ("DevStride: the supervisor is set up and starts with your ordinary rights, at your next sign-in at the "
+            "latest. This terminal was run as "
+            "administrator, so the plugin did not start it itself, which would have given it administrator rights; to start it now, type /devstride:machine supervisor install again in a "
+            "terminal not run as administrator.")
 REFUSED = ("DevStride: the supervisor could not be set up on this computer (Windows or its security settings refused "
            "it), so it connects to DevStride only while a session runs; nothing else is affected.")
 NO_PYTHONW = ("DevStride: the supervisor needs Python from python.org (pythonw.exe was not found beside the Python "
@@ -847,22 +871,155 @@ def reported(started, environ, wait=None):
     return outcome(values), 0
 
 
+def elevated():
+    """True when this session runs on Windows from a terminal run as administrator: its token is the full one
+    Windows' administrator prompt gives (TokenElevationTypeFull). An account whose every process has full
+    rights (the prompt switched off) is not refused, since a sign-in gives it the same rights; a check Windows
+    cannot answer counts as not elevated."""
+    if not portable.IS_WINDOWS:
+        return False
+    try:
+        import ctypes
+        from ctypes import wintypes
+    except ImportError:
+        return False
+    try:
+        advapi32, kernel32 = ctypes.WinDLL("advapi32"), ctypes.WinDLL("kernel32")
+        # Every handle typed, so a 64-bit handle is never squeezed through a 32-bit C long
+        kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+        kernel32.GetCurrentProcess.argtypes = ()
+        kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+        advapi32.OpenProcessToken.argtypes = (wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE))
+        advapi32.GetTokenInformation.argtypes = (wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD,
+                                                 ctypes.POINTER(wintypes.DWORD))
+        token = wintypes.HANDLE()
+        if not advapi32.OpenProcessToken(kernel32.GetCurrentProcess(), 0x0008, ctypes.byref(token)):  # TOKEN_QUERY
+            return False
+        try:
+            kind, size = wintypes.DWORD(), wintypes.DWORD()
+            got = advapi32.GetTokenInformation(token, 18, ctypes.byref(kind), ctypes.sizeof(kind), ctypes.byref(size))
+            return bool(got) and kind.value == 2  # TokenElevationType; TokenElevationTypeFull
+        finally:
+            kernel32.CloseHandle(token)
+    except (AttributeError, OSError, ValueError, TypeError, ctypes.ArgumentError):
+        return False
+
+
+# In the order a sign-in applies them: the values Windows sets for this sign-in (the person's name, folders
+# and domain, so the lists after can name them), the computer's, the person's own, then this sign-in's again,
+# which the computer's own list would otherwise name SYSTEM
+VOLATILE = ("HKEY_CURRENT_USER", "Volatile Environment")
+SAVED_KEYS = (VOLATILE, ("HKEY_LOCAL_MACHINE", r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment"),
+              ("HKEY_CURRENT_USER", "Environment"), VOLATILE)
+
+
+def expand_saved(value, saved, environ):
+    """`value` with each %NAME% filled in as a sign-in fills it: from the values gathered so far, else, for
+    Windows' own values the registry does not list (SystemRoot and the like), this session's. A name
+    neither holds stays as written, and its closing % may open the next name, as Windows reads it."""
+    def lookup(name):
+        upper = name.upper()
+        found = next((saved[have] for have in saved if have.upper() == upper), None)
+        if found is None and upper in LAUNCHER_ENV and upper != "PATH" and upper not in RECORDED_FOLDERS:
+            found = next((environ[have] for have in environ if have.upper() == upper), None)
+        return found
+    out, start = [], 0
+    while True:
+        opening = value.find("%", start)
+        closing = value.find("%", opening + 1) if opening >= 0 else -1
+        if closing < 0:
+            out.append(value[start:])
+            return "".join(out)
+        found = lookup(value[opening + 1:closing]) if closing > opening + 1 else None
+        if found is None:
+            out.append(value[start:closing])  # the closing % is read again as a possible opening
+            start = closing
+        else:
+            out.append(value[start:opening] + found)
+            start = closing + 1
+
+
+def saved_environment():
+    """The values a sign-in gives the person, from the registry (SAVED_KEYS, in order, each later one winning,
+    except PATH, where the person's own is added after the computer's); values Windows stores to be expanded
+    are expanded against those gathered so far. {} off Windows or where the registry cannot be read."""
+    if not portable.IS_WINDOWS:
+        return {}
+    try:
+        import winreg
+    except ImportError:
+        return {}
+    saved = {}
+
+    def put(name, value):
+        known = next((have for have in saved if have.upper() == name.upper()), None)
+        if known and name.upper() == "PATH":
+            saved[known] = saved[known].rstrip(";") + ";" + value
+        else:
+            if known:
+                saved.pop(known)
+            saved[name] = value
+    for hive, path in SAVED_KEYS:
+        try:
+            with winreg.OpenKey(getattr(winreg, hive), path) as key:
+                plain, expanded, index = [], [], 0
+                while True:
+                    try:
+                        name, value, kind = winreg.EnumValue(key, index)
+                    except OSError:
+                        break
+                    index += 1
+                    if isinstance(value, str):
+                        (expanded if kind == winreg.REG_EXPAND_SZ else plain).append((name, value))
+        except OSError:
+            continue
+        if hive == "HKEY_LOCAL_MACHINE":  # the computer's own USERNAME is SYSTEM; a sign-in always names the person
+            plain = [(name, value) for name, value in plain if name.upper() != "USERNAME"]
+            expanded = [(name, value) for name, value in expanded if name.upper() != "USERNAME"]
+        for name, value in plain:  # as a sign-in does: a list's plain values first, then those it expands
+            put(name, value)
+        for name, value in expanded:
+            put(name, expand_saved(value, saved, os.environ))
+    return saved
+
+
+def launcher_env(environ, saved=None):
+    """The launcher's environment, what a sign-in gives the person: the LAUNCHER_ENV values of `environ`,
+    then every value they saved (`saved`, else saved_environment()), never a LAUNCHER_DROPS name or one with
+    a LAUNCHER_DROP_PREFIXES prefix."""
+    saved = saved_environment() if saved is None else saved
+    env = {key: value for key, value in environ.items() if key.upper() in LAUNCHER_ENV}
+    for name, value in saved.items():
+        if name.upper() in RECORDED_FOLDERS and any(key.upper() == name.upper() for key in env):
+            continue
+        for have in [key for key in env if key.upper() == name.upper()]:
+            env.pop(have)
+        env[name] = value
+    return {key: value for key, value in env.items()
+            if key.upper() not in LAUNCHER_DROPS and not key.upper().startswith(LAUNCHER_DROP_PREFIXES)}
+
+
 def start_launcher(pythonw, launcher):
-    """The resident launcher, started now and detached, with no window and no console of its own. It
-    starts as the task would: in the person's home folder, never the project this session works in,
-    and without this session's own values or any DevStride key set for one project, so the computer
-    uses its own enrollment in every repository."""
-    session = connection.CREDENTIAL_NAMES + LAUNCHER_DROPS
-    env = {key: value for key, value in os.environ.items() if key not in session}
-    portable.spawn_detached([pythonw, launcher, "start"], cwd=os.path.expanduser("~"), env=env,
+    """The resident launcher, started now and detached, with no window and no console of its own, as
+    the task would start it: in the person's home folder, never the project this session works in, and
+    with the values a sign-in gives (launcher_env), so the computer uses its own enrollment and DevStride's
+    own address in every repository, and a test or override value set in this session never reaches it.
+    False, starting nothing, from a terminal run as administrator: the launcher would inherit those rights,
+    and every run it starts with it."""
+    if elevated():
+        return False
+    portable.spawn_detached([pythonw, launcher, "start"], cwd=os.path.expanduser("~"), env=launcher_env(os.environ),
                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                             close_fds=True)
+    return True
 
 
 def windows_install(dry_run, environ):
     """Windows, without administrator rights, in three tiers, each failing soft and every outcome exit 0:
     a scheduled task of the person's own; where Windows refuses it, a start-at-sign-in entry and a start
-    now; where both are refused, nothing (a declined marker, so nothing tries again by itself)."""
+    now; where both are refused, nothing (a declined marker, so nothing tries again by itself). From a
+    terminal run as administrator the plugin never starts or ends the launcher directly: the scheduled task is
+    still ended and run, with the person's ordinary rights, else the next sign-in starts it (ELEVATED)."""
     python, launcher, record = sys.executable, launcher_path(environ), record_path(environ)
     template = os.path.join(os.path.dirname(SCRIPT), LAUNCHER_NAME)
     path, env, user = service_path("windows", environ), recorded_env(environ), task_user(environ)
@@ -876,7 +1033,7 @@ def windows_install(dry_run, environ):
         out += ["WOULD WRITE: %s" % path] + task_text(python, launcher, user or "<DOMAIN>\\<user>").rstrip("\n").split("\n")
         out += ["END: %s" % path] + ["WOULD RUN: %s" % " ".join(argv) for argv, _ in commands]
         out.append("IF WINDOWS REFUSES THE TASK, WOULD RUN: reg add %s /v %s /t REG_SZ /d %s /f" % (RUN_KEY, RUN_VALUE, entry))
-        out.append("IF WINDOWS REFUSES THE TASK, WOULD START: %s" % entry)
+        out.append("IF WINDOWS REFUSES THE TASK, WOULD START (not from a terminal run as administrator): %s" % entry)
         return "\n".join(out), 0
     if os.path.lexists(path) and not marked(path, SERVICE_MARK):  # before anything is written
         return "DevStride: %s is not the plugin's own (it has no managed marker), so it was left as it is." % path, 0
@@ -891,7 +1048,8 @@ def windows_install(dry_run, environ):
         with open(template, encoding="utf-8") as handle:
             write_plain(launcher, handle.read(), 0o600)
     values = {"root": PLUGIN_ROOT, "python": python, "installedAt": int(time.time()), "task": task_name(environ), "env": env}
-    end_windows_supervisor(environ)  # the old one would keep its place, so the new one would leave at once
+    if not elevated():  # from an administrator terminal no launcher is started directly, so none is ended directly
+        end_windows_supervisor(environ)  # the old one would keep its place, so the new one would leave at once
     started = time.time()
     tier = None
     if user:
@@ -900,10 +1058,11 @@ def windows_install(dry_run, environ):
             tier = "task"
         else:
             run_commands([(["schtasks", "/Delete", "/TN", task_name(environ), "/F"], False)])  # never two things starting it
+    started_now = True
     if tier is None and len(entry) <= 255:
         if run_commands([(["reg", "add", RUN_KEY, "/v", RUN_VALUE, "/t", "REG_SZ", "/d", entry, "/f"], True)]) is None:
             try:
-                start_launcher(pythonw, launcher)
+                started_now = start_launcher(pythonw, launcher)
                 tier = "run-entry"
             except OSError:
                 run_commands(unload_commands("windows", environ)[2:])
@@ -918,14 +1077,16 @@ def windows_install(dry_run, environ):
     if not user:  # the record that the plugin set this up, written whatever tier took it
         write_plain(path, task_text(python, launcher, "<DOMAIN>\\<user>"), 0o644, TASK_ENCODING)
     store.write_private(record, dict(values, tier=tier))
-    line, code = reported(started, environ, wait=min(TASK_START_WAIT, INSTALL_WAIT) if tier == "task" else None)
+    if started_now:
+        line, code = reported(started, environ, wait=min(TASK_START_WAIT, INSTALL_WAIT) if tier == "task" else None)
+    else:
+        line, code = ELEVATED, 0
     if code and tier == "task":
         # Windows took the task but did not start it now (no signed-in desktop, as over a remote session):
         # the plugin starts the launcher itself; the task still starts it at every sign-in, and the
         # launcher's lock keeps one running if the task starts late.
         try:
-            start_launcher(pythonw, launcher)
-            line = reported(time.time(), environ)[0]
+            line = reported(time.time(), environ)[0] if start_launcher(pythonw, launcher) else ELEVATED
         except OSError:
             pass
     if tier == "run-entry":

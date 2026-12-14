@@ -8,6 +8,73 @@ for what each version component means here and how a release is cut.
 
 ## [Unreleased]
 
+## [7.18.1] — 2026-12-14
+
+### Fixed
+
+- **A Windows supervisor the plugin starts itself runs as a sign-in would start it.** When Windows
+  refuses the supervisor's scheduled task, or the task does not start in time, the plugin starts the
+  supervisor itself. It now hands it the values a sign-in gives the person (Windows' own folders and
+  every value the person saved for their account or the computer) instead of the session's whole
+  environment, so the plugin's test address and other override values set in a session no longer
+  reach it. And from a terminal run as administrator the plugin no longer starts the supervisor
+  directly, which gave it, and every run it started, administrator rights: the scheduled task still
+  restarts it with the person's ordinary rights, else the next sign-in starts it, and one line says so
+  and how to start it now.
+
+### Cost
+
+<!-- scripts/measure-cost.sh --table --since 8882f2a089 @ cc73734d0a, method: tokens = ceil(utf8_bytes / 3); bytes as `wc -c` -->
+| File | bytes@8882f2a089 | tokens@8882f2a089 | bytes now | tokens now | Δ tokens | budget |
+|---|---:|---:|---:|---:|---:|---:|
+| skills/setup/SKILL.md | 32,095 | 10,699 | 32,095 | 10,699 | +0 | 10,700 |
+| skills/doctor/SKILL.md | 23,998 | 8,000 | 23,998 | 8,000 | +0 | 8,000 |
+| skills/review/SKILL.md | 23,998 | 8,000 | 23,998 | 8,000 | +0 | 8,000 |
+| skills/build-item/SKILL.md | 23,986 | 7,996 | 23,986 | 7,996 | +0 | 8,000 |
+| skills/rationalize-gantt/SKILL.md | 12,336 | 4,112 | 12,336 | 4,112 | +0 | 4,200 |
+| skills/release/SKILL.md | 11,955 | 3,985 | 11,955 | 3,985 | +0 | 4,000 |
+| skills/pr/SKILL.md | 11,547 | 3,849 | 11,547 | 3,849 | +0 | 3,853 |
+| skills/ultracode-build/SKILL.md | 11,281 | 3,761 | 11,281 | 3,761 | +0 | 3,770 |
+| skills/rebalance/SKILL.md | 8,617 | 2,873 | 8,617 | 2,873 | +0 | 2,873 |
+| skills/plan/SKILL.md | 8,464 | 2,822 | 8,464 | 2,822 | +0 | 2,822 |
+| skills/ci-audit/SKILL.md | 7,570 | 2,524 | 7,570 | 2,524 | +0 | 2,600 |
+| skills/create-defect/SKILL.md | 6,612 | 2,204 | 6,612 | 2,204 | +0 | 2,500 |
+| skills/create-story/SKILL.md | 6,283 | 2,095 | 6,283 | 2,095 | +0 | 2,108 |
+| skills/comprehend-plan/SKILL.md | 6,073 | 2,025 | 6,073 | 2,025 | +0 | 2,100 |
+| skills/research/SKILL.md | 5,638 | 1,880 | 5,638 | 1,880 | +0 | 1,882 |
+| skills/insert-defect/SKILL.md | 5,565 | 1,855 | 5,565 | 1,855 | +0 | 1,869 |
+| skills/machine/SKILL.md | 5,198 | 1,733 | 5,198 | 1,733 | +0 | 1,733 |
+| skills/insert-story/SKILL.md | 4,891 | 1,631 | 4,891 | 1,631 | +0 | 1,643 |
+| skills/branch-hotfix/SKILL.md | 4,882 | 1,628 | 4,882 | 1,628 | +0 | 1,636 |
+| skills/branch-feature/SKILL.md | 4,413 | 1,471 | 4,413 | 1,471 | +0 | 1,471 |
+| skills/update/SKILL.md | 4,011 | 1,337 | 4,011 | 1,337 | +0 | 1,400 |
+| skills/pre-ship/SKILL.md | 3,598 | 1,200 | 3,598 | 1,200 | +0 | 1,200 |
+| skills/local-checks/SKILL.md | 3,597 | 1,199 | 3,597 | 1,199 | +0 | 1,200 |
+| skills/risk-check/SKILL.md | 3,590 | 1,197 | 3,590 | 1,197 | +0 | 1,200 |
+| skills/run-workflow/SKILL.md | 3,590 | 1,197 | 3,590 | 1,197 | +0 | 1,200 |
+| skills/hotfix-steps/SKILL.md | 3,585 | 1,195 | 3,585 | 1,195 | +0 | 1,200 |
+| skills/plan-steps/SKILL.md | 3,578 | 1,193 | 3,578 | 1,193 | +0 | 1,200 |
+| skills/merge-story/SKILL.md | 3,376 | 1,126 | 3,376 | 1,126 | +0 | 1,126 |
+| skills/release-steps/SKILL.md | 3,325 | 1,109 | 3,325 | 1,109 | +0 | 1,200 |
+| skills/capture-findings/SKILL.md | 3,236 | 1,079 | 3,236 | 1,079 | +0 | 1,100 |
+| skills/claim-story/SKILL.md | 3,163 | 1,055 | 3,163 | 1,055 | +0 | 1,055 |
+| skills/push/SKILL.md | 3,005 | 1,002 | 3,005 | 1,002 | +0 | 1,100 |
+| skills/review-story/SKILL.md | 3,006 | 1,002 | 3,006 | 1,002 | +0 | 1,007 |
+| skills/story-lifecycle/SKILL.md | 2,867 | 956 | 2,867 | 956 | +0 | 956 |
+| skills/update-docs/SKILL.md | 2,614 | 872 | 2,614 | 872 | +0 | 900 |
+| skills/behaviors-covered/SKILL.md | 2,576 | 859 | 2,576 | 859 | +0 | 860 |
+| skills/sync-knowledge-base/SKILL.md | 2,427 | 809 | 2,427 | 809 | +0 | 900 |
+| skills/lease-checkout/SKILL.md | 2,210 | 737 | 2,210 | 737 | +0 | 737 |
+| skills/post-deploy/SKILL.md | 2,203 | 735 | 2,203 | 735 | +0 | 735 |
+| skills/local-environment/SKILL.md | 2,083 | 695 | 2,083 | 695 | +0 | 700 |
+| skills/return-checkout/SKILL.md | 1,839 | 613 | 1,839 | 613 | +0 | 613 |
+| skills/sync-base/SKILL.md | 1,652 | 551 | 1,652 | 551 | +0 | 551 |
+| skills/pre-merge-check/SKILL.md | 1,589 | 530 | 1,589 | 530 | +0 | 600 |
+| skills/write-release-notes/SKILL.md | 1,563 | 521 | 1,563 | 521 | +0 | 600 |
+| skills/classify-release/SKILL.md | 1,423 | 475 | 1,423 | 475 | +0 | 500 |
+| alwaysOn.context (skill listing) | 6,780 | 2,260 | 6,780 | 2,260 | +0 | 2,300 |
+| **total (bodies)** | 295,108 | 98,387 | 295,108 | 98,387 | +0 | |
+
 ## [7.18.0] — 2026-12-13
 
 ### Added
@@ -11979,7 +12046,8 @@ holes found while fixing them.
 - Initial scaffold: plugin manifest, marketplace entry, MIT license, and repository conventions.
   Installed an empty plugin — no skills yet.
 
-[unreleased]: https://github.com/devstride/claude-plugin/compare/devstride--v7.18.0...HEAD
+[unreleased]: https://github.com/devstride/claude-plugin/compare/devstride--v7.18.1...HEAD
+[7.18.1]: https://github.com/devstride/claude-plugin/compare/devstride--v7.18.0...devstride--v7.18.1
 [7.18.0]: https://github.com/devstride/claude-plugin/compare/devstride--v7.17.0...devstride--v7.18.0
 [7.17.0]: https://github.com/devstride/claude-plugin/compare/devstride--v7.16.0...devstride--v7.17.0
 [7.16.0]: https://github.com/devstride/claude-plugin/compare/devstride--v7.15.3...devstride--v7.16.0

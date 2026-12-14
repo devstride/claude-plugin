@@ -480,7 +480,7 @@ WOULD RUN: schtasks /End /TN $TN
 WOULD RUN: schtasks /Create /TN $TN /XML $CONF/devstride-plugin-supervisor.task.xml /F
 WOULD RUN: schtasks /Run /TN $TN
 IF WINDOWS REFUSES THE TASK, WOULD RUN: reg add HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run /v DevStridePluginSupervisor /t REG_SZ /d \"$PYW\" \"$L_PATH\" start /f
-IF WINDOWS REFUSES THE TASK, WOULD START: \"$PYW\" \"$L_PATH\" start"
+IF WINDOWS REFUSES THE TASK, WOULD START (not from a terminal run as administrator): \"$PYW\" \"$L_PATH\" start"
 D3="$(USERDOMAIN=HOST USERNAME='pat 1' python3 "$MACHINE" supervisor install --dry-run --platform windows 2>&1)"; R3=$?
 if [ "$R3" = 0 ] && [ "$D3" = "$EXPECT_WIN" ] && [ ! -e "$CONF/devstride-plugin-supervisor.task.xml" ] && [ ! -e "$L_PATH" ] \
    && printf '%s\n' "$D3" | sed -n '/^<?xml/,/^<\/Task>/p' | sed 's/encoding="UTF-16"/encoding="UTF-8"/' | python3 -c 'import sys, xml.dom.minidom as m; m.parseString(sys.stdin.buffer.read())'; then

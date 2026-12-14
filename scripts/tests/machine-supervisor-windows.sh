@@ -348,8 +348,9 @@ if [ -z "$OUT" ]; then ok "(aa) on Windows an enrollment installs the supervisor
 else bad "(aa) $OUT"; fi
 
 # (ab) Windows' own programs are run by their full path in the system folder (never a file of that name in
-# the current folder), and a launcher the plugin starts itself starts in the home folder without this
-# session's own values or a DevStride key set for one project
+# the current folder), and a launcher the plugin starts itself starts in the home folder with only the
+# values a sign-in gives: never this session's own values, a DevStride key or address set for one project, or a
+# test or override value
 OUT="$(case_py <<'PY'
 import tempfile
 portable = machine.portable
@@ -371,20 +372,124 @@ assert portable.system_program("taskkill") == "taskkill"  # not Windows: unchang
 seen = {}
 real = portable.spawn_detached
 portable.spawn_detached = lambda argv, **kw: seen.update(argv=argv, **kw)
-os.environ.update(DEVSTRIDE_API_KEY="project-key", CLAUDE_PROJECT_DIR="/somewhere", CLAUDE_CODE_SESSION_ID="s1")
+dropped = {"DEVSTRIDE_API_KEY": "project-key", "CLAUDE_PROJECT_DIR": "/somewhere", "CLAUDE_CODE_SESSION_ID": "s1",
+           "DEVSTRIDE_PLUGIN_TEST_URL": "http://127.0.0.1:9", "DEVSTRIDE_BASE_URL": "https://elsewhere.example",
+           "DEVSTRIDE_SOME_OVERRIDE": "1", "PYTHONPATH": "/somewhere"}
+os.environ.update(dropped, https_proxy="http://proxy.example:3128", SSL_CERT_FILE="/tmp/ca.pem", SystemRoot="C:\\Windows")
 try:
-    machine.start_launcher("pw", "launcher.py")
+    assert machine.start_launcher("pw", "launcher.py") is True
 finally:
     portable.spawn_detached = real
-    for name in ("DEVSTRIDE_API_KEY", "CLAUDE_PROJECT_DIR", "CLAUDE_CODE_SESSION_ID"):
+    for name in list(dropped) + ["https_proxy", "SSL_CERT_FILE", "SystemRoot"]:
         os.environ.pop(name)
 assert seen["argv"] == ["pw", "launcher.py", "start"] and seen["cwd"] == os.path.expanduser("~"), seen.get("cwd")
-assert not {"DEVSTRIDE_API_KEY", "CLAUDE_PROJECT_DIR", "CLAUDE_CODE_SESSION_ID"} & set(seen["env"]), sorted(seen["env"])
+assert not set(dropped) & set(seen["env"]), sorted(seen["env"])
+assert not [name for name in seen["env"] if name.startswith(("DEVSTRIDE_", "CLAUDE_CODE", "PYTHON"))], sorted(seen["env"])
 assert seen["env"].get("PATH") == os.environ.get("PATH") and seen["env"].get("XDG_CACHE_HOME") == os.environ["XDG_CACHE_HOME"]
+assert "https_proxy" not in seen["env"] and "SSL_CERT_FILE" not in seen["env"] and seen["env"].get("SystemRoot") == "C:\\Windows"  # a proxy or certificate set only here: dropped
+# what the person saved for their account or the computer reaches it as a sign-in would give it, PATH
+# included, while a session-only value, a project key and a test value never do, even when saved
+saved = {"NODE_EXTRA_CA_CERTS": "C:\\ca.pem", "Path": "C:\\saved", "DEVSTRIDE_MACHINE_NAME": "box",
+         "DEVSTRIDE_PLUGIN_TEST_URL": "http://127.0.0.1:9", "DEVSTRIDE_API_KEY": "saved-key", "DEVSTRIDE_TEST_SCHTASKS": "x"}
+saved["XDG_CACHE_HOME"], saved["HTTPS_PROXY"] = "C:\\saved-cache", "http://saved-proxy:8080"
+env = machine.launcher_env({"PATH": "/session", "CLAUDE_CODE_USE_BEDROCK": "1", "USERPROFILE": "C:\\Users\\pat",
+                            "xdg_cache_home": "C:\\recorded-cache"}, saved)
+assert env == {"NODE_EXTRA_CA_CERTS": "C:\\ca.pem", "Path": "C:\\saved", "DEVSTRIDE_MACHINE_NAME": "box",
+               "USERPROFILE": "C:\\Users\\pat", "xdg_cache_home": "C:\\recorded-cache",
+               "HTTPS_PROXY": "http://saved-proxy:8080"}, env  # the recorded folder wins; a saved proxy is kept
+assert machine.saved_environment() == {}  # not Windows: nothing read
+# on Windows the registry is read as a sign-in applies it: the values saved for the computer (whose
+# USERNAME is SYSTEM), then those saved for the person (PATH added after the computer list, a value filled
+# in from it), then the values Windows sets for this sign-in, which name the person
+assert machine.expand_saved("%HTTP_PROXY%;%SystemRoot%", {}, {"HTTP_PROXY": "http://t", "SystemRoot": "C:\\W"}) \
+    == "%HTTP_PROXY%;C:\\W"  # only Windows own values come from the terminal
+import types
+hives = {("HKLM", "SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment"):
+             [("USERNAME", "SYSTEM", 1), ("Path", "C:\\Windows", 1), ("TOOLS", "C:\\tools", 1)],
+         ("HKCU", "Environment"): [("PATH", "C:\\100% mine;%JAVA_HOME%\\bin;%LOCALAPPDATA%\\Apps;C:\\%USERNAME%", 2), ("CERTS", "%TOOLS%\\ca.pem", 2),
+                                   ("SIZE", 3, 4), ("JAVA_HOME", "C:\\jdk", 1)],
+         ("HKCU", "Volatile Environment"): [("USERNAME", "pat", 1), ("APPDATA", "C:\\Users\\pat\\AppData", 1),
+                                            ("LOCALAPPDATA", "C:\\Users\\pat\\Local", 1)]}
+class Key:
+    def __init__(self, values): self.values = values
+    def __enter__(self): return self
+    def __exit__(self, *a): return False
+def open_key(hive, path):
+    if (hive, path) not in hives:
+        raise OSError("no such key")
+    return Key(hives[(hive, path)])
+def enum_value(key, index):
+    if index >= len(key.values):
+        raise OSError("no more")
+    return key.values[index]
+sys.modules["winreg"] = types.SimpleNamespace(HKEY_LOCAL_MACHINE="HKLM", HKEY_CURRENT_USER="HKCU", REG_EXPAND_SZ=2,
+                                              OpenKey=open_key, EnumValue=enum_value)
+was = machine.portable.IS_WINDOWS
+machine.portable.IS_WINDOWS = True
+try:
+    got = machine.saved_environment()
+    del hives[("HKCU", "Volatile Environment")]
+    alone = machine.saved_environment()
+finally:
+    machine.portable.IS_WINDOWS = was
+    del sys.modules["winreg"]
+assert "USERNAME" not in alone, alone  # with no sign-in list the terminal keeps naming the person
+assert got == {"USERNAME": "pat", "Path": "C:\\Windows;C:\\100% mine;C:\\jdk\\bin;C:\\Users\\pat\\Local\\Apps;C:\\pat",
+               "JAVA_HOME": "C:\\jdk", "LOCALAPPDATA": "C:\\Users\\pat\\Local", "TOOLS": "C:\\tools", "CERTS": "C:\\tools\\ca.pem",
+               "APPDATA": "C:\\Users\\pat\\AppData"}, got
 PY
 )"
-if [ -z "$OUT" ]; then ok "(ab) schtasks, reg and taskkill run from the system folder; a launcher the plugin starts runs in the home folder, without this session's values or a project's DevStride key"
+if [ -z "$OUT" ]; then ok "(ab) schtasks, reg and taskkill run from the system folder; a launcher the plugin starts runs in the home folder with only the values a sign-in gives, never this session's values, a project's DevStride key or address, or a test or override value; the registry is read as a sign-in applies it, the person's name included"
 else bad "(ab) $OUT"; fi
+
+# (ac) a session run as administrator never starts the launcher itself (it would inherit those rights):
+# where Windows refuses the task, the start-at-sign-in entry is still written and nothing starts now; where the
+# task does not start in time, the plugin leaves it to the next sign-in; both say so in one line
+OUT="$(case_py <<'PY'
+# the check itself: a Windows call that refuses its arguments, or a library that is not there, answers not
+# elevated instead of failing the install
+import ctypes
+real_dll = getattr(ctypes, "WinDLL", None)
+class Refuses:
+    def __call__(self, *args):
+        raise ctypes.ArgumentError("argument 1: OverflowError")
+class Library:
+    def __getattr__(self, name):
+        return Refuses()
+was_windows = machine.portable.IS_WINDOWS
+machine.portable.IS_WINDOWS = True
+try:
+    ctypes.WinDLL = lambda name: Library()
+    assert machine.elevated() is False
+    def missing(name):
+        raise OSError("not found")
+    ctypes.WinDLL = missing
+    assert machine.elevated() is False
+finally:
+    machine.portable.IS_WINDOWS = was_windows
+    if real_dll is None:
+        del ctypes.WinDLL
+    else:
+        ctypes.WinDLL = real_dll
+machine.elevated = lambda: True
+spawned, ended = [], []
+machine.portable.spawn_detached = lambda argv, **kw: spawned.append(argv)
+machine.end_windows_supervisor = lambda environ: ended.append(1)
+fresh(**{"schtasks.Create": 1})
+line, code = machine.supervisor_install()
+assert code == 0 and "administrator" in line and "next sign-in" in line, line
+assert ["reg", "add"] in calls() and not any(c[0] == "pythonw" for c in calls()), calls()
+assert record()["tier"] == "run-entry", record()
+fresh()
+line, code = machine.supervisor_install()
+assert code == 0 and "administrator" in line, line
+assert ["schtasks", "/Create"] in calls() and not any(c[0] == "pythonw" for c in calls()), calls()
+assert record()["tier"] == "task", record()
+assert not spawned and not ended, (spawned, ended)  # nothing started, and a running supervisor kept
+PY
+)"
+if [ -z "$OUT" ]; then ok "(ac) from a terminal run as administrator the plugin never starts or ends the launcher directly: it is set up for the next sign-in and the one line says why; a check Windows cannot answer counts as not elevated"
+else bad "(ac) $OUT"; fi
 
 # The resident launcher, against a stand-in plugin copy whose supervisor is fixtures/supervisor/fake-supervisor.py
 for copy in plugin-a plugin-b; do

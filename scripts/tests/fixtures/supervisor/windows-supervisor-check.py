@@ -211,8 +211,14 @@ def s3():
         say("PASS", "install: without admin rights, as a %s" % ("scheduled task" if tier == "task" else "start-at-sign-in value (Windows would not run the task here)"))
     else:
         say("FAIL", "install: exit %s, tier %s, task query %s, value query %s: %s" % (out.returncode, tier, query, value, out.stderr.strip()[-300:]))
-    lines = wait(lambda: run("status").stdout if "installed, running" in run("status").stdout else "", 40, step=2)
-    if lines:
+    if machine.elevated():
+        # A runner whose session was run as administrator: the plugin starts nothing itself (it would hand
+        # the supervisor those rights) and says so in one line; the next sign-in starts it.
+        if "administrator" in out.stdout:
+            say("PASS", "status: set up for the next sign-in, not started from an administrator session")
+        else:
+            say("FAIL", "an administrator session did not say why nothing started: %s" % out.stdout.strip()[:300])
+    elif wait(lambda: run("status").stdout if "installed, running" in run("status").stdout else "", 40, step=2):
         say("PASS", "status: installed, running (%s)" % ("a scheduled task" if tier == "task" else "a start-at-sign-in value"))
     else:
         say("FAIL", "status: %s" % run("status").stdout.strip()[:300])
